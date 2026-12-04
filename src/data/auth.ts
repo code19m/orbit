@@ -99,8 +99,9 @@ const toSignInError = (error: unknown) =>
   });
 
 /**
- * Signs in with Google in a popup. Where popups are blocked or not supported (some installed
- * apps), it switches to a full-page redirect. Closing the popup is not an error.
+ * Signs in with Google in a popup. When the browser blocks the popup, it switches to a
+ * full-page redirect; the redirect needs the Hosting domain's auth handler among the OAuth
+ * client's redirect URIs (architecture.md §6). Closing the popup is not an error.
  */
 export async function signIn(services: Services): Promise<void> {
   const provider = new GoogleAuthProvider();
@@ -113,7 +114,6 @@ export async function signIn(services: Services): Promise<void> {
       case AuthErrorCodes.EXPIRED_POPUP_REQUEST:
         return;
       case AuthErrorCodes.POPUP_BLOCKED:
-      case AuthErrorCodes.OPERATION_NOT_SUPPORTED:
         await signInWithRedirect(services.auth, provider).catch((failure: unknown) => {
           throw toSignInError(failure);
         });

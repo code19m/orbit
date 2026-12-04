@@ -65,8 +65,11 @@ stateDiagram-v2
   inbox --> active: approve (creates cards)
   inbox --> archived: discard
   active --> archived: archive (cards suspended)
-  archived --> active: restore
+  archived --> active: restore (approved before)
+  archived --> inbox: restore (never approved)
 ```
+
+Approval happens once. After it, the rules keep `approvedAt` and `kind` as they are, the item never returns to the Inbox, and it cannot be deleted, because it has cards.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -76,14 +79,15 @@ stateDiagram-v2
 | `text` | string ≤ 2,000 | As captured, trimmed. A voice capture stores the checked transcript |
 | `source` | `"text" \| "voice" \| "share"` | How it was captured |
 | `context` | `{ sentence?, source? }` | Optional; `source` is a URL or title |
-| `topicIds` | string[] ≤ 10 | |
+| `topicIds` | string[] ≤ 10 | No repeats and no empty ids. A damaged id is dropped when read, so the item still shows |
 | `status` | `"inbox" \| "active" \| "archived"` | |
-| `draft` | `Draft` | See below; kept after approval for re-drafting |
-| `content` | `VocabContent \| GrammarContent \| QuestionContent` | The approved card content, versioned by `contentVersion` |
+| `draft` | `Draft` | See below. "Draft again" exists only in the Inbox; after approval the draft is kept as a record of how the card was made |
+| `content` | `VocabContent \| GrammarContent \| QuestionContent` | The approved card content. A stored content that no longer passes its schema reads as null: the Inbox offers "Draft again", and an approved item shows a plain notice |
+| `contentVersion` | integer | The shape version of `content`, 1 in v1, so a later version can migrate old content |
 | `level` | `"recognize" \| "master"` | Set at approval |
 | `parentId` | string? | Set when created through "learn this too" |
 | `siblingKey` | string | `parentId ?? id`; groups siblings for burying |
-| `createdAt`, `updatedAt`, `approvedAt` | timestamp | |
+| `createdAt`, `updatedAt`, `approvedAt` | timestamp | `createdAt` never changes; `approvedAt` is null until approval |
 
 **Draft** (`item.draft`):
 
@@ -114,6 +118,7 @@ One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards
 | `topicIds`, `kind`, `siblingKey` | Copied from the item, because Firestore cannot join. Kept in sync by the item repository in the same batch |
 | `suspended` | true while the item is archived |
 | `rotation` | Index of the next example or prompt to show (encoding variability) |
+| `createdAt` | When the card was created, at approval. New cards are introduced in this order. Never changes |
 
 ### Review
 
@@ -121,8 +126,8 @@ Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exe
 
 ### Topic and settings
 
-- **Topic:** `{ id, name }`. A flat list; the AI suggests existing topics first.
-- **Settings:** stored on the user document as `settings`. Each field falls back to its default when it is missing or damaged:
+- **Topic:** `{ id, name, createdAt }`, with a name of 1–40 characters. A flat list; the AI suggests existing topics first.
+- **Settings:** stored on the user document as `settings`, next to `updatedAt` (the time of the last change). A change names only the fields it changes; empty groups are left out, because a merged write would store them as empty maps. Each field falls back to its default when it is missing or damaged:
   - `translationLanguages` (ordered, 0–3, default `["uz","ru"]`)
   - `aboutMe` (≤ 500 characters)
   - `retention` (`{ recognize: 0.85, master: 0.92 }`)
@@ -143,12 +148,30 @@ users/{uid}/topics/{topicId}
 
 **Indexes** (in `firestore.indexes.json`):
 
-- `cards(suspended, fsrs.dueAt)`: due cards, and cards to practise ahead
+- `cards(suspended, fsrs.state, fsrs.dueAt)`: studied cards that are due (`fsrs.state` 1–3)
+- `cards(suspended, fsrs.state, createdAt)`: the next new cards (`fsrs.state` 0)
+- `cards(suspended, fsrs.state, topicIds contains, createdAt)`: the next new cards of one topic
+- `cards(suspended, fsrs.dueAt)`: cards to practise ahead
 - `items(status, createdAt desc)`: the Inbox and the Library
 
-The topic filter runs on the client over the due cards, so it needs no index. The draft worker finds its work in the Inbox listener.
+The topic filter runs on the client over the due cards, so it needs no index of its own. New cards for a topic session come from their own query, because the list of new cards is cut to the oldest ones. The draft worker finds its work in the Inbox listener.
 
-**Read budget.** The Spark plan allows 50,000 document reads a day, and a listener reads every matching document when it starts. So the practice listener covers only cards due before a horizon (the end of the day), not the whole library, and "Practise ahead" reads at most 200 cards once. The Library listens to items only while it is open.
+**Read budget.** The Spark plan allows 50,000 document reads a day, and a listener reads every matching document when it starts. So practice follows two small queries, not the whole library:
+
+- studied cards due before a horizon (the end of the day), soonest first;
+- the oldest new cards, at most `NEW_CARDS_LIMIT` (50). A session takes at most 20 new cards and one card per sibling group, and a Master word's two cards are siblings, so 40 cover a full session; 10 more leave room for cards whose sibling was practised earlier in the sitting. A card leaves the list once it is reviewed, so "Practise more" sees the next ones.
+
+New cards are due at once, so without this split an unstudied backlog would be read again on every app start. "Practise ahead" reads at most 200 cards once. Features keep the Library's item listener and the recent-reviews read alive for the app session, instead of reading them again on every visit to a screen.
+
+**First values.** A list listener's first snapshot can come from the local cache, which holds only the documents other listeners follow, so it can be an incomplete list. `queryStream` (`data/live.ts`) therefore waits for the server's first answer, and after that passes on a snapshot only when documents changed, not for metadata-only changes.
+
+**Large writes.** Firestore allows 20 document access calls (`exists()`, `get()`, `getAfter()`) in the rules of one batched write or transaction, and counts each write's calls separately, even when they read the same document. Over the limit, the whole batch is refused. Every write to an item or card makes one call, the allowlist check, so a batch of 200 new items would be refused. The emulator does not enforce this limit, so the emulator tests cannot catch it.
+
+- Writes that can grow (Paste many, Learn this too, deleting a topic) go in batches of `WRITES_PER_BATCH` = (20 − 5) / 1 = 15 writes (`data/batch.ts`): the limit, less a margin of 5 calls, divided by the calls per write. A change to the rules that adds an access call must update this count.
+- Each batch is all or nothing. The items of Paste many are independent, so when a later batch fails, the earlier ones stay saved and a `PartialSaveError` tells the app how many lines were saved. Deleting a topic removes the topic document last, so repeating an interrupted delete finishes it.
+- Transactions stay far below the limit: approval reads and writes one item and at most two cards.
+- Current Firestore documentation lists no limit on the number of writes in a batch; the access calls are the binding limit.
+- **Check once on a real project**, because the emulator cannot: a Paste many of 200 lines saves every line, and approving, archiving and restoring a Master word work.
 
 ## 4. Client architecture
 
@@ -229,10 +252,10 @@ Routes other than Today are code-split.
 
 | Control | Detail |
 |---|---|
-| Authentication | Google sign-in only |
+| Authentication | Google sign-in only, in a popup. When the browser blocks the popup, sign-in switches to a full-page redirect. `authDomain` is the Hosting domain (Firebase's "redirect best practices", option 1), so the Google OAuth client ("Web client (auto created by Google Service)" in Google Cloud > APIs & Services > Credentials) must list `https://<hosting-domain>/__/auth/handler` among its authorized redirect URIs |
 | Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
-| Data validation in rules | Exact keys, types, enum values and size limits for every document (`firestore.rules`, tested in `tests/emulator/rules/`). A card's id must be `{itemId}-{template}`. Content is checked as a map; its fields are validated by the client. `reviews` are create-only, cards are never deleted, and only Inbox items can be deleted |
-| App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection) |
+| Data validation in rules | Exact keys, types, enum values and size limits for every document (`firestore.rules`, tested in `tests/emulator/rules/`). A card's id must be `{itemId}-{template}`. Content is checked as a map; its fields are validated by the client. `reviews` are create-only, cards are never deleted, and only Inbox items that were never approved can be deleted. An approved item keeps its approval time and kind, and never returns to the Inbox. The data layer checks the same limits before it writes, so the learner sees a clear message instead of a refused write |
+| App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection). A debug token is read only in development builds and belongs in `.env.development.local`: `vite build` also loads `.env.local`, and a token in the deployed app would let any browser pass App Check |
 | Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
 | API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
 | Secrets | None in the repository. Per-deployment config comes from `.env.local` (`.env.example` is committed) |
@@ -245,6 +268,7 @@ Routes other than Today are code-split.
 - **Firestore:** the default memory cache, with no persistence. Realtime listeners keep the phone and the laptop in step.
 - **Losing the connection:** a quiet "No connection" banner appears. Saving and AI actions are disabled until the connection returns, so no write waits in memory and is lost when the tab closes. The app listens to the browser's `online` and `offline` events.
 - **Service worker** (vite-plugin-pwa, Workbox): precaches the app files for a fast start and clean updates. It caches no data.
+- **Two devices change the same item:** a change to an existing item is a transaction that reads the stored item and decides from it, never from the copy on screen, which may be old. Inbox changes (edit, kind, Draft again, discard) fail with "The item is no longer in the Inbox." once another device approved or discarded it; restoring and setting topics follow the stored approval.
 - **Conflicts:** last write wins per document. If both devices grade the same card at the same moment, the later write wins the card state, and the review log keeps both reviews. Accepted, because it is rare and harmless.
 - **Clock:** due dates use the device clock. Small skew is harmless for intervals measured in days.
 

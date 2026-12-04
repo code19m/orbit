@@ -1,5 +1,6 @@
 import {
   arrayRemove,
+  deleteDoc,
   doc,
   getDocs,
   orderBy,
@@ -7,9 +8,10 @@ import {
   setDoc,
   updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import { LIMITS } from '~/domain/model';
+import { cutText } from '~/domain/text';
+import { writeInBatches } from './batch';
 import { queryStream, type Source } from './live';
 import { parseTopic, type Topic } from './schemas';
 import { cardsRef, itemsRef, topicRef, topicsRef, type UserStore } from './store';
@@ -19,7 +21,12 @@ export function topicsStream(store: UserStore): Source<Topic[]> {
   return queryStream(query(topicsRef(store), orderBy('name')), parseTopic);
 }
 
-const topicName = (name: string) => name.trim().replace(/\s+/g, ' ').slice(0, LIMITS.topicName);
+/** A topic name with spaces tidied, cut to the limit. Fails for a blank name. */
+function topicName(name: string): string {
+  const clean = cutText(name.trim().replace(/\s+/g, ' '), LIMITS.topicName).trim();
+  if (clean === '') throw new Error('A topic needs a name.');
+  return clean;
+}
 
 /**
  * Finds a topic by name, ignoring case, or creates it. The AI suggests names; this keeps
@@ -39,16 +46,14 @@ export async function ensureTopic(
   return ref.id;
 }
 
-export function renameTopic(store: UserStore, topicId: string, name: string): Promise<void> {
-  return updateDoc(topicRef(store, topicId), { name: topicName(name) });
+export async function renameTopic(store: UserStore, topicId: string, name: string): Promise<void> {
+  await updateDoc(topicRef(store, topicId), { name: topicName(name) });
 }
 
-/** Firestore's limit on writes in one batch. */
-const BATCH_LIMIT = 500;
-
 /**
- * Deletes a topic and removes it from every item and card. Very large topics take several
- * batches; the topic itself goes last, so an interrupted delete can simply be repeated.
+ * Deletes a topic and removes it from every item and card. Tagged documents are changed in
+ * batches (batch.ts), because the rules' access calls limit a batch, and the topic itself
+ * goes last, so an interrupted delete can simply be repeated.
  */
 export async function deleteTopic(store: UserStore, topicId: string): Promise<void> {
   const tagged = where('topicIds', 'array-contains', topicId);
@@ -57,14 +62,8 @@ export async function deleteTopic(store: UserStore, topicId: string): Promise<vo
     getDocs(query(cardsRef(store), tagged)),
   ]);
   const refs = [...items.docs, ...cards.docs].map((snapshot) => snapshot.ref);
-  for (let start = 0; start < refs.length; start += BATCH_LIMIT) {
-    const batch = writeBatch(store.db);
-    for (const ref of refs.slice(start, start + BATCH_LIMIT)) {
-      batch.update(ref, { topicIds: arrayRemove(topicId) });
-    }
-    await batch.commit();
-  }
-  const batch = writeBatch(store.db);
-  batch.delete(topicRef(store, topicId));
-  await batch.commit();
+  await writeInBatches(store, refs, (batch, ref) =>
+    batch.update(ref, { topicIds: arrayRemove(topicId) }),
+  );
+  await deleteDoc(topicRef(store, topicId));
 }

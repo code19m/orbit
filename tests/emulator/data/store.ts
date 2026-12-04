@@ -24,7 +24,10 @@ export function useStore() {
   beforeEach(async () => {
     await allowlist(env(), 'alice');
     // The test context returns the compat Firestore type; the modular API accepts it at runtime.
-    const db = env().authenticatedContext('alice').firestore() as unknown as Firestore;
+    // Settings as in production (src/data/firebase.ts): undefined optional fields are left out.
+    const db = env()
+      .authenticatedContext('alice')
+      .firestore({ ignoreUndefinedProperties: true }) as unknown as Firestore;
     store = { db, uid: 'alice' };
   });
   return {

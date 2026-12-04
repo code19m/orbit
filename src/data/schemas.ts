@@ -29,6 +29,12 @@ import type { SessionCard } from '~/domain/session';
 const id = v.pipe(v.string(), v.nonEmpty());
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
+/** Topic ids. A damaged id is dropped, so the item or card still shows in lists. */
+const topicIds = v.pipe(
+  v.array(v.unknown()),
+  v.transform((ids) => ids.filter((topic): topic is string => v.is(id, topic))),
+);
+
 /** The background draft (architecture.md §5); its rules live in domain/draft.ts. */
 export const DraftSchema = v.object({
   state: v.picklist(DRAFT_STATES),
@@ -53,7 +59,7 @@ const ItemFieldsSchema = v.object({
     sentence: v.optional(v.string()),
     source: v.optional(v.string()),
   }),
-  topicIds: v.array(id),
+  topicIds,
   status: v.picklist(ITEM_STATUSES),
   draft: DraftSchema,
   content: v.unknown(),
@@ -76,7 +82,8 @@ export type KindContent =
 
 /**
  * An item. `content` is null in the Inbox, and also when stored content no longer matches its
- * schema; the item then shows with a "Draft again" action instead of disappearing.
+ * schema. Such an item still shows instead of disappearing: in the Inbox with "Draft again",
+ * and once approved with a plain notice that its content cannot be shown.
  */
 export type Item = ItemFields & { id: string } & (
     | KindContent
@@ -99,7 +106,7 @@ export const CardFieldsSchema = v.object({
   template: v.picklist(TEMPLATES),
   kind: v.picklist(ITEM_KINDS),
   siblingKey: id,
-  topicIds: v.array(id),
+  topicIds,
   suspended: v.boolean(),
   /** Desired retention, from the item's level. */
   retention: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),

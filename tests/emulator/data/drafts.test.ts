@@ -3,6 +3,7 @@ import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
 import { approveItem, captureItem } from '~/data/items';
 import type { Proposal, VocabContent } from '~/domain/content';
 import { LEASE_MS } from '~/domain/draft';
+import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { NOW, vocabContent } from '../fixtures';
 import { storedItem, useStore } from './store';
@@ -61,6 +62,14 @@ describe('draft storage', () => {
     });
     expect(await claimDraft(store(), id, 'phone', at(10))).toBeNull();
     expect(await claimDraft(store(), id, 'phone', at(30_005))).not.toBeNull();
+  });
+
+  it('cuts a long failure reason without splitting a character', async () => {
+    const id = await capture();
+    await claimDraft(store(), id, 'phone', NOW);
+    const reason = `${'e'.repeat(LIMITS.draftError - 1)}🙂 and more`;
+    expect(await failDraft(store(), id, 'phone', reason, at(5))).toBe(true);
+    expect((await draftOf(id))?.error).toBe('e'.repeat(LIMITS.draftError - 1));
   });
 
   it('never drafts an item that has left the Inbox', async () => {

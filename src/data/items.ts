@@ -1,31 +1,33 @@
 import {
   type DocumentReference,
-  deleteDoc,
   doc,
   onSnapshot,
   orderBy,
   query,
   runTransaction,
   type Transaction,
-  updateDoc,
   where,
-  writeBatch,
 } from 'firebase/firestore';
 import * as v from 'valibot';
-import { cardChanges, retentionFor, templatesFor } from '~/domain/cards';
+import { checkCapture } from '~/domain/capture';
+import { cardChanges, type ExistingCard, retentionFor, templatesFor } from '~/domain/cards';
 import { CONTENT_SCHEMAS } from '~/domain/content';
 import { NEW_DRAFT, restart } from '~/domain/draft';
 import { type CaptureSource, type ItemKind, type Level, LIMITS } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
+import { cutText } from '~/domain/text';
+import { writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { queryStream, type Source } from './live';
-import { type Card, type Item, type KindContent, parseCard, parseItem } from './schemas';
+import { type Item, type KindContent, parseItem } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
 
 /**
- * Items and the cards that follow them (architecture.md §3). Every change that touches an item
- * and its cards is one transaction, so an item and its cards never disagree.
+ * Items and the cards that follow them (architecture.md §3). A change to an existing item is a
+ * transaction that reads the stored item and decides from it, never from the caller's copy,
+ * which may be old: the phone and the laptop change the same items. An item and its cards
+ * change together, so they never disagree.
  */
 
 /** Items in one status, newest first. The Inbox is `inbox`; the Library shows the others. */
@@ -48,6 +50,38 @@ export interface Capture {
   context?: { sentence?: string; source?: string } | undefined;
 }
 
+/** Captured text that cannot be saved; `reason` picks the message. */
+export class CaptureError extends Error {
+  constructor(readonly reason: 'empty' | 'too-long') {
+    super(`The captured text is ${reason === 'empty' ? 'empty' : 'too long'}`);
+    this.name = 'CaptureError';
+  }
+}
+
+/** The text cleaned and checked as capture checks it (domain/capture.ts). */
+function checkedText(text: string): string {
+  const check = checkCapture(text);
+  if (!check.ok) throw new CaptureError(check.reason);
+  return check.text;
+}
+
+/** The context, cut to the lengths the rules accept. */
+function checkedContext(context: Capture['context']): { sentence?: string; source?: string } {
+  const checked: { sentence?: string; source?: string } = {};
+  if (context?.sentence !== undefined) {
+    checked.sentence = cutText(context.sentence, LIMITS.contextSentence);
+  }
+  if (context?.source !== undefined) {
+    checked.source = cutText(context.source, LIMITS.contextSource);
+  }
+  return checked;
+}
+
+/** Topic ids without blanks or repeats, at most the limit per item. */
+function checkedTopics(topicIds: readonly string[]): string[] {
+  return [...new Set(topicIds.filter((id) => id !== ''))].slice(0, LIMITS.topicsPerItem);
+}
+
 function newItem(
   capture: Capture,
   ids: { id: string; parentId: string | null; siblingKey?: string },
@@ -56,9 +90,9 @@ function newItem(
   return {
     kind: null,
     lang: 'en',
-    text: capture.text,
+    text: checkedText(capture.text),
     source: capture.source,
-    context: capture.context ?? {},
+    context: checkedContext(capture.context),
     topicIds: [],
     status: 'inbox',
     draft: NEW_DRAFT,
@@ -73,96 +107,174 @@ function newItem(
   };
 }
 
-/** Saves a capture to the Inbox; the draft worker picks it up. Returns the new item's id. */
+/**
+ * Saves a capture to the Inbox; the draft worker picks it up. Returns the new item's id.
+ * Throws {@link CaptureError} for empty or too long text.
+ */
 export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
-  const ref = doc(itemsRef(store));
-  const batch = writeBatch(store.db);
-  batch.set(ref, newItem(capture, { id: ref.id, parentId: null }, now));
-  await batch.commit();
-  return ref.id;
+  const [id] = await captureAll(store, [capture], () => ({ parentId: null }), now);
+  return id as string;
 }
 
-/** "Paste many": one item per text, all saved together or not at all. */
-export async function captureMany(
+/** Saves new Inbox items in batches; checks every capture before the first write. */
+async function captureAll(
+  store: UserStore,
+  captures: readonly Capture[],
+  group: (id: string) => { parentId: string | null; siblingKey?: string },
+  now: Date,
+): Promise<string[]> {
+  const items = captures.map((capture) => {
+    const ref = doc(itemsRef(store));
+    return { ref, data: newItem(capture, { id: ref.id, ...group(ref.id) }, now) };
+  });
+  await writeInBatches(store, items, (batch, item) => batch.set(item.ref, item.data));
+  return items.map((item) => item.ref.id);
+}
+
+/**
+ * "Paste many": one item per text, in order. The texts are saved in batches (batch.ts). When
+ * one fails, the earlier ones stay saved and a `PartialSaveError` says how many; the items
+ * are independent, so the rest can simply be saved again.
+ */
+export function captureMany(
   store: UserStore,
   texts: readonly string[],
   now: Date,
 ): Promise<string[]> {
-  const batch = writeBatch(store.db);
-  const ids = texts.map((text) => {
-    const ref = doc(itemsRef(store));
-    batch.set(ref, newItem({ text, source: 'text' }, { id: ref.id, parentId: null }, now));
-    return ref.id;
-  });
-  await batch.commit();
-  return ids;
+  const captures = texts.map((text): Capture => ({ text, source: 'text' }));
+  return captureAll(store, captures, () => ({ parentId: null }), now);
 }
 
 /**
  * "Learn this too": captures related terms as their own items. They are siblings of the
- * parent, so a session never shows a word next to the word it came from.
+ * parent, so a session never shows a word next to the word it came from. Saved as
+ * {@link captureMany} saves.
  */
-export async function captureRelated(
+export function captureRelated(
   store: UserStore,
   parent: Pick<Item, 'id' | 'siblingKey'>,
   terms: readonly string[],
   now: Date,
 ): Promise<string[]> {
-  const batch = writeBatch(store.db);
-  const ids = terms.map((text) => {
-    const ref = doc(itemsRef(store));
-    const ids = { id: ref.id, parentId: parent.id, siblingKey: parent.siblingKey };
-    batch.set(ref, newItem({ text, source: 'text' }, ids, now));
-    return ref.id;
-  });
-  await batch.commit();
-  return ids;
+  const captures = terms.map((text): Capture => ({ text, source: 'text' }));
+  const group = () => ({ parentId: parent.id, siblingKey: parent.siblingKey });
+  return captureAll(store, captures, group, now);
 }
 
-/** Undo of a capture: deletes an Inbox item. Rules allow deleting Inbox items only. */
-export function removeItem(store: UserStore, itemId: string): Promise<void> {
-  return deleteDoc(itemRef(store, itemId));
+const NOT_IN_INBOX = 'The item is no longer in the Inbox.';
+const OTHER_KIND = 'The item has a different kind now.';
+
+/** Reads an item inside a transaction; fails when it was deleted meanwhile or is damaged. */
+async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> {
+  const snapshot = await tx.get(ref);
+  if (!snapshot.exists()) throw new Error('The item no longer exists.');
+  const item = readDoc(snapshot, parseItem);
+  if (!item) throw new Error('The item is damaged and cannot be changed.');
+  return item;
 }
 
-/** Changes what was captured, and drafts it again. */
-export function editCapture(
+/** Runs `change` on the item as it is stored now, in one transaction. */
+function changeItem<T>(
   store: UserStore,
-  item: Item,
+  itemId: string,
+  change: (tx: Transaction, ref: DocumentReference, item: Item) => Promise<T> | T,
+): Promise<T> {
+  return runTransaction(store.db, async (tx) => {
+    const ref = itemRef(store, itemId);
+    return change(tx, ref, await readItem(tx, ref));
+  });
+}
+
+/**
+ * Changes an item that is still in the Inbox. Fails when another device approved or
+ * discarded it first.
+ */
+function changeInboxItem(
+  store: UserStore,
+  itemId: string,
+  fields: (item: Item) => Record<string, unknown>,
+  now: Date,
+): Promise<void> {
+  return changeItem(store, itemId, (tx, ref, item) => {
+    if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    tx.update(ref, { ...fields(item), updatedAt: now });
+  });
+}
+
+/**
+ * Undo of a capture: deletes an Inbox item. Rules allow deleting only items that were never
+ * approved. Does nothing when the item is already gone.
+ */
+export async function removeItem(store: UserStore, itemId: string): Promise<void> {
+  await runTransaction(store.db, async (tx) => {
+    const ref = itemRef(store, itemId);
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists()) return;
+    if (snapshot.get('status') !== 'inbox' || snapshot.get('approvedAt') !== null) {
+      throw new Error(NOT_IN_INBOX);
+    }
+    tx.delete(ref);
+  });
+}
+
+/**
+ * Changes what was captured, and drafts it again. Inbox only. Throws {@link CaptureError} for
+ * empty or too long text.
+ */
+export async function editCapture(
+  store: UserStore,
+  itemId: string,
   capture: Pick<Capture, 'text' | 'context'>,
   now: Date,
 ): Promise<void> {
-  return updateDoc(itemRef(store, item.id), {
-    text: capture.text.slice(0, LIMITS.itemText),
-    context: capture.context ?? {},
-    draft: restart(item.draft),
-    updatedAt: now,
-  });
+  const text = checkedText(capture.text);
+  const context = checkedContext(capture.context);
+  await changeInboxItem(
+    store,
+    itemId,
+    (item) => ({ text, context, draft: restart(item.draft) }),
+    now,
+  );
 }
 
-/** Sets the kind before approval (the AI guessed wrong), and drafts it again. */
-export function setKind(store: UserStore, item: Item, kind: ItemKind, now: Date): Promise<void> {
-  return updateDoc(itemRef(store, item.id), { kind, draft: restart(item.draft), updatedAt: now });
+/** Sets the kind before approval (the AI guessed wrong), and drafts it again. Inbox only. */
+export function setKind(
+  store: UserStore,
+  itemId: string,
+  kind: ItemKind,
+  now: Date,
+): Promise<void> {
+  return changeInboxItem(store, itemId, (item) => ({ kind, draft: restart(item.draft) }), now);
 }
 
-/** Asks for a new draft: Retry after a failure, or Draft again. */
-export function redraft(store: UserStore, item: Item, now: Date): Promise<void> {
-  return updateDoc(itemRef(store, item.id), { draft: restart(item.draft), updatedAt: now });
+/**
+ * Asks for a new draft: Retry after a failure, or Draft again. Inbox only: an approved item
+ * keeps its draft as a record of how its card was made.
+ */
+export function redraft(store: UserStore, itemId: string, now: Date): Promise<void> {
+  return changeInboxItem(store, itemId, (item) => ({ draft: restart(item.draft) }), now);
 }
 
 /** Moves an Inbox item out of the way without approving it. It can be restored. */
 export function discardItem(store: UserStore, itemId: string, now: Date): Promise<void> {
-  return updateDoc(itemRef(store, itemId), { status: 'archived', updatedAt: now });
+  return changeInboxItem(store, itemId, () => ({ status: 'archived' }), now);
 }
 
-/** Replaces approved content after an edit or a refinement. */
-export function updateContent(
+/**
+ * Replaces approved content after an edit or a refinement. Fails when the stored item has
+ * another kind, so content never mismatches its item's cards.
+ */
+export async function updateContent(
   store: UserStore,
   itemId: string,
   approved: KindContent,
   now: Date,
 ): Promise<void> {
   const content = v.parse(CONTENT_SCHEMAS[approved.kind], approved.content);
-  return updateDoc(itemRef(store, itemId), { content, updatedAt: now });
+  await changeItem(store, itemId, (tx, ref, item) => {
+    if (item.kind !== approved.kind) throw new Error(OTHER_KIND);
+    tx.update(ref, { content, updatedAt: now });
+  });
 }
 
 /** What card sync needs to know about an approved item. */
@@ -173,15 +285,24 @@ interface CardOwner {
   siblingKey: string;
 }
 
-/** Every card an item of this kind can have, read inside a transaction. */
-async function readCards(tx: Transaction, store: UserStore, item: CardOwner) {
+/**
+ * Every card an item of this kind can have, read inside a transaction. A card that exists
+ * counts even when it no longer passes its schema: it is changed field by field, never
+ * created again, so it keeps its creation time and history.
+ */
+async function readCards(
+  tx: Transaction,
+  store: UserStore,
+  item: CardOwner,
+): Promise<ExistingCard[]> {
   const templates = templatesFor(item.kind, 'master');
   const snapshots = await Promise.all(
     templates.map((template) => tx.get(cardRef(store, item.id, template))),
   );
-  return snapshots.flatMap((snapshot) => {
-    const card = readDoc(snapshot, parseCard);
-    return card ? [card] : [];
+  return templates.flatMap((template, index) => {
+    const snapshot = snapshots[index];
+    if (!snapshot?.exists()) return [];
+    return [{ template, suspended: snapshot.get('suspended') === true }];
   });
 }
 
@@ -200,7 +321,7 @@ interface CardTarget {
 async function syncCards(
   tx: Transaction,
   store: UserStore,
-  existing: readonly Card[],
+  existing: readonly ExistingCard[],
   target: CardTarget,
   schedulers: Schedulers,
   now: Date,
@@ -240,15 +361,6 @@ export interface Approval {
   topicIds: readonly string[];
 }
 
-const NOT_IN_INBOX = 'The item is no longer in the Inbox.';
-
-/** Reads an item inside a transaction; fails when it was deleted meanwhile. */
-async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> {
-  const item = readDoc(await tx.get(ref), parseItem);
-  if (!item) throw new Error('The item no longer exists.');
-  return item;
-}
-
 /**
  * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
  * once as new cards. Fails if another device approved or discarded it first.
@@ -263,10 +375,9 @@ export async function approveItem(
 ): Promise<void> {
   const { kind } = approval.approved;
   const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
+  const topicIds = checkedTopics(approval.topicIds);
   const target = retentionFor(approval.level, retention);
-  await runTransaction(store.db, async (tx) => {
-    const ref = itemRef(store, itemId);
-    const item = await readItem(tx, ref);
+  await changeItem(store, itemId, async (tx, ref, item) => {
     if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
     const approved: CardOwner = {
       id: item.id,
@@ -275,7 +386,7 @@ export async function approveItem(
       siblingKey: item.siblingKey,
     };
     const existing = await readCards(tx, store, approved);
-    const sync = { item: approved, topicIds: approval.topicIds, active: true, retention: target };
+    const sync = { item: approved, topicIds, active: true, retention: target };
     await syncCards(tx, store, existing, sync, schedulers, now);
     tx.update(ref, {
       status: 'active',
@@ -283,7 +394,7 @@ export async function approveItem(
       content,
       contentVersion: 1,
       level: approval.level,
-      topicIds: approval.topicIds,
+      topicIds,
       approvedAt: now,
       updatedAt: now,
     });
@@ -295,45 +406,41 @@ function cardOwner(item: Item, level: Level | undefined): CardOwner {
   return { id: item.id, kind: item.kind, level: level ?? item.level, siblingKey: item.siblingKey };
 }
 
+interface ApprovedChange {
+  level?: Level;
+  topicIds?: readonly string[];
+  active?: boolean;
+}
+
 /**
- * Applies a change to an approved item and its cards in one transaction: a new level, new
- * topics, archiving or restoring.
+ * Applies a change to a stored approved item and its cards, inside the caller's transaction:
+ * a new level, new topics, archiving or restoring.
  */
 async function changeApproved(
+  tx: Transaction,
   store: UserStore,
-  itemId: string,
-  change: { level?: Level; topicIds?: readonly string[]; active?: boolean },
-  retention: Settings['retention'],
-  schedulers: Schedulers,
-  now: Date,
+  ref: DocumentReference,
+  stored: Item,
+  change: ApprovedChange,
+  context: { retention: Settings['retention']; schedulers: Schedulers; now: Date },
 ): Promise<void> {
-  await runTransaction(store.db, async (tx) => {
-    const ref = itemRef(store, itemId);
-    const current = await readItem(tx, ref);
-    const item = cardOwner(current, change.level);
-    const active = change.active ?? current.status === 'active';
-    const topicIds = change.topicIds ?? current.topicIds;
-    const existing = await readCards(tx, store, item);
-    const target = retentionFor(item.level, retention);
-    await syncCards(
-      tx,
-      store,
-      existing,
-      { item, topicIds, active, retention: target },
-      schedulers,
-      now,
-    );
-    tx.update(ref, {
-      level: item.level,
-      topicIds,
-      status: active ? 'active' : 'archived',
-      updatedAt: now,
-    });
+  const { retention, schedulers, now } = context;
+  const item = cardOwner(stored, change.level);
+  const active = change.active ?? stored.status === 'active';
+  const topicIds = change.topicIds ?? stored.topicIds;
+  const existing = await readCards(tx, store, item);
+  const target = { item, topicIds, active, retention: retentionFor(item.level, retention) };
+  await syncCards(tx, store, existing, target, schedulers, now);
+  tx.update(ref, {
+    level: item.level,
+    topicIds,
+    status: active ? 'active' : 'archived',
+    updatedAt: now,
   });
 }
 
 /** Recognize ↔ Master: adds or suspends the recall card and changes the memory target. */
-export function changeLevel(
+export async function changeLevel(
   store: UserStore,
   itemId: string,
   level: Level,
@@ -341,48 +448,63 @@ export function changeLevel(
   schedulers: Schedulers,
   now: Date,
 ): Promise<void> {
-  return changeApproved(store, itemId, { level }, retention, schedulers, now);
+  await changeItem(store, itemId, (tx, ref, item) =>
+    changeApproved(tx, store, ref, item, { level }, { retention, schedulers, now }),
+  );
 }
 
 /** Archives an approved item; its cards are suspended and keep their history. */
-export function archiveItem(
+export async function archiveItem(
   store: UserStore,
   itemId: string,
   retention: Settings['retention'],
   schedulers: Schedulers,
   now: Date,
 ): Promise<void> {
-  return changeApproved(store, itemId, { active: false }, retention, schedulers, now);
+  await changeItem(store, itemId, (tx, ref, item) =>
+    changeApproved(tx, store, ref, item, { active: false }, { retention, schedulers, now }),
+  );
 }
 
-/** Restores an archived item: an approved one becomes active again, a discarded one returns to the Inbox. */
+/**
+ * Restores an archived item: an approved one becomes active again, a discarded one returns
+ * to the Inbox. Does nothing when the item is no longer archived.
+ */
 export async function restoreItem(
   store: UserStore,
-  item: Item,
+  itemId: string,
   retention: Settings['retention'],
   schedulers: Schedulers,
   now: Date,
 ): Promise<void> {
-  if (item.approvedAt === null) {
-    await updateDoc(itemRef(store, item.id), { status: 'inbox', updatedAt: now });
-    return;
-  }
-  await changeApproved(store, item.id, { active: true }, retention, schedulers, now);
+  await changeItem(store, itemId, async (tx, ref, item) => {
+    if (item.status !== 'archived') return;
+    if (item.approvedAt === null) {
+      tx.update(ref, { status: 'inbox', updatedAt: now });
+      return;
+    }
+    await changeApproved(tx, store, ref, item, { active: true }, { retention, schedulers, now });
+  });
 }
 
-/** Sets an item's topics; an approved item's cards get them too. */
+/**
+ * Sets an item's topics, without repeats and at most the limit; an approved item's cards get
+ * them too.
+ */
 export async function setTopics(
   store: UserStore,
-  item: Item,
+  itemId: string,
   topicIds: readonly string[],
   retention: Settings['retention'],
   schedulers: Schedulers,
   now: Date,
 ): Promise<void> {
-  const ids = [...new Set(topicIds)].slice(0, LIMITS.topicsPerItem);
-  if (item.approvedAt === null) {
-    await updateDoc(itemRef(store, item.id), { topicIds: ids, updatedAt: now });
-    return;
-  }
-  await changeApproved(store, item.id, { topicIds: ids }, retention, schedulers, now);
+  const ids = checkedTopics(topicIds);
+  await changeItem(store, itemId, async (tx, ref, item) => {
+    if (item.approvedAt === null) {
+      tx.update(ref, { topicIds: ids, updatedAt: now });
+      return;
+    }
+    await changeApproved(tx, store, ref, item, { topicIds: ids }, { retention, schedulers, now });
+  });
 }

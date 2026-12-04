@@ -1,6 +1,8 @@
 import { runTransaction } from 'firebase/firestore';
 import type { Proposal } from '~/domain/content';
 import { canClaim, claim, complete, type Draft, fail, holdsClaim } from '~/domain/draft';
+import { LIMITS } from '~/domain/model';
+import { cutText } from '~/domain/text';
 import { readDoc } from './convert';
 import { type Item, parseItem } from './schemas';
 import { itemRef, type UserStore } from './store';
@@ -79,7 +81,7 @@ export async function failDraft(
     store,
     itemId,
     (draft) => holdsClaim(draft, claimId),
-    (draft) => fail(draft, error.slice(0, 500), now),
+    (draft) => fail(draft, cutText(error, LIMITS.draftError), now),
     now,
   );
   return item !== null;

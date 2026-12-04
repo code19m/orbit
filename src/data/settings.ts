@@ -18,7 +18,37 @@ export type SettingsChange = {
       : Settings[K];
 };
 
-/** Saves changed settings; fields not named keep their value. Lists are replaced whole. */
-export function updateSettings(store: UserStore, change: SettingsChange, now: Date): Promise<void> {
-  return setDoc(userRef(store), { settings: change, updatedAt: now }, { merge: true });
+const isGroup = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The change without undefined values and empty groups. A merged write stores a group as
+ * given, so an empty group would replace the stored one with an empty map.
+ */
+function compact(change: SettingsChange): Record<string, unknown> {
+  const compacted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(change)) {
+    if (value === undefined) continue;
+    if (!isGroup(value)) {
+      compacted[key] = value;
+      continue;
+    }
+    const fields = Object.entries(value).filter(([, field]) => field !== undefined);
+    if (fields.length > 0) compacted[key] = Object.fromEntries(fields);
+  }
+  return compacted;
+}
+
+/**
+ * Saves changed settings; fields not named keep their value. Lists are replaced whole. An
+ * empty change writes nothing.
+ */
+export async function updateSettings(
+  store: UserStore,
+  change: SettingsChange,
+  now: Date,
+): Promise<void> {
+  const settings = compact(change);
+  if (Object.keys(settings).length === 0) return;
+  await setDoc(userRef(store), { settings, updatedAt: now }, { merge: true });
 }

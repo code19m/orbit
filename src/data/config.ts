@@ -9,7 +9,10 @@ export interface DataConfig {
   emulators: boolean;
   /** reCAPTCHA Enterprise site key for App Check; null leaves App Check off. */
   recaptchaSiteKey: string | null;
-  /** Local development only: a debug token registered in the App Check console. */
+  /**
+   * A debug token registered in the App Check console. Read only in development (`DEV`);
+   * a production build ignores it, because it lets any browser pass App Check.
+   */
   appCheckDebugToken: string | null;
 }
 
@@ -32,7 +35,7 @@ const read = (env: Env, key: string): string => {
 /**
  * Reads the deployment's Firebase config from Vite's env (`.env.local`, see `.env.example`).
  * Reports missing values instead of throwing, so the app can show how to fix them.
- * A production build also needs the App Check site key.
+ * A production build also needs the App Check site key, and never uses a debug token.
  */
 export function readConfig(env: Env): ConfigResult {
   if (read(env, 'VITE_USE_EMULATORS') === 'true') {
@@ -61,7 +64,7 @@ export function readConfig(env: Env): ConfigResult {
       },
       emulators: false,
       recaptchaSiteKey: siteKey || null,
-      appCheckDebugToken: read(env, 'VITE_APPCHECK_DEBUG_TOKEN') || null,
+      appCheckDebugToken: env.DEV === true ? read(env, 'VITE_APPCHECK_DEBUG_TOKEN') || null : null,
     },
   };
 }

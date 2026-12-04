@@ -45,6 +45,18 @@ describe('readConfig', () => {
     });
   });
 
+  it('uses an App Check debug token in development, and never in a production build', () => {
+    const withToken = { ...deployment, VITE_APPCHECK_DEBUG_TOKEN: 'debug-token' };
+    expect(readConfig({ ...withToken, DEV: true, PROD: false })).toMatchObject({
+      ok: true,
+      config: { appCheckDebugToken: 'debug-token' },
+    });
+    expect(readConfig({ ...withToken, DEV: false, PROD: true })).toMatchObject({
+      ok: true,
+      config: { appCheckDebugToken: null },
+    });
+  });
+
   it('needs nothing else with the emulators, and never uses a real project', () => {
     expect(readConfig({ VITE_USE_EMULATORS: 'true', PROD: true })).toMatchObject({
       ok: true,

@@ -51,8 +51,12 @@ service cloud.firestore {
       return value is number && value >= 0;
     }
 
+    // A list of ids. Each element's type cannot be checked cheaply; an empty id is refused,
+    // and the client drops any other damaged id when it reads (src/data/schemas.ts).
     function ids(value, max) {
-      return value is list && value.size() <= max;
+      return value is list
+        && value.size() <= max
+        && !value.hasAny(['']);
     }
 
     function unchanged(field) {
@@ -108,6 +112,15 @@ service cloud.firestore {
         && (item.status != 'active'
             || (item.kind != null && item.content is map && item.level != null
                 && item.approvedAt is timestamp));
+    }
+
+    // Approval happens once and creates the cards: after it, the approval time and the kind
+    // stay as they are, and the item never returns to the Inbox.
+    function keepsApproval() {
+      return resource.data.approvedAt == null
+        || (unchanged('approvedAt')
+            && request.resource.data.status != 'inbox'
+            && unchanged('kind'));
     }
 
     // ---- Cards ------------------------------------------------------------------------
@@ -204,9 +217,13 @@ service cloud.firestore {
           && validItem(request.resource.data)
           && unchanged('createdAt')
           && unchanged('siblingKey')
-          && unchanged('parentId');
-        // Undo of a capture; approved items are archived instead.
-        allow delete: if allowed(uid) && resource.data.status == 'inbox';
+          && unchanged('parentId')
+          && keepsApproval();
+        // Undo of a capture. An item that was ever approved has cards, so it is archived
+        // instead.
+        allow delete: if allowed(uid)
+          && resource.data.status == 'inbox'
+          && resource.data.approvedAt == null;
       }
 
       match /cards/{cardId} {

@@ -119,3 +119,20 @@ export const vocabContent = () => ({
   family: [{ term: 'regardless' }],
   mistakes: [],
 });
+
+/** Approved grammar content that passes GrammarContentSchema. */
+export const grammarContent = () => ({
+  title: 'Present perfect',
+  rule: 'Use it for a past action that still matters now.',
+  pattern: 'have or has + past participle',
+  examples: ['I have finished the report.'],
+  mistakes: [],
+  translations: {},
+  prompts: [
+    {
+      prompt: 'Say that the report is done.',
+      answer: 'I have finished the report.',
+      explanation: 'The result matters now.',
+    },
+  ],
+});

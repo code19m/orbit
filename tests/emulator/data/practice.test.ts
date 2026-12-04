@@ -1,20 +1,22 @@
+import { doc, writeBatch } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
-import { cardsAhead, dueCardsStream } from '~/data/cards';
+import { cardsAhead, dueCardsStream, NEW_CARDS_LIMIT, newCardsStream } from '~/data/cards';
 import { exportData } from '~/data/export';
 import { approveItem, captureItem, setTopics } from '~/data/items';
 import { recentReviews, recordReview } from '~/data/reviews';
-import type { Card, Item } from '~/data/schemas';
+import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { deleteTopic, ensureTopic, renameTopic, topicsStream } from '~/data/topics';
 import type { VocabContent } from '~/domain/content';
-import { Rating } from '~/domain/model';
+import { LIMITS, Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
-import { NOW, vocabContent } from '../fixtures';
+import { NOW, card as storedCard, vocabContent } from '../fixtures';
 import { nextValue, storedCards, storedItem, useStore } from './store';
 
-const { store, schedulers } = useStore();
+const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+const ids = (cards: readonly Card[]) => cards.map((card) => card.id);
 
 async function approvedCard(): Promise<Card> {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
@@ -60,9 +62,10 @@ describe('reviews', () => {
     ]);
   });
 
-  it('follows only cards due before the horizon; the rest are there to practise ahead', async () => {
+  it('follows new cards apart from due ones; a reviewed card leaves the new cards', async () => {
     const card = await approvedCard();
-    expect(await nextValue(dueCardsStream(store(), NOW), (due) => due.length > 0)).toHaveLength(1);
+    expect(ids(await nextValue(newCardsStream(store())))).toEqual([card.id]);
+    expect(await nextValue(dueCardsStream(store(), later(60)))).toEqual([]);
     const scheduler = await schedulers.get(card.retention);
     const input = {
       card,
@@ -73,16 +76,32 @@ describe('reviews', () => {
       device: 'desktop' as const,
     };
     await recordReview(store(), input, scheduler, NOW);
+    expect(await nextValue(newCardsStream(store()))).toEqual([]);
     // Graded Remembered as a new card: due again in 10 minutes.
-    expect(await nextValue(dueCardsStream(store(), later(5)), (due) => due.length === 0)).toEqual(
-      [],
-    );
-    const due = await nextValue(
-      dueCardsStream(store(), later(10)),
-      (cards) => cards[0]?.fsrs.reps === 1,
-    );
-    expect(due.map((entry) => entry.id)).toEqual([card.id]);
-    expect((await cardsAhead(store(), later(5))).map((ahead) => ahead.id)).toEqual([card.id]);
+    expect(await nextValue(dueCardsStream(store(), later(5)))).toEqual([]);
+    const due = await nextValue(dueCardsStream(store(), later(10)));
+    expect(due.map((entry) => [entry.id, entry.fsrs.reps])).toEqual([[card.id, 1]]);
+    expect(ids(await cardsAhead(store(), later(5)))).toEqual([card.id]);
+  });
+
+  it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {
+    const itemId = (n: number) => `i${String(n).padStart(2, '0')}`;
+    const count = NEW_CARDS_LIMIT + 1;
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const batch = writeBatch(db);
+      for (let n = 0; n < count; n++) {
+        const topicIds = n === count - 1 ? ['t1'] : [];
+        const data = { itemId: itemId(n), siblingKey: itemId(n), topicIds, createdAt: later(n) };
+        batch.set(doc(db, `users/alice/cards/${itemId(n)}-recognize`), storedCard(data));
+      }
+      await batch.commit();
+    });
+    const oldest = Array.from({ length: NEW_CARDS_LIMIT }, (_, n) => `${itemId(n)}-recognize`);
+    expect(ids(await nextValue(newCardsStream(store())))).toEqual(oldest);
+    expect(ids(await nextValue(newCardsStream(store(), 't1')))).toEqual([
+      `${itemId(count - 1)}-recognize`,
+    ]);
   });
 });
 
@@ -98,11 +117,23 @@ describe('topics', () => {
     );
   });
 
+  it('refuses a blank topic name with a clear reason', async () => {
+    await expect(ensureTopic(store(), [], ' \n ', NOW)).rejects.toThrow('A topic needs a name.');
+    const id = await ensureTopic(store(), [], 'LLMs', NOW);
+    await expect(renameTopic(store(), id, '  ')).rejects.toThrow('A topic needs a name.');
+  });
+
+  it('cuts a long topic name without splitting a character', async () => {
+    const name = `${'a'.repeat(LIMITS.topicName - 1)}🙂`;
+    await ensureTopic(store(), [], name, NOW);
+    const [topic] = await nextValue(topicsStream(store()));
+    expect(topic?.name).toBe('a'.repeat(LIMITS.topicName - 1));
+  });
+
   it('deletes a topic from every item and card that has it', async () => {
     const card = await approvedCard();
     const topic = await ensureTopic(store(), [], 'LLMs', NOW);
-    const item = (await storedItem(store(), card.itemId)) as Item;
-    await setTopics(store(), item, [topic, 'other'], retention, schedulers, NOW);
+    await setTopics(store(), card.itemId, [topic, 'other'], retention, schedulers, NOW);
     await deleteTopic(store(), topic);
     expect((await storedItem(store(), card.itemId))?.topicIds).toEqual(['other']);
     expect((await storedCards(store(), card.itemId)).recognize?.topicIds).toEqual(['other']);
@@ -113,10 +144,19 @@ describe('topics', () => {
 describe('settings and export', () => {
   it('starts from the defaults and changes only what was named', async () => {
     expect(await nextValue(settingsStream(store()))).toEqual(DEFAULT_SETTINGS);
+    await updateSettings(store(), { session: { newCards: 5 } }, NOW);
     await updateSettings(store(), { session: { minutes: 20 }, accent: 'uk' }, NOW);
     expect(
       await nextValue(settingsStream(store()), (settings) => settings.accent === 'uk'),
-    ).toMatchObject({ session: { minutes: 20, newCards: 10 }, accent: 'uk', theme: 'system' });
+    ).toMatchObject({ session: { minutes: 20, newCards: 5 }, accent: 'uk', theme: 'system' });
+  });
+
+  it('keeps a stored group when a change names none of its fields', async () => {
+    await updateSettings(store(), { session: { newCards: 5 } }, NOW);
+    await updateSettings(store(), { session: {}, theme: 'dark' }, later(1));
+    expect(
+      await nextValue(settingsStream(store()), (settings) => settings.theme === 'dark'),
+    ).toMatchObject({ session: { minutes: 10, newCards: 5 } });
   });
 
   it('exports everything the learner stored', async () => {

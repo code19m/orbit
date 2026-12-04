@@ -8,23 +8,41 @@ import { readDoc } from './convert';
  */
 export type Source<T> = (next: (value: T) => void, error: (error: unknown) => void) => () => void;
 
-/** Follows a query; each snapshot becomes the list of documents that pass `parse`. */
+/**
+ * Follows a query; each snapshot becomes the list of documents that pass `parse`.
+ *
+ * The first value waits for the server. A listener's first snapshot may come from the local
+ * cache, which holds only the documents other listeners happen to follow, so it can be an
+ * incomplete list that looks complete. After that, a snapshot is passed on only when
+ * documents changed, not for metadata-only changes (a write confirmed, the cache state), so a
+ * new list always means new data. The draft worker relies on that.
+ */
 export function queryStream<T>(
   query: Query,
   parse: (id: string, data: unknown) => T | null,
 ): Source<T[]> {
-  return (next, error) =>
-    onSnapshot(
+  return (next, error) => {
+    let synced = false;
+    return onSnapshot(
       query,
-      (snapshot) =>
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!synced) {
+          if (snapshot.metadata.fromCache) return;
+          synced = true;
+        } else if (snapshot.docChanges().length === 0) {
+          return;
+        }
         next(
           snapshot.docs.flatMap((doc) => {
             const value = readDoc(doc, parse);
             return value === null ? [] : [value];
           }),
-        ),
+        );
+      },
       error,
     );
+  };
 }
 
 /**

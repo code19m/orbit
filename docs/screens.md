@@ -1,0 +1,183 @@
+# Screens
+
+What each screen shows, how it behaves, and what it says. The rules come from [PRODUCT.md](../PRODUCT.md), [learning-model.md](learning-model.md), [architecture.md](architecture.md) and [DESIGN.md](../DESIGN.md); this file turns them into screens. If a screen and this file disagree, fix one of them in the same pull request.
+
+## 1. Rules for every screen
+
+**States.** Every screen that reads data has four states, and each one is designed:
+
+| State | What the learner sees |
+|---|---|
+| Loading | Skeleton bars in the shape of the content. No spinner, no blank page. |
+| Empty | A short title, one sentence and at most one action (DESIGN.md, empty state). |
+| Error | One sentence that says what happened and what to do, with **Try again** when it can help. Never a raw error code. |
+| Offline | The no-connection banner. Actions that write or call the AI are disabled and say why in their hint; reading what is already on screen still works (ADR 0008). |
+
+**Writes.** Saving is quick and quiet. A write that can be undone shows a toast with **Undo** (capture, discard, archive). A write that fails shows a toast with the reason and leaves the screen as it was.
+
+**AI.** While the AI works, the place where its answer will appear shows a shimmer line that says what is happening ("Writing the card"). A failed AI action shows its reason (§9) and **Try again**.
+
+**Voice.** Every text field has a microphone in its trailing slot. Tap: recording starts and the button shows the recording state with the elapsed time. Tap again (or reach 60 s): recording stops, a shimmer line says "Writing down what you said", then the transcript is inserted at the cursor for the learner to check. Nothing is saved or graded until the learner confirms. The microphone is hidden where recording is not supported.
+
+**Focus and keyboard.** Every action works from the keyboard. Focus is always visible. Opening a sheet moves focus into it; closing returns it. Shortcuts never fire while typing in a field, except Escape and ⌘/Ctrl+Enter.
+
+**Copy.** Plain English that a non-native reader understands on the first read: short sentences, no exclamation marks, no emoji, no guilt, no "you missed".
+
+## 2. Shell
+
+**Phone (below 64 rem):** a navy header (56 px) with the screen title and a **Capture** icon button; content; a navy tab bar (72 px) with **Today**, **Inbox** (badge with the count of items ready to review), **Library** and **Settings**.
+
+**Laptop (64 rem and wider):** a 240 px navy sidebar with the app name, a **Capture** button (⌘K), the same four destinations, and the account at the bottom. Content is centred, at most 72 rem wide.
+
+**Practice** hides the tab bar and sidebar: it is a focus screen with the route line on top and a **Stop** button.
+
+**Banners** sit above the content, below the header:
+
+- **Update ready:** "A new version of Orbit is ready." **Reload**. Shown when the service worker has a new version; never during a practice session.
+- **No connection:** "No connection. Orbit will continue when you are back online." It goes away by itself.
+
+**Sign-in gate.** Until the account is known, the shell shows its frame with skeleton content. Signed out → Sign in. Signed in without access → the no-access message. Then the app.
+
+## 3. Sign in
+
+- The app name, one line on what Orbit does ("Keep what you learn. Capture it, check the card, practise a few minutes at a time."), and **Continue with Google**.
+- While signing in, the button is busy. A closed popup does nothing. A failure shows "Could not sign in. Check your connection and try again."
+- **No access:** "This account does not have access to this copy of Orbit." with the account's email and **Use another account**. Orbit is allowlisted (ADR 0009); there is no request-access flow.
+
+## 4. Today (`/`)
+
+The place to start a session and to capture.
+
+1. **Session card** (the one primary action of the screen):
+   - Topic filter: a chip row with **All topics** (default) and each topic that has cards. Choosing a topic changes the numbers below at once.
+   - The size: "16 cards · about 10 min" (learning-model.md §7). New cards are counted in: "12 to review, 4 new".
+   - **Start** (primary). Keyboard: Enter or S.
+   - Nothing due and no new cards in the filter: "Nothing is due." and **Practise ahead** (secondary), which builds a session from cards that are not due yet. With no cards at all: "No cards yet. Capture something to learn, then approve its card in the Inbox."
+2. **Quick capture:** a text field "Add a word, phrase or question", with the microphone, and **Save**. Enter saves. A one-line hint below: "The AI drafts a card for you. Check it in the Inbox when you have time."
+3. **Inbox row:** "3 cards ready to check" → Inbox. Hidden when the Inbox is empty. Drafts still being written are counted separately: "2 being written".
+
+No streaks, no history chart, no "you studied N days".
+
+## 5. Capture
+
+**Capture sheet** (Capture button, ⌘K or C anywhere):
+
+- **Text** (required): the word, phrase, rule or question. Autofocus. Enter saves.
+- **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
+- **Kind** (optional, segmented: Let the AI decide · Word or phrase · Grammar · Question). Default: Let the AI decide.
+- **Save** (primary). The sheet closes, a toast says "Saved. The AI is drafting the card." with **Undo** (6 s).
+- **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200. **Save 12 items**. A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps the unsaved lines in the field.
+
+**Share target** (`/capture?title&text&url`, Android): saves at once with the shared text and the page as source, then shows "Saved to your Inbox." with **Undo** and **Open Inbox**. Nothing to save (an empty share): "There was nothing to save in what you shared." with **Go to Today**.
+
+## 6. Inbox
+
+### List (`/inbox`)
+
+- Items newest first. Each row: the text, the kind once known, and the draft state:
+  - **Ready**: the draft is done (accent dot).
+  - **Writing the card**: shimmer.
+  - **Waiting to retry**, or **Could not write the card** with the reason and **Try again**.
+- Tapping a row opens the item.
+- Empty: "Your Inbox is empty. Capture a word or a question, and its card appears here."
+
+### Item (`/inbox/:id`)
+
+The item is processed on one screen, top to bottom:
+
+1. **Capture:** the text and context as captured, with **Edit** (changing the text drafts the card again).
+2. **The draft**, rendered as the card will look, by kind:
+   - **Word or phrase:** term, US and UK IPA with play buttons, register, senses with definition and each translation (with its note), examples, the word family with a **Learn this too** toggle on each member, typical mistakes.
+   - **Grammar:** title, rule, pattern, examples, mistakes, translations, practice prompts.
+   - **Question:** question, summary answer, key points, example (code in a code block). If the AI proposes a split: "This asks several things. Learn them as separate questions?" with the parts and **Split**.
+   - Every field can be edited in place. Edits are validated as they are typed (domain/content.ts) and saved when the learner approves.
+3. **Ask the AI:** a composer at the bottom ("Ask about this card, or ask for a change"). Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised draft; changed parts are highlighted until the next edit).
+4. **Decide** (a sticky footer):
+   - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
+   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic**.
+   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens, or the list when none is left.
+   - In a menu: **Change kind**, **Draft again**, **Discard** (red, last).
+- While the draft is being written, the draft area shows a skeleton with "Writing the card". A failed draft shows the reason and **Try again**; the learner can also fill in the card by hand.
+- If another device approved or discarded the item: "This item was handled on another device." with **Back to Inbox**. If it was edited elsewhere while open: "This item changed on another device." and the new draft.
+
+## 7. Practice (`/practice?topic=`)
+
+A focus screen: the route line on top (DESIGN.md, the signature element), the card in the middle, actions at the bottom within thumb reach.
+
+**Each card** follows learning-model.md §8:
+
+| Exercise | Shows | The learner | Then |
+|---|---|---|---|
+| Recognize | The word in a sentence (rotating example) | Thinks of the meaning, then **Show answer** (Space) | Definition, translations, IPA; **Forgot** (1) · **Remembered** (2) |
+| Recall | Definition and the first translation | Thinks of the word, **Show answer** | The word, IPA with play; grade |
+| Fill the gap | A gap sentence | Types (or speaks) the missing words, **Check** (Enter) | Correct, "Accepted, check the spelling", or the right answer; graded automatically, **Continue** |
+| Use it in a sentence | The word and its meaning | Writes a sentence, **Check** | The AI's verdict, correction and explanation; graded automatically. If the check fails, the card falls back to fill the gap |
+| Apply (grammar) | A practice prompt (rotating) | Thinks or types, **Show answer** | The answer and explanation; grade |
+| Answer (question) | The question | Answers from memory, **Show answer** | Summary and key points; grade |
+
+- Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
+- A card graded Forgot comes back after at least three other cards.
+- **Stop** (Escape) ends the session at once and shows the summary; unfinished cards stay due.
+- Losing the connection pauses the session with the banner; it continues where it was.
+
+**Summary:** "Session done." The numbers in plain words ("14 cards. You remembered 11."), the time, and the cards graded Forgot as a short list. Actions: **Practise more** (primary, if anything is left), **Done** (back to Today). No praise, no score colours.
+
+## 8. Library
+
+### List (`/library`)
+
+- Search by text. Filters as chips: kind, topic, level, state (active · archived).
+- Each row: the term or title, kind, level, and when it is next due ("in 5 days"). Archived items are shown only with the archived filter.
+- One page at a time (ADR 0008); **Show more** loads the next page.
+- Empty library: "Approved cards appear here." Empty search: "Nothing matches." with **Clear filters**.
+
+### Item (`/library/:id`)
+
+- The card as in the Inbox, read-only until **Edit**. Pronunciation buttons work.
+- Its cards: each template with its state in words ("Next review in 12 days", "Learning").
+- Actions: **Edit**, **Level** (Recognize · Master; changing it adds or suspends the recall card), **Topics**, **Archive** / **Restore**.
+- An item whose stored content can no longer be read: "This card could not be read." with **Archive**.
+
+## 9. Settings (`/settings`)
+
+Grouped on one page, each change saved at once (no Save button) with a quiet "Saved" status:
+
+1. **Translations:** ordered list of up to 3 languages (default Uzbek, Russian), add, remove and reorder. A note: "New drafts use these languages. Existing cards keep theirs."
+2. **About me:** a text field (up to 500 characters) with the microphone: "A few lines about you. The AI uses them to write examples that fit your life."
+3. **Practice:** session length (5 · 10 · 20 min) and new cards per session (0 · 5 · 10 · 20), each with one line on what it does.
+4. **Memory targets:** Recognize and Master, as percentages, with "Higher means more reviews and stronger memory."
+5. **Pronunciation:** accent (US · UK), voice for each accent (from this device), speed, and a **Play a sample** button. Voices are saved on this device only.
+6. **Appearance:** theme (System · Light · Dark).
+7. **Your data:** **Export all data** (JSON download), and the privacy note: "The text you capture, About me and voice clips are sent to Google's Gemini API to write and check cards."
+8. **Account:** the email and **Sign out**.
+
+## 10. Keyboard shortcuts (laptop)
+
+| Key | Where | Action |
+|---|---|---|
+| ⌘K / Ctrl+K, C | Anywhere | Capture |
+| G then T, I, L, S | Anywhere | Go to Today, Inbox, Library, Settings |
+| Enter, S | Today | Start the session |
+| Space | Practice | Show answer |
+| 1, 2 | Practice | Forgot, Remembered |
+| Enter | Practice | Check, Continue |
+| Escape | Practice | Stop |
+| ⌘/Ctrl+Enter | Inbox item | Approve |
+| ? | Anywhere | Show these shortcuts |
+
+## 11. Messages
+
+| Situation | Message |
+|---|---|
+| AI `quota` | "The AI has reached its limit for now. Try again in a few minutes." |
+| AI `network` | "Could not reach the AI. Check your connection." |
+| AI `unavailable` | "The AI is busy. Try again later." |
+| AI `blocked` | "The AI could not write this. Try different words." |
+| AI `invalid-output` | "The AI's answer was not usable. Try again." |
+| AI `failed` | "The AI could not answer. Try again later." |
+| Microphone denied | "Orbit cannot use the microphone. Allow it in your browser settings." |
+| No microphone | "No microphone was found." |
+| Nothing heard | "Nothing was heard. Try again a little closer to the microphone." |
+| Save failed | "Could not save. Try again." |
+| Handled elsewhere | "This item was handled on another device." |
+| Changed elsewhere | "This item changed on another device. Check the new draft." |

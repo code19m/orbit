@@ -25,7 +25,7 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0005](0005-gemini-via-firebase-ai-logic.md) | Gemini through Firebase AI Logic on the Spark plan | Accepted |
 | [0006](0006-fsrs-two-button-grading.md) | FSRS scheduling with two-button grading | Accepted |
 | [0007](0007-items-cards-levels.md) | Items, cards and two learning levels | Accepted |
-| [0008](0008-offline-first.md) | Offline-first data and a client-side draft queue | Accepted |
+| [0008](0008-online-only.md) | Assume a connection, and draft in the open app | Accepted |
 | [0009](0009-allowlist-access.md) | Access through an allowlist | Accepted |
 | [0010](0010-css-tokens-kobalte.md) | CSS design tokens and unstyled Kobalte primitives | Accepted |
 | [0011](0011-pin-agent-skills.md) | Pin third-party agent skills instead of vendoring them | Accepted |

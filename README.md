@@ -24,7 +24,7 @@ How Orbit teaches, and the research behind it: [docs/learning-model.md](docs/lea
 
 SolidJS 2 · TypeScript · Vite · installable PWA · Firebase (Auth, Firestore, AI Logic → Gemini, Hosting) · `ts-fsrs` · Kobalte · plain CSS with design tokens.
 
-There is no server code. The app talks to Firebase directly and works offline. See [docs/architecture.md](docs/architecture.md).
+There is no server code. The app talks to Firebase directly and needs an internet connection. See [docs/architecture.md](docs/architecture.md).
 
 ## Documentation
 

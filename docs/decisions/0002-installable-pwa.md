@@ -5,14 +5,14 @@
 
 ## Context
 
-Orbit must run on an Android phone and a MacBook, with Windows and Linux as a bonus. It has one developer. Capture must work from other apps (sharing selected text). Practice must work offline. Pronunciation needs speech output, and voice input needs the microphone.
+Orbit must run on an Android phone and a MacBook, with Windows and Linux as a bonus. It has one developer. Capture must work from other apps (sharing selected text). Pronunciation needs speech output, and voice input needs the microphone.
 
 ## Decision
 
 Build one progressive web app, installable from the browser:
 
 - Web Share Target (GET) for capture from other Android apps.
-- Service worker precaching, so the app opens offline.
+- Service worker precaching of the app files, for a fast start and clean updates.
 - `speechSynthesis` for pronunciation.
 - `MediaRecorder` for voice input.
 

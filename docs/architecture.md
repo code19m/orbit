@@ -10,7 +10,7 @@ How Orbit is built. This is a living document: change it in the same pull reques
 | Constraint | Consequence |
 |---|---|
 | No server code of our own ([ADR 0004](decisions/0004-firebase-only-backend.md)) | All logic runs in the client. Firebase enforces security. Background AI work happens while the app is open. |
-| Offline is normal ([ADR 0008](decisions/0008-offline-first.md)) | The local cache is the source of truth for the UI. Writes queue and sync later. AI features degrade visibly. |
+| A connection is assumed ([ADR 0008](decisions/0008-online-only.md)) | Firestore is the source of truth, and the UI follows it through realtime listeners. Without a connection, the app says so and waits. |
 | One personal Firebase project, Spark plan, no billing account ([ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md)) | Usage cannot cost money. Quotas are the project's quotas, shared by every signed-in account. |
 | Android phone and MacBook first ([ADR 0002](decisions/0002-installable-pwa.md)) | Installable PWA, a share target, touch and keyboard both first-class. |
 | Learning rules are the product ([learning-model.md](learning-model.md)) | Scheduling, session building, exercise choice and grading live in a pure, fully tested domain layer. |
@@ -21,10 +21,8 @@ How Orbit is built. This is a living document: change it in the same pull reques
 flowchart LR
   subgraph Device["Learner's device"]
     PWA["Orbit PWA<br/>SolidJS · service worker"]
-    IDB[("IndexedDB<br/>Firestore cache")]
     TTS["Device voices<br/>en-US · en-GB"]
     MIC["Microphone<br/>MediaRecorder"]
-    PWA --- IDB
     PWA --- TTS
     PWA --- MIC
   end
@@ -75,9 +73,8 @@ stateDiagram-v2
 | `id` | string | Firestore id |
 | `kind` | `"vocab" \| "grammar" \| "question"` | Detected by the AI; changeable before approval |
 | `lang` | BCP 47 code | Language of the studied text. `"en"` in v1. Kept so Arabic or another language costs nothing later |
-| `text` | string ≤ 2,000 | As captured, trimmed. Empty while a voice capture waits for its transcript |
+| `text` | string ≤ 2,000 | As captured, trimmed. A voice capture stores the checked transcript |
 | `source` | `"text" \| "voice" \| "share"` | How it was captured |
-| `audio` | bytes? | ≤ 512 KB. Only on a voice capture saved offline. Deleted after transcription ([ADR 0012](decisions/0012-voice-input-and-pronunciation.md)) |
 | `context` | `{ sentence?, source? }` | Optional; `source` is a URL or title |
 | `topicIds` | string[] ≤ 10 | |
 | `status` | `"inbox" \| "active" \| "archived"` | |
@@ -164,7 +161,7 @@ flowchart TB
 ```
 
 - **`domain/` imports nothing** from other layers, the DOM or Firebase. It owns the types, the FSRS adapter, the session builder, exercise selection, answer matching and draft validation. Time and randomness are injected. Target: 100% branch coverage.
-- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid resources over `onSnapshot`) and intent-named writes (`approveItem`, `recordReview`). Each write is a single batched write, so it also works offline.
+- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid resources over `onSnapshot`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
 - **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
 - **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
@@ -188,7 +185,7 @@ Routes other than Today are code-split.
 
 ### State
 
-- **Server state:** Firestore listeners wrapped as Solid resources. The cache makes them work offline.
+- **Server state:** Firestore listeners wrapped as Solid resources. They keep the phone and the laptop in step.
 - **UI state:** local signals. Session-runner state is a store inside its route.
 - No global client store: Firestore and the URL are the shared state.
 
@@ -210,13 +207,12 @@ Routes other than Today are code-split.
 
 **The draft worker (client-side queue):**
 
-- It runs in the foreground app: on start, on reconnect and after each capture.
+- It runs in the open app: right after each capture, and on start for items left `pending` or `failed`.
 - It claims an item by moving it from `pending` (or `generating` with an expired lease, or `failed` with fewer than 3 attempts) to `generating`, with `leaseUntil = now + 90 s`, inside a Firestore transaction. Two devices therefore never draft the same item.
 - It processes at most two items at a time.
-- A voice capture is transcribed first. The transcript becomes `text`, the audio is deleted in the same batch, and drafting continues.
 - Retry backoff is 30 s, then 5 min, then 30 min.
 
-**Offline:** AI actions are disabled with a visible reason. Capture still works, and items wait as `pending`.
+**Failures:** a failed AI action shows a short reason and a Retry button. A draft that fails 3 times stays `failed` in the Inbox, with Retry.
 
 **Privacy:** item text, context, *About me* and voice clips are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products. This is stated in the README and in Settings.
 
@@ -228,7 +224,7 @@ Routes other than Today are code-split.
 |---|---|
 | Authentication | Google sign-in only |
 | Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
-| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics` (`items.audio` ≤ 512 KB). `reviews` are create-only |
+| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics`. `reviews` are create-only |
 | App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection) |
 | Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
 | API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
@@ -236,11 +232,13 @@ Routes other than Today are code-split.
 
 **Known gap:** AI Logic does not check the allowlist. Someone who signs in on the deployed origin and passes App Check can spend the AI free tier up to the rate limit, but cannot read or write any data. A Cloud Functions proxy would close this, but it needs the Blaze plan; rejected for v1 in [ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md).
 
-## 7. Offline and sync
+## 7. Connectivity and sync
 
-- **Firestore:** `persistentLocalCache` with `persistentMultipleTabManager`. Reads come from the cache when offline, and writes queue.
-- **Service worker** (vite-plugin-pwa, Workbox): precaches the app shell and the static assets, so the app opens offline. There is no runtime caching of Firestore traffic; the SDK handles that.
-- **Conflicts:** last write wins per document. If the same card is reviewed on two offline devices, the later sync wins the card state, and the review log keeps both reviews. Accepted, because it is rare and harmless.
+- **Online only** ([ADR 0008](decisions/0008-online-only.md)): Orbit assumes a connection and does not promise offline use.
+- **Firestore:** the default memory cache, with no persistence. Realtime listeners keep the phone and the laptop in step.
+- **Losing the connection:** a quiet "No connection" banner appears. Saving and AI actions are disabled until the connection returns, so no write waits in memory and is lost when the tab closes. The app listens to the browser's `online` and `offline` events.
+- **Service worker** (vite-plugin-pwa, Workbox): precaches the app files for a fast start and clean updates. It caches no data.
+- **Conflicts:** last write wins per document. If both devices grade the same card at the same moment, the later write wins the card state, and the review log keeps both reviews. Accepted, because it is rare and harmless.
 - **Clock:** due dates use the device clock. Small skew is harmless for intervals measured in days.
 
 ## 8. Platform features
@@ -249,7 +247,7 @@ Routes other than Today are code-split.
 |---|---|---|
 | Share from any app (Android) | Web Share Target, GET, in the manifest | Quick add |
 | Pronunciation | `speechSynthesis`, one voice per accent (`en-US`, `en-GB`) | A missing accent's play button is hidden; Settings explains how to add a voice |
-| Voice input | `MediaRecorder` (Opus in WebM, or AAC in MP4 on Safari), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. Offline, only Capture records (it saves the clip for later) |
+| Voice input | `MediaRecorder` (Opus in WebM, or AAC in MP4 on Safari), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. If transcription fails, the clip stays in memory and Retry sends it again |
 | Desktop shortcuts | ⌘/Ctrl-K capture, Space reveal, `1`/`2` grade, Esc close | |
 | Install | Web app manifest, maskable icons | Works in a browser tab |
 
@@ -261,7 +259,7 @@ Routes other than Today are code-split.
 | Lint and format | Biome. CI fails on warnings |
 | Unit tests | Vitest. `domain/`: 100% branches. `data/` and `ai/` tested against the Firebase Emulator Suite and the fake AI client |
 | Component tests | Vitest with `@solidjs/testing-library`, for `ui/` behaviour (focus, keyboard, ARIA) |
-| End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, offline capture, the share target and settings |
+| End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, voice input with a fake transcript, the share target, settings and the no-connection banner |
 | Accessibility | axe checks in end-to-end tests on every route; WCAG 2.2 AA |
 | Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI |
 | CI | GitHub Actions on every pull request: typecheck, lint, unit, build, end-to-end. `main` is protected; squash merge only |

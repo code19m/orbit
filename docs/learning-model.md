@@ -145,11 +145,11 @@ The exercise for a card depends on its current stability S:
 | Card | S < 7 days | 7 ≤ S < 30 days | S ≥ 30 days |
 |---|---|---|---|
 | Vocab `recognize` | See the word **in a sentence** → recall the meaning | Same, with a different example each time | Same |
-| Vocab `recall` (Master) | See the definition and translation → recall the word | **Fill the gap** (typed) | **Use it in a sentence** (AI-checked; falls back to fill the gap when offline) |
+| Vocab `recall` (Master) | See the definition and translation → recall the word | **Fill the gap** (typed) | **Use it in a sentence** (AI-checked; falls back to fill the gap if the check fails) |
 | Grammar `apply` | Practice prompt → answer → check | Same, a different prompt each time | Same |
 | Question `answer` | Question → answer from memory → check against the key points | Same | Same |
 
-**Rotating examples and prompts.** A card shows a different example or prompt on each review. This stops the learner from remembering one sentence instead of the word or rule (*encoding variability*; Glenberg, 1979). All of them are stored with the card, so practice works offline.
+**Rotating examples and prompts.** A card shows a different example or prompt on each review. This stops the learner from remembering one sentence instead of the word or rule (*encoding variability*; Glenberg, 1979). All of them are stored with the card, so practice needs no AI calls except the sentence check.
 
 **Self-reference.** Examples use the learner's *About me* text ("software developer in Tashkent…"). Information about yourself is remembered better (Rogers, Kuiper & Kirker, 1977).
 

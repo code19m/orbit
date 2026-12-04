@@ -25,9 +25,3 @@ body:
       placeholder: Pixel 8, Chrome 143, installed PWA
     validations:
       required: true
-  - type: checkboxes
-    id: offline
-    attributes:
-      label: Context
-      options:
-        - label: The device was offline when it happened

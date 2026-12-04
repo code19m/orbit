@@ -48,7 +48,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Hands busy or typing slow: tap the microphone in any text field and speak.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
 - **Practice moments.** A chosen length (3–30 minutes or open-ended), optionally filtered to one topic.
-- **Connectivity.** Often offline (metro, travel). Capture and practice work offline; AI work waits until the device is back online.
+- **Connectivity.** The learner studies where internet is available. Orbit assumes a connection and does not work offline.
 
 ## Capabilities and Constraints
 
@@ -105,4 +105,3 @@ Success means two things. Items the learner chose to keep stay remembered at the
 - Touch targets of at least 44 × 44 px.
 - `prefers-reduced-motion` is honoured: motion becomes fades or nothing.
 - Screen-reader names for every control, and live-region announcements for practice feedback.
-- Works offline. Offline state is always visible and never blocks capture or practice.

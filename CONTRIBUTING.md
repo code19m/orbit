@@ -10,7 +10,7 @@ Read the document that owns the area you are touching:
 |---|---|
 | Product scope and principles | [PRODUCT.md](PRODUCT.md) |
 | Scheduling, exercises, grading, sessions | [docs/learning-model.md](docs/learning-model.md) |
-| Layers, data model, security, offline | [docs/architecture.md](docs/architecture.md) |
+| Layers, data model, security, connectivity | [docs/architecture.md](docs/architecture.md) |
 | Visual system and motion | `DESIGN.md` |
 | Past decisions | [docs/decisions/](docs/decisions/) |
 

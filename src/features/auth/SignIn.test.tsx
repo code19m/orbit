@@ -76,4 +76,22 @@ describe('NoAccess', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Use another account' }));
     expect(useAnother).toHaveBeenCalledTimes(1);
   });
+
+  it('says so when signing out fails, and allows another try', async () => {
+    const useAnother = vi.fn<() => Promise<void>>(async () => {
+      throw new Error('offline');
+    });
+    const account = { uid: 'u1', name: 'Kim', email: null, photoUrl: null };
+    renderTest(() => <NoAccess account={account} useAnother={useAnother} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Use another account' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not sign out. Try again in a moment.',
+    );
+
+    useAnother.mockResolvedValueOnce(undefined);
+    await userEvent.click(screen.getByRole('button', { name: 'Use another account' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(useAnother).toHaveBeenCalledTimes(2);
+  });
 });

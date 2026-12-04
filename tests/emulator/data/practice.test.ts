@@ -116,6 +116,35 @@ describe('reviews', () => {
     expect(ids(await cardsAhead(store(), later(5)))).toEqual([card.id]);
   });
 
+  it('reads cards ahead soonest first, for one topic, and as many as asked', async () => {
+    const ahead = (itemId: string, minutes: number, change: Record<string, unknown> = {}) =>
+      storedCard({
+        itemId,
+        siblingKey: itemId,
+        fsrs: schedule({ state: 2, dueAt: later(minutes) }),
+        ...change,
+      });
+    // Ids sort opposite to the due dates, so the order can only come from dueAt.
+    await seed({
+      'cards/a-recognize': ahead('a', 30, { topicIds: ['t1'] }),
+      'cards/b-recognize': ahead('b', 20),
+      'cards/c-recognize': ahead('c', 10, { topicIds: ['t1'] }),
+      'cards/d-recognize': ahead('d', 5, { topicIds: ['t1'], suspended: true }),
+      'cards/e-recognize': ahead('e', -5, { topicIds: ['t1'] }),
+    });
+    expect(ids(await cardsAhead(store(), NOW))).toEqual([
+      'c-recognize',
+      'b-recognize',
+      'a-recognize',
+    ]);
+    expect(ids(await cardsAhead(store(), NOW, { topicId: 't1' }))).toEqual([
+      'c-recognize',
+      'a-recognize',
+    ]);
+    expect(ids(await cardsAhead(store(), NOW, { topicId: 't1', max: 1 }))).toEqual(['c-recognize']);
+    expect(await cardsAhead(store(), NOW, { topicId: 't2' })).toEqual([]);
+  });
+
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {
     const count = NEW_CARDS_LIMIT + 1;
     // Ids sort opposite to the creation times, so the order can only come from createdAt.

@@ -79,13 +79,17 @@ export function SignIn(props: SignInProps) {
 /** A Google account that is not on this copy's allowlist (ADR 0009). */
 export function NoAccess(props: { account: Account; useAnother: () => Promise<void> }) {
   const [busy, setBusy] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
   let inFlight = false;
   const leave = async () => {
     if (inFlight) return;
     inFlight = true;
     setBusy(true);
+    setFailed(false);
     try {
       await props.useAnother();
+    } catch {
+      setFailed(true);
     } finally {
       inFlight = false;
       setBusy(false);
@@ -98,6 +102,11 @@ export function NoAccess(props: { account: Account; useAnother: () => Promise<vo
       <Button block variant="secondary" busy={busy()} onClick={leave}>
         Use another account
       </Button>
+      <Show when={failed()}>
+        <p class={styles.error} role="alert">
+          Could not sign out. Try again in a moment.
+        </p>
+      </Show>
     </Panel>
   );
 }

@@ -19,7 +19,7 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 
 **Voice.** Every text field has a microphone in its trailing slot. Tap: recording starts and the button shows the recording state with the elapsed time. Tap again (or reach 60 s): recording stops, a shimmer line says "Writing down what you said", then the transcript is inserted at the cursor for the learner to check. Nothing is saved or graded until the learner confirms. The microphone is hidden where recording is not supported.
 
-**Focus and keyboard.** Every action works from the keyboard. Focus is always visible. Opening a sheet moves focus into it; closing returns it. Shortcuts never fire while typing in a field, except Escape and ⌘/Ctrl+Enter.
+**Focus and keyboard.** Every action works from the keyboard. Focus is always visible. After moving to another screen, focus is on its content. Opening a sheet moves focus into it; closing returns it. Shortcuts never fire while typing in a field, except Escape and ⌘/Ctrl+Enter.
 
 **Copy.** Plain English that a non-native reader understands on the first read: short sentences, no exclamation marks, no emoji, no guilt, no "you missed".
 
@@ -50,11 +50,11 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 The place to start a session and to capture.
 
 1. **Session card** (the one primary action of the screen):
-   - Topic filter: a chip row with **All topics** (default) and each topic that has cards. Choosing a topic changes the numbers below at once.
+   - Topic filter: a chip row with **All topics** (default) and each of the learner's topics. Choosing a topic changes the numbers below at once.
    - The size: "16 cards · about 10 min" (learning-model.md §7). New cards are counted in: "12 to review, 4 new".
    - **Start** (primary). Keyboard: Enter or S.
-   - Nothing due and no new cards in the filter: "Nothing is due." and **Practise ahead** (secondary), which builds a session from cards that are not due yet. Practise ahead shows only when some cards in the filter are not due yet. Otherwise, with no cards at all: "No cards yet." and "Capture something to learn, then approve its card in the Inbox."; with a topic chosen: "No cards in this topic yet."
-2. **Quick capture:** a text field "Add a word, phrase or question", with the microphone, and **Save**. Enter saves. A one-line hint below: "The AI drafts a card for you. Check it in the Inbox when you have time."
+   - Nothing due and no new cards in the filter: "Nothing is due." and **Practise ahead** (secondary), which builds a session from cards that are not due yet. Practise ahead shows only when some cards in the filter are not due yet. Otherwise, when new cards wait but new cards per session is 0: "Nothing is due." and "New cards are turned off. You can turn them on in Settings."; with no cards at all: "No cards yet." and "Capture something to learn, then approve its card in the Inbox."; with a topic chosen: "No cards in this topic yet."
+2. **Quick capture:** a text field "Add a word, phrase or question", with the microphone, and **Save**. Enter saves. A one-line hint below: "The AI drafts a card for you. Check it in the Inbox when you have time." Offline: "No connection. Saving needs the internet." After saving, focus stays in the field. If Undo fails: "Could not undo. You can discard the item in the Inbox."
 3. **Inbox row:** "3 cards ready to check" → Inbox; "Inbox" when no card is ready yet. Hidden when the Inbox is empty. Drafts still being written are counted separately: "2 being written".
 
 No streaks, no history chart, no "you studied N days".

@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createSchedulers } from '~/domain/scheduler';
 import type { SessionCard } from '~/domain/session';
-import { mixLabel, sizeLabel } from './plan';
+import { card, minutes, NOW } from '~/test/cards';
+import { buildPlan, mixLabel, type PlanInput, sizeLabel } from './plan';
+
+const schedulers = createSchedulers();
+beforeAll(() => schedulers.ready());
 
 const cards = (count: number) => Array.from({ length: count }, () => ({}) as SessionCard);
 
@@ -21,5 +26,35 @@ describe('session labels', () => {
     expect(mixLabel(plan(12, 4))).toBe('12 to review, 4 new');
     expect(mixLabel(plan(3, 0))).toBe('3 to review');
     expect(mixLabel(plan(0, 5))).toBe('5 new');
+  });
+});
+
+describe('buildPlan', () => {
+  const input = (cards: PlanInput['cards'], change: Partial<PlanInput> = {}): PlanInput => ({
+    cards,
+    topicId: undefined,
+    now: NOW,
+    session: { minutes: 10, newCards: 5 },
+    estimate: () => 30,
+    schedulers,
+    ...change,
+  });
+
+  it('counts reviews apart from new cards, with at most the new cards the learner chose', () => {
+    const fresh = Array.from({ length: 6 }, (_, n) => card(`n${n}`, { fresh: true }));
+    const plan = buildPlan(input([card('a'), card('b'), ...fresh]));
+    expect([plan.reviews, plan.fresh]).toEqual([2, 5]);
+  });
+
+  it('practises ahead only cards that are not due yet, in the chosen topic', () => {
+    const cards = [
+      card('due'),
+      card('soon', { due: minutes(60), topicIds: ['t1'] }),
+      card('other', { due: minutes(60), topicIds: ['t2'] }),
+      card('new', { fresh: true, topicIds: ['t1'] }),
+    ];
+    const plan = buildPlan(input(cards, { topicId: 't1' }), 'ahead');
+    expect(plan.cards.map((entry) => entry.id)).toEqual(['soon']);
+    expect([plan.reviews, plan.fresh]).toEqual([1, 0]);
   });
 });

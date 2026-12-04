@@ -207,7 +207,7 @@ flowchart TB
 | `/` | Today: due count, topic filter, session size and Start, quick capture, Inbox count |
 | `/capture` | Share-target landing (GET `?title&text&url`): saves at once and confirms with Undo |
 | `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
-| `/practice` | Session runner and summary (`?topic=` filter), with Practise more |
+| `/practice` | Session runner and summary (`?topic=` filter, `?ahead=1` for Practise ahead), with Practise more |
 | `/library`, `/library/:id` | Search, filters, item detail and editing |
 | `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
 

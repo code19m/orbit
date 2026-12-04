@@ -1,12 +1,13 @@
 import { createRouter, useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { type Accessor, Errored, Loading, lazy, Show } from 'solid-js';
+import { Errored, Loading, lazy, Show } from 'solid-js';
 import { readConfig } from '~/data/config';
 import { createDevicePrefs, createOnline } from '~/platform';
 import { Banner, Button, ToastRegion } from '~/ui';
 import { Frame } from './Frame';
 import { routes } from './routes';
 import { PageSkeleton, StartFailed } from './states';
+import type { UpdateState } from './update';
 
 /** Development-only component gallery, opened with `?gallery`. Not part of production builds. */
 const Gallery = import.meta.env.DEV ? lazy(() => import('./dev/Gallery')) : null;
@@ -17,13 +18,6 @@ const Gallery = import.meta.env.DEV ? lazy(() => import('./dev/Gallery')) : null
  */
 const Gate = lazy(() => import('./Gate'));
 const SetupNeeded = lazy(() => import('./SetupNeeded'));
-
-/** A new version of the app, waiting in the service worker (ADR 0008). */
-export interface UpdateState {
-  ready: Accessor<boolean>;
-  /** Switches to the new version and reloads the page. */
-  apply: () => void;
-}
 
 const Router = createRouter({ routes });
 

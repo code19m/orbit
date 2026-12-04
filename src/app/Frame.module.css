@@ -99,7 +99,7 @@
     calc(var(--space-4) + var(--safe-left));
 }
 
-/* Focus moves here after "Skip to content" and on navigation; it needs no ring. */
+/* Focus moves here after "Skip to content" and after navigation; it needs no ring. */
 .main:focus {
   outline: none;
 }

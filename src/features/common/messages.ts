@@ -24,5 +24,10 @@ export function draftErrorMessage(reason: string | null): string {
 
 export const SAVE_FAILED = 'Could not save. Try again.';
 
-/** The hint on an action that writes or calls the AI while offline (ADR 0008). */
-export const NEEDS_CONNECTION = 'Needs a connection.';
+/**
+ * The hint on an action that writes or calls the AI while offline (ADR 0008), for example
+ * "No connection. Saving needs the internet."
+ */
+export function needsConnection(action: string): string {
+  return `No connection. ${action} needs the internet.`;
+}

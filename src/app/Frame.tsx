@@ -1,6 +1,6 @@
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { type Accessor, createMemo, For, Loading, Show } from 'solid-js';
+import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
 import { Logo } from '~/features/auth/Logo';
 import { Badge, Icon, IconButton, type IconName } from '~/ui';
@@ -21,7 +21,7 @@ const SECTIONS: readonly Section[] = [
 ];
 
 /** The title and back link for a path. Detail screens go back to their list. */
-export function placeOf(pathname: string): { title: string; back: string | null } {
+function placeOf(pathname: string): { title: string; back: string | null } {
   const [, first = '', second] = pathname.split('/');
   const section = SECTIONS.find((candidate) => candidate.href === `/${first}`);
   if (first === 'capture') return { title: 'Capture', back: null };
@@ -50,6 +50,21 @@ export function Frame(props: FrameProps) {
   const place = createMemo(() => placeOf(location.pathname));
   // Practice is a focus screen: no header, tab bar or sidebar (screens.md §2).
   const focus = () => location.pathname === '/practice';
+
+  let main: HTMLElement | undefined;
+  // The router only scrolls on navigation: focus moves to the new screen's content, so a
+  // keyboard or screen reader user starts there, not on the link they used.
+  createEffect(
+    () => location.pathname,
+    (pathname, previous) => {
+      if (previous !== undefined && pathname !== previous) main?.focus({ preventScroll: true });
+    },
+  );
+  // The router handles every same-page link with only a scroll; a skip link must move focus.
+  const skip = (event: MouseEvent) => {
+    event.preventDefault();
+    main?.focus();
+  };
 
   const inboxLabel = (count: number) =>
     count === 1 ? '1 card ready to check' : `${count} cards ready to check`;
@@ -80,7 +95,8 @@ export function Frame(props: FrameProps) {
 
   return (
     <div class={[styles.frame, focus() && styles.focus]}>
-      <a class={styles.skip} href="#main">
+      {/* biome-ignore lint/a11y/useValidAnchor: a skip link is page navigation; the handler adds the focus move the router leaves out. */}
+      <a class={styles.skip} href="#main" onClick={skip}>
         Skip to content
       </a>
       <Show when={!focus()}>
@@ -144,7 +160,7 @@ export function Frame(props: FrameProps) {
           </header>
         </Show>
         {props.banners}
-        <main id="main" class={styles.main} tabindex={-1}>
+        <main ref={main} id="main" class={styles.main} tabindex={-1}>
           {props.children}
         </main>
       </div>

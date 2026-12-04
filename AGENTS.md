@@ -34,4 +34,26 @@ Design and motion skills are pinned in `skills-lock.json` and restored with `npx
 
 ## Commands
 
-Added with the app scaffold.
+Use Node 24 (`.nvmrc`) and pnpm.
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Vite dev server |
+| `pnpm emulators` | Firebase Auth and Firestore emulators (project `demo-orbit`) |
+| `pnpm lint` / `pnpm format` | Biome check (fails on warnings) / Biome fix and format |
+| `pnpm typecheck` | TypeScript, no emit |
+| `pnpm check:layers` | Layer import rules ([architecture.md §4](docs/architecture.md)) |
+| `pnpm test` / `pnpm test:coverage` | Unit and component tests; coverage enforces 100% in `src/domain/` |
+| `pnpm test:rules` | Firestore rules tests against the emulator |
+| `pnpm test:e2e` | Playwright on desktop and mobile Chromium, against emulators and the fake AI |
+| `pnpm build` / `pnpm check:budget` | Production build / first-route JS budget (150 KB gzipped) |
+| `pnpm verify` | Everything CI's main job runs, in order |
+| `pnpm icons` | Regenerate PNG icons from `public/favicon.svg` |
+
+## Review process
+
+Every pull request gets, before merge:
+
+1. **CI green:** lint, types, layers, unit and coverage, rules, build and budget, end-to-end, CodeQL.
+2. **Independent code review:** a reviewer that did not write the change reads the diff for bugs, rule breaks and missing tests.
+3. **Third-party fact check:** every assumption about an external API (Solid 2, Router 2, Kobalte, Firebase, ts-fsrs, Valibot, Vite PWA, browser APIs) is checked against the installed package's types and docs or the vendor's documentation, not memory. Findings are fixed or recorded in the PR.

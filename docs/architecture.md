@@ -107,7 +107,7 @@ One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards
 | Field | Notes |
 |---|---|
 | `itemId`, `template` | |
-| `fsrs` | The `ts-fsrs` card state: `due`, `stability`, `difficulty`, `elapsed_days`, `scheduled_days`, `learning_steps`, `reps`, `lapses`, `state`, `last_review` |
+| `fsrs` | The `ts-fsrs` v6 card state for the FSRS-7 model: `dueAt`, `lastReviewAt`, `stability`, `stabilityFast`, `difficulty`, `state`, `scheduleStatus`, `scheduledDays`, `learningStep`, `reps`, `lapses`. Its `cardId` is the card's document id, which also seeds the interval fuzz, so scheduling is repeatable |
 | `retention` | Desired retention, copied from the level at approval and updated when the level changes |
 | `topicIds`, `kind`, `siblingKey` | Copied from the item, because Firestore cannot join. Kept in sync by the item repository in the same batch |
 | `suspended` | true while the item is archived |
@@ -141,8 +141,8 @@ users/{uid}/topics/{topicId}
 
 **Indexes** (in `firestore.indexes.json`):
 
-- `cards(suspended, fsrs.due)`
-- `cards(suspended, topicIds array-contains, fsrs.due)`
+- `cards(suspended, fsrs.dueAt)`
+- `cards(suspended, topicIds array-contains, fsrs.dueAt)`
 - `items(status, createdAt)`
 - `items(draft.state, draft.leaseUntil)`
 
@@ -153,20 +153,22 @@ users/{uid}/topics/{topicId}
 ```mermaid
 flowchart TB
   app["app/ · shell, routes, providers"] --> features
-  features["features/ · capture, inbox, practice, library, settings, auth"] --> ui & data & ai & domain
+  features["features/ · capture, inbox, practice, library, settings, auth"] --> ui & data & ai & platform & domain
   ui["ui/ · design-system components"] --> styles["styles/ · tokens, motion"]
-  data["data/ · Firebase, repositories"] --> domain
+  data["data/ · Firebase, repositories"] --> platform & domain
   ai["ai/ · prompts, schemas, worker"] --> domain
+  platform["platform/ · speech, recording, connectivity"] --> domain
   domain["domain/ · pure TypeScript, no I/O"]
 ```
 
 - **`domain/` imports nothing** from other layers, the DOM or Firebase. It owns the types, the FSRS adapter, the session builder, exercise selection, answer matching and draft validation. Time and randomness are injected. Target: 100% branch coverage.
-- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid resources over `onSnapshot`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
+- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid signals fed by `onSnapshot`; Solid 2 has no `createResource`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
 - **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
+- **`platform/` wraps browser APIs** that are not Firebase: speech synthesis, audio recording and the connection state. Features use it so they stay testable with fakes.
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
 - **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
 
-The rule is enforced with Biome import restrictions in CI.
+`app/` may import every layer. The rules are enforced in CI by `scripts/check-layers.mjs` (`pnpm check:layers`), which also keeps `domain/` pure: no `Date.now()`, argument-less `new Date()`, `Math.random()` or browser globals. It is a script because the allowed imports depend on the importing file's layer, which Biome's import restrictions cannot express without one override per layer.
 
 ### Routes
 
@@ -184,7 +186,7 @@ Routes other than Today are code-split.
 
 ### State
 
-- **Server state:** Firestore listeners wrapped as Solid resources. They keep the phone and the laptop in step.
+- **Server state:** Firestore listeners exposed as Solid signals. They keep the phone and the laptop in step.
 - **UI state:** local signals. Session-runner state is a store inside its route.
 - No global client store: Firestore and the URL are the shared state.
 
@@ -257,7 +259,7 @@ Routes other than Today are code-split.
 | Types | TypeScript `strict`, plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `verbatimModuleSyntax`. `any` only with a comment that says why |
 | Lint and format | Biome. CI fails on warnings |
 | Unit tests | Vitest. `domain/`: 100% branches. `data/` and `ai/` tested against the Firebase Emulator Suite and the fake AI client |
-| Component tests | Vitest with `@solidjs/testing-library`, for `ui/` behaviour (focus, keyboard, ARIA) |
+| Component tests | Vitest with jsdom, for `ui/` behaviour (focus, keyboard, ARIA). Components render through `@solidjs/web` and are queried with `@testing-library/dom`, because `@solidjs/testing-library` targets Solid 1 |
 | End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, voice input with a fake transcript, the share target, settings and the no-connection banner |
 | Accessibility | axe checks in end-to-end tests on every route; WCAG 2.2 AA |
 | Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI |
@@ -275,8 +277,9 @@ Routes other than Today are code-split.
 │   └── decisions/        ADRs (why, one decision each)
 ├── src/
 │   ├── app/  features/  ui/  styles/
-│   ├── domain/  data/  ai/
-├── tests/e2e/
+│   ├── domain/  data/  ai/  platform/
+├── tests/e2e/  tests/rules/
+├── scripts/              layer check, bundle budget, icon generator
 ├── firebase.json  firestore.rules  firestore.indexes.json
 └── .github/
 ```

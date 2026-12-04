@@ -1,0 +1,44 @@
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { describe, it } from 'vitest';
+import { allowlist, useRulesEnv } from './env';
+
+const env = useRulesEnv();
+
+describe('access rules (ADR 0009)', () => {
+  it('lets an allowlisted user read and write their own tree', async () => {
+    await allowlist(env(), 'alice');
+    const db = env().authenticatedContext('alice').firestore();
+    await assertSucceeds(setDoc(doc(db, 'users/alice'), { theme: 'system' }));
+    await assertSucceeds(getDoc(doc(db, 'users/alice')));
+  });
+
+  it('blocks a signed-in user who is not on the allowlist', async () => {
+    const db = env().authenticatedContext('mallory').firestore();
+    await assertFails(setDoc(doc(db, 'users/mallory'), { theme: 'system' }));
+    await assertFails(getDoc(doc(db, 'users/mallory')));
+  });
+
+  it("blocks an allowlisted user from another user's tree", async () => {
+    await allowlist(env(), 'alice');
+    await allowlist(env(), 'bob');
+    const db = env().authenticatedContext('alice').firestore();
+    await assertFails(getDoc(doc(db, 'users/bob')));
+  });
+
+  it('blocks signed-out access', async () => {
+    const db = env().unauthenticatedContext().firestore();
+    await assertFails(getDoc(doc(db, 'users/alice')));
+    await assertFails(getDoc(doc(db, 'access/alice')));
+  });
+
+  it('lets a user check only their own allowlist entry, and never change it', async () => {
+    await allowlist(env(), 'alice');
+    const db = env().authenticatedContext('alice').firestore();
+    await assertSucceeds(getDoc(doc(db, 'access/alice')));
+    await assertFails(getDoc(doc(db, 'access/bob')));
+    await assertFails(getDocs(collection(db, 'access')));
+    await assertFails(setDoc(doc(db, 'access/alice'), { addedAt: new Date() }));
+    await assertFails(setDoc(doc(db, 'access/mallory'), { addedAt: new Date() }));
+  });
+});

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Orbit</title>
+    <meta
+      name="description"
+      content="Capture English words and study questions, then practise them at the right time."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <!-- Mirrors --shell in src/styles/tokens.css. -->
+    <meta name="theme-color" content="#0E2A47" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#16202A" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Apply the saved theme before first paint, so there is no flash of the wrong theme.
+      try {
+        const theme = localStorage.getItem('orbit.theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Orbit needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

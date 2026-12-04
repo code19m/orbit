@@ -1,0 +1,34 @@
+rules_version = '2';
+
+// Access model (ADR 0009): a signed-in user reads and writes only their own tree,
+// and only while an allowlist entry access/{uid} exists. Field validation per
+// collection is added with the data layer.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function allowed(uid) {
+      return isSelf(uid) && exists(/databases/$(database)/documents/access/$(uid));
+    }
+
+    // Written only from the Firebase console. The owner may check their own entry.
+    match /access/{uid} {
+      allow get: if isSelf(uid);
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read, write: if allowed(uid);
+
+      match /{document=**} {
+        allow read, write: if allowed(uid);
+      }
+    }
+  }
+}

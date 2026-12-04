@@ -75,7 +75,7 @@ So only items the learner wants to *use* pay the cost of the second direction.
 
 ## 5. How scheduling works (FSRS)
 
-Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through `ts-fsrs`. For every card it tracks three numbers:
+Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through `ts-fsrs` v6, with the FSRS-7 model (the library default). For every card it tracks three numbers:
 
 - **Difficulty (D):** how hard this card is for this learner, from 1 to 10.
 - **Stability (S):** the number of days until the chance of recall falls to 90%.

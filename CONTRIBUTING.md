@@ -24,7 +24,18 @@ Read the document that owns the area you are touching:
 
 ## Development setup
 
-Setup commands arrive with the app scaffold. Requirements: Node.js 22 (see `.nvmrc`) and pnpm through Corepack.
+Requirements: Node.js 24 (see `.nvmrc`), pnpm 10 through Corepack, and Java 21 or newer for the Firebase emulators.
+
+```bash
+corepack enable
+pnpm install
+pnpm exec playwright install chromium
+cp .env.example .env.local   # fill in your Firebase web config, or set VITE_USE_EMULATORS=true
+pnpm emulators               # in a second terminal, for local Auth and Firestore
+pnpm dev
+```
+
+Before you open a pull request, run `pnpm verify`. CI also runs `pnpm test:rules` and `pnpm test:e2e`; see [AGENTS.md](AGENTS.md#commands) for every command.
 
 ### Agent skills
 

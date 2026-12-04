@@ -1,0 +1,70 @@
+import { TextField as Kobalte } from '@kobalte/core/text-field';
+import type { JSX } from '@solidjs/web';
+import { Show } from 'solid-js';
+import styles from './TextField.module.css';
+
+export interface TextFieldProps {
+  label: string;
+  hideLabel?: boolean | undefined;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string | undefined;
+  description?: string | undefined;
+  /** Shown below the field and announced; also marks the field invalid. */
+  error?: string | undefined;
+  multiline?: boolean | undefined;
+  /** Rows for a multiline field before it grows. */
+  rows?: number | undefined;
+  maxLength?: number | undefined;
+  disabled?: boolean | undefined;
+  required?: boolean | undefined;
+  autofocus?: boolean | undefined;
+  inputMode?: JSX.HTMLAttributes<HTMLInputElement>['inputmode'] | undefined;
+  autocomplete?: string | undefined;
+  enterKeyHint?: JSX.HTMLAttributes<HTMLInputElement>['enterkeyhint'] | undefined;
+  /** Content inside the field's trailing edge, such as a microphone button. */
+  trailing?: JSX.Element | undefined;
+  ref?: ((element: HTMLInputElement | HTMLTextAreaElement) => void) | undefined;
+  onKeyDown?: ((event: KeyboardEvent) => void) | undefined;
+  class?: string | undefined;
+}
+
+/** A labelled text input or text area with a description and an error message. */
+export function TextField(props: TextFieldProps) {
+  const shared = () => ({
+    class: styles.control,
+    placeholder: props.placeholder,
+    maxLength: props.maxLength,
+    autofocus: props.autofocus,
+    autocomplete: props.autocomplete,
+    inputmode: props.inputMode,
+    enterkeyhint: props.enterKeyHint,
+    onKeyDown: props.onKeyDown,
+  });
+  return (
+    <Kobalte
+      class={[styles.root, props.class]}
+      value={props.value}
+      onChange={props.onChange}
+      validationState={props.error ? 'invalid' : 'valid'}
+      disabled={props.disabled ?? false}
+      required={props.required ?? false}
+    >
+      <Kobalte.Label class={[styles.label, props.hideLabel && 'visually-hidden']}>
+        {props.label}
+      </Kobalte.Label>
+      <div class={styles.field}>
+        <Show when={props.multiline} fallback={<Kobalte.Input {...shared()} ref={props.ref} />}>
+          <Kobalte.TextArea {...shared()} ref={props.ref} rows={props.rows ?? 3} autoResize />
+        </Show>
+        <Show when={props.trailing}>
+          <div class={styles.trailing}>{props.trailing}</div>
+        </Show>
+      </div>
+      <Show when={props.description && !props.error}>
+        <Kobalte.Description class={styles.description}>{props.description}</Kobalte.Description>
+      </Show>
+      <Kobalte.ErrorMessage class={styles.error}>{props.error}</Kobalte.ErrorMessage>
+    </Kobalte>
+  );
+}

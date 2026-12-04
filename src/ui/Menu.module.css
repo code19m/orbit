@@ -1,0 +1,53 @@
+.content {
+  z-index: var(--layer-overlay);
+  min-width: var(--width-menu);
+  padding: var(--space-1-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow:
+    var(--shadow-raised),
+    inset 0 0 0 var(--border-width) var(--color-border);
+  transform-origin: var(--kb-menu-content-transform-origin);
+  outline: none;
+  /* Opens in 250 ms. Kobalte 2 removes the menu at once on close, so closing is instant. */
+  animation: menu-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+}
+
+.item[data-highlighted] {
+  background: var(--color-surface-2);
+}
+
+.item[data-disabled] {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+.icon {
+  color: var(--color-ink-2);
+}
+
+.danger,
+.danger .icon {
+  color: var(--color-danger);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--scale-medium));
+  }
+}

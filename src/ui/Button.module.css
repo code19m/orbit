@@ -1,0 +1,154 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    filter var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-quick) var(--ease-smooth-out),
+    opacity var(--duration-quick) var(--ease-smooth-out);
+}
+
+.button:active:not(:disabled, .busy) {
+  transform: scale(var(--scale-small));
+}
+
+.button:disabled:not(.busy) {
+  opacity: var(--opacity-disabled);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Sizes */
+.large {
+  min-height: var(--size-button);
+  padding: 0 var(--space-5);
+  font-size: var(--text-body);
+}
+
+.medium {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-4);
+  font-size: var(--text-small);
+}
+
+.small {
+  position: relative;
+  min-height: var(--size-chip);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+/* A 36 px button keeps a 44 px hit area through an invisible extension. */
+.small::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--size-chip) - var(--size-touch)) / 2) 0;
+}
+
+.block {
+  display: flex;
+  width: 100%;
+}
+
+/* Variants */
+.primary {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.primary:hover:not(:disabled) {
+  filter: brightness(var(--brightness-hover));
+}
+
+.secondary {
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.ghost {
+  background: transparent;
+  color: var(--color-ink-2);
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+
+.danger {
+  background: transparent;
+  color: var(--color-danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+.shell {
+  background: transparent;
+  color: var(--color-on-shell-2);
+}
+
+/* The accent ring would vanish on the navy shell. */
+.shell:focus-visible {
+  outline-color: var(--color-on-shell);
+}
+
+.shell:hover:not(:disabled) {
+  background: var(--color-shell-hover);
+  color: var(--color-on-shell);
+}
+
+/* Busy: the label dims and a shimmer sweeps across, without layout shift. */
+.busy {
+  position: relative;
+  overflow: hidden;
+  cursor: progress;
+}
+
+.busy .label {
+  opacity: 0.7;
+}
+
+.busy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--color-shell-hover), transparent);
+  transform: translateX(-100%);
+  animation: sweep var(--duration-shimmer) var(--ease-linear) infinite;
+}
+
+@keyframes sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
+}

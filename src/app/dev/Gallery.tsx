@@ -1,0 +1,238 @@
+import { createSignal, For } from 'solid-js';
+import {
+  Badge,
+  Banner,
+  Button,
+  Chip,
+  ChipRow,
+  Disclosure,
+  EmptyState,
+  IconButton,
+  ListRowLink,
+  Menu,
+  RouteLine,
+  SegmentedControl,
+  Sheet,
+  ShimmerText,
+  Skeleton,
+  Surface,
+  Switch,
+  showToast,
+  TextField,
+  ToastRegion,
+} from '~/ui';
+import styles from './Gallery.module.css';
+
+/** Development-only page that shows every ui component, for visual and keyboard checks. */
+export default function Gallery() {
+  const [topic, setTopic] = createSignal('All topics');
+  const [minutes, setMinutes] = createSignal<'5' | '10' | '20'>('10');
+  const [text, setText] = createSignal('');
+  const [sheet, setSheet] = createSignal(false);
+  const [dark, setDark] = createSignal(document.documentElement.dataset.theme === 'dark');
+  const [done, setDone] = createSignal(7);
+
+  const toggleTheme = (on: boolean) => {
+    setDark(on);
+    document.documentElement.dataset.theme = on ? 'dark' : 'light';
+  };
+
+  return (
+    <main class={styles.page}>
+      <header class={styles.shell}>
+        <span class={styles.brand}>Orbit</span>
+        <IconButton icon="search" label="Search" variant="shell" />
+      </header>
+      <Banner icon="wifi-off">No connection. Saving and AI are paused.</Banner>
+
+      <div class={styles.content}>
+        <Switch label="Dark theme" checked={dark()} onChange={toggleTheme} />
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Buttons</h2>
+          <Button block>Start · 16 cards</Button>
+          <div class={styles.row}>
+            <Button variant="secondary" size="medium" icon="message">
+              Ask or change
+            </Button>
+            <Button variant="ghost" size="medium" icon="refresh">
+              Retry
+            </Button>
+            <Button variant="danger" size="medium" icon="trash">
+              Discard
+            </Button>
+            <Button size="medium" busy>
+              Saving
+            </Button>
+          </div>
+          <div class={styles.row}>
+            <IconButton icon="mic" label="Speak instead of typing" variant="soft" round />
+            <IconButton icon="stop" label="Stop recording" variant="recording" round />
+            <IconButton icon="volume" label="Play US pronunciation" />
+            <Menu
+              label="More actions"
+              items={[
+                { label: 'Edit card', icon: 'pencil', onSelect: () => {} },
+                { label: 'Draft again', icon: 'refresh', onSelect: () => {} },
+                { label: 'Discard', icon: 'trash', danger: true, onSelect: () => {} },
+              ]}
+            />
+          </div>
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Chips and choices</h2>
+          <ChipRow label="Topic" scroll>
+            <For each={['All topics', 'Everyday English', 'LLM systems', 'Grammar', 'Idioms']}>
+              {(name) => (
+                <Chip pressed={topic() === name} onClick={() => setTopic(name)}>
+                  {name}
+                </Chip>
+              )}
+            </For>
+          </ChipRow>
+          <SegmentedControl
+            label="Session length"
+            description="Due cards come first; new cards fill the time left."
+            options={[
+              { value: '5', label: '5 min' },
+              { value: '10', label: '10 min' },
+              { value: '20', label: '20 min' },
+            ]}
+            value={minutes()}
+            onChange={setMinutes}
+          />
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Route line</h2>
+          <Surface>
+            <div class={styles.stack}>
+              <RouteLine total={11} done={done()} current label={`Card ${done() + 1} of 11`} />
+              <div class={styles.meta}>
+                <span>Card {done() + 1} of 11</span>
+                <span>about 4 min left</span>
+              </div>
+            </div>
+          </Surface>
+          <div class={styles.row}>
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={() => setDone((d) => Math.max(0, d - 1))}
+            >
+              Back
+            </Button>
+            <Button
+              size="small"
+              variant="secondary"
+              onClick={() => setDone((d) => Math.min(10, d + 1))}
+            >
+              Next
+            </Button>
+          </div>
+          <RouteLine total={24} done={0} label="24 cards" />
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Fields</h2>
+          <TextField
+            label="Add to Inbox"
+            hideLabel
+            placeholder="Save a word, phrase or question"
+            value={text()}
+            onChange={setText}
+            multiline
+            rows={2}
+            trailing={<IconButton icon="mic" label="Speak instead of typing" size="compact" />}
+          />
+          <TextField
+            label="About me"
+            description="Helps the AI choose examples. Up to 500 characters."
+            value=""
+            onChange={() => {}}
+            error="Too long by 12 characters."
+          />
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Surfaces and states</h2>
+          <Surface padding="none">
+            <ListRowLink href="#" icon="inbox" detail="6 drafts ready">
+              Inbox
+            </ListRowLink>
+            <ListRowLink href="#" icon="library" detail={<Badge count={3} label="3 new" />}>
+              Library
+            </ListRowLink>
+          </Surface>
+          <Surface>
+            <div class={styles.loading}>
+              <ShimmerText>Writing down what you said</ShimmerText>
+              <div class={styles.stack}>
+                <Skeleton width="60%" />
+                <Skeleton width="85%" />
+              </div>
+            </div>
+          </Surface>
+          <Disclosure title="Practice sentences 8">
+            <p>She went out regardless of the rain.</p>
+          </Disclosure>
+          <Surface>
+            <EmptyState
+              title="Nothing is due."
+              action={
+                <Button variant="secondary" size="medium">
+                  Practise ahead
+                </Button>
+              }
+            >
+              Practise ahead brings back the cards you are closest to forgetting.
+            </EmptyState>
+          </Surface>
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Overlays</h2>
+          <div class={styles.row}>
+            <Button variant="secondary" size="medium" onClick={() => setSheet(true)}>
+              Open sheet
+            </Button>
+            <Button
+              variant="secondary"
+              size="medium"
+              onClick={() =>
+                showToast({
+                  message: 'Saved to Inbox.',
+                  action: { label: 'Undo', onAction: () => {} },
+                })
+              }
+            >
+              Show toast
+            </Button>
+          </div>
+        </section>
+      </div>
+
+      <Sheet
+        open={sheet()}
+        onOpenChange={setSheet}
+        title="Add to Inbox"
+        footer={
+          <Button block onClick={() => setSheet(false)}>
+            Save
+          </Button>
+        }
+      >
+        <TextField
+          label="Text"
+          hideLabel
+          placeholder="Save a word, phrase or question"
+          value={text()}
+          onChange={setText}
+          multiline
+        />
+      </Sheet>
+      <ToastRegion />
+    </main>
+  );
+}

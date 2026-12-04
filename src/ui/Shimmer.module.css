@@ -1,0 +1,50 @@
+.shimmer {
+  color: transparent;
+  background:
+    linear-gradient(
+      100deg,
+      var(--color-ink-2) 0%,
+      var(--color-ink-2) 40%,
+      var(--color-ink) 50%,
+      var(--color-ink-2) 60%,
+      var(--color-ink-2) 100%
+    )
+    0 0 / 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: shimmer var(--duration-shimmer) var(--ease-linear) infinite;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+.skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  animation: pulse var(--duration-shimmer) var(--ease-in-out) infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    color: var(--color-ink-2);
+    background: none;
+  }
+
+  .skeleton {
+    animation: none;
+  }
+}

@@ -1,0 +1,68 @@
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  text-align: start;
+  border-radius: var(--radius-md);
+}
+
+.title {
+  font-weight: var(--weight-semibold);
+}
+
+.chevron {
+  color: var(--color-ink-2);
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.trigger[data-expanded] .chevron {
+  transform: rotate(180deg);
+}
+
+/*
+ * Kobalte sets --kb-collapsible-content-height. Kobalte 2 removes the content at once on
+ * close, so only opening animates; this is the one allowed height animation (DESIGN.md).
+ */
+.content {
+  overflow: hidden;
+  animation: open var(--duration-fast) var(--ease-smooth-out);
+}
+
+.inner {
+  padding-top: var(--space-2);
+}
+
+@keyframes open {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--kb-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: no growing height and no turning chevron, only a short fade. */
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    animation-name: reveal;
+  }
+
+  .chevron {
+    transition: none;
+  }
+}

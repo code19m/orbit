@@ -129,7 +129,7 @@ Two settings shape every session. Most learners never change them.
 3. **Siblings:** at most one card per sibling group per session (see §3). Deferred cards are not rescheduled.
 4. **Fill by time:** add due cards while the sum of estimated durations fits the session length.
    - Stop at the first card that does not fit, so a shorter, less urgent card never replaces a more urgent one. The first card is always added.
-   - Estimate per card = the median time of the learner's last 200 reviews of that exercise type, once there are at least 10.
+   - Estimate per card = the median time of that exercise type in the learner's last 200 reviews, once there are at least 10 of that type.
    - Defaults before enough history exists: recognize 8 s, recall 12 s, fill the gap 20 s, use it 60 s, apply 25 s, answer 30 s.
 5. **New cards** (approved, never practised) fill the time that is left, in approval order, up to the per-session limit.
    - Due cards always come first. When many cards are due, new cards wait, so reviews never pile up.

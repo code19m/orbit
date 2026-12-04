@@ -71,7 +71,7 @@ stateDiagram-v2
 | Field | Type | Notes |
 |---|---|---|
 | `id` | string | Firestore id |
-| `kind` | `"vocab" \| "grammar" \| "question"` | Detected by the AI; changeable before approval |
+| `kind` | `"vocab" \| "grammar" \| "question"` or null | Null in the Inbox until the learner picks one or approves the AI's draft; changeable before approval |
 | `lang` | BCP 47 code | Language of the studied text. `"en"` in v1. Kept so Arabic or another language costs nothing later |
 | `text` | string ≤ 2,000 | As captured, trimmed. A voice capture stores the checked transcript |
 | `source` | `"text" \| "voice" \| "share"` | How it was captured |
@@ -109,7 +109,7 @@ One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards
 | Field | Notes |
 |---|---|
 | `itemId`, `template` | |
-| `fsrs` | The `ts-fsrs` v6 card state for the FSRS-7 model: `dueAt`, `lastReviewAt`, `stability`, `stabilityFast`, `difficulty`, `state`, `scheduleStatus`, `scheduledDays`, `learningStep`, `reps`, `lapses`. Its `cardId` is the card's document id, which also seeds the interval fuzz, so scheduling is repeatable |
+| `fsrs` | The `ts-fsrs` v6 card state for the FSRS-7 model: `dueAt`, `lastReviewAt`, `stability`, `stabilityFast`, `difficulty`, `state`, `scheduleStatus`, `scheduledDays`, `learningStep`, `reps`, `lapses`. Its `cardId` is the card's document id, `{itemId}-{template}`. The id seeds the interval fuzz, so scheduling is repeatable, and approving twice cannot create duplicate cards |
 | `retention` | Desired retention, copied from the level at approval and updated when the level changes |
 | `topicIds`, `kind`, `siblingKey` | Copied from the item, because Firestore cannot join. Kept in sync by the item repository in the same batch |
 | `suspended` | true while the item is archived |
@@ -122,7 +122,7 @@ Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exe
 ### Topic and settings
 
 - **Topic:** `{ id, name }`. A flat list; the AI suggests existing topics first.
-- **Settings:** stored on the user document:
+- **Settings:** stored on the user document as `settings`. Each field falls back to its default when it is missing or damaged:
   - `translationLanguages` (ordered, 0–3, default `["uz","ru"]`)
   - `aboutMe` (≤ 500 characters)
   - `retention` (`{ recognize: 0.85, master: 0.92 }`)
@@ -143,10 +143,12 @@ users/{uid}/topics/{topicId}
 
 **Indexes** (in `firestore.indexes.json`):
 
-- `cards(suspended, fsrs.dueAt)`
-- `cards(suspended, topicIds array-contains, fsrs.dueAt)`
-- `items(status, createdAt)`
-- `items(draft.state, draft.leaseUntil)`
+- `cards(suspended, fsrs.dueAt)`: due cards, and cards to practise ahead
+- `items(status, createdAt desc)`: the Inbox and the Library
+
+The topic filter runs on the client over the due cards, so it needs no index. The draft worker finds its work in the Inbox listener.
+
+**Read budget.** The Spark plan allows 50,000 document reads a day, and a listener reads every matching document when it starts. So the practice listener covers only cards due before a horizon (the end of the day), not the whole library, and "Practise ahead" reads at most 200 cards once. The Library listens to items only while it is open.
 
 ## 4. Client architecture
 
@@ -164,7 +166,7 @@ flowchart TB
 ```
 
 - **`domain/` imports nothing** from other layers, the DOM or Firebase. It owns the types, the FSRS adapter, the session builder, exercise selection, answer matching and draft validation. Time and randomness are injected. Target: 100% branch coverage.
-- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid signals fed by `onSnapshot`; Solid 2 has no `createResource`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
+- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads as subscriptions (`Source<T>`, fed by `onSnapshot`), which features turn into Solid values with `live()` (Solid 2's `from()` inside a memo: the first read waits in `<Loading>`, a failure goes to `<Errored>`), and intent-named writes (`approveItem`, `recordReview`). Every document is validated on read (`data/schemas.ts`); a damaged one is left out and reported in the console instead of breaking a list. A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
 - **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
 - **`platform/` wraps browser APIs** that are not Firebase: speech synthesis, audio recording, the connection state, and device preferences in local storage (`createDevicePrefs`, such as the voice for each accent). Features use it so they stay testable with fakes. `app/` creates one `createOnline()` and one `createDevicePrefs()` and shares them through context; two preference instances in one tab do not see each other's writes.
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
@@ -210,7 +212,7 @@ Routes other than Today are code-split.
 
 **The draft worker (client-side queue):**
 
-- It runs in the open app: right after each capture, and on start for items left `pending` or `failed`.
+- It runs in the open app and finds its work in the Inbox listener: new captures, and items left `pending`, `generating` with an expired lease, or `failed` with a retry due.
 - It claims an item by moving it from `pending` (or `generating` with an expired lease, or `failed` once its `retryAt` has passed) to `generating`, with `leaseUntil = now + 90 s`, inside a Firestore transaction. Two devices therefore never draft the same item.
 - It processes at most two items at a time.
 - A draft gets at most 3 automatic attempts: the second 30 s after the first failure, the third 5 min after the second. A claim whose lease ran out counts as an attempt. Retry starts again from zero.
@@ -229,7 +231,7 @@ Routes other than Today are code-split.
 |---|---|
 | Authentication | Google sign-in only |
 | Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
-| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics`. `reviews` are create-only |
+| Data validation in rules | Exact keys, types, enum values and size limits for every document (`firestore.rules`, tested in `tests/emulator/rules/`). A card's id must be `{itemId}-{template}`. Content is checked as a map; its fields are validated by the client. `reviews` are create-only, cards are never deleted, and only Inbox items can be deleted |
 | App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection) |
 | Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
 | API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
@@ -282,7 +284,7 @@ Routes other than Today are code-split.
 ├── src/
 │   ├── app/  features/  ui/  styles/
 │   ├── domain/  data/  ai/  platform/
-├── tests/e2e/  tests/rules/
+├── tests/e2e/  tests/emulator/
 ├── scripts/              layer check, bundle budget, icon generator
 ├── firebase.json  firestore.rules  firestore.indexes.json
 └── .github/

@@ -35,7 +35,7 @@ pnpm emulators               # in a second terminal, for local Auth and Firestor
 pnpm dev
 ```
 
-Before you open a pull request, run `pnpm verify`. CI also runs `pnpm test:rules` and `pnpm test:e2e`; see [AGENTS.md](AGENTS.md#commands) for every command.
+Before you open a pull request, run `pnpm verify`. CI also runs `pnpm test:emulator` and `pnpm test:e2e`; see [AGENTS.md](AGENTS.md#commands) for every command.
 
 ### Agent skills
 

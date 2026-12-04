@@ -32,8 +32,8 @@ jobs:
       - run: pnpm build
       - run: pnpm check:budget
 
-  rules:
-    name: Firestore rules
+  emulator:
+    name: Firestore rules and data
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,7 +48,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:rules
+      - run: pnpm test:emulator
 
   e2e:
     name: End-to-end

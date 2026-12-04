@@ -4,7 +4,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 
 /**
- * Starts a rules test environment against the Firestore emulator (started by `pnpm test:rules`)
+ * Starts a rules test environment against the Firestore emulator (started by `pnpm test:emulator`)
  * and clears data between tests. Returns a getter because the environment is created in beforeAll.
  */
 export function useRulesEnv(): () => RulesTestEnvironment {

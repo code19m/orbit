@@ -92,9 +92,11 @@ export default defineConfig({
       },
       {
         test: {
-          name: 'rules',
+          name: 'emulator',
           environment: 'node',
-          include: ['tests/rules/**/*.test.ts'],
+          include: ['tests/emulator/**/*.test.ts'],
+          // One emulator for all files: run them one at a time so clearing data is safe.
+          fileParallelism: false,
           testTimeout: 15_000,
         },
       },

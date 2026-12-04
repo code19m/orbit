@@ -44,7 +44,7 @@ Use Node 24 (`.nvmrc`) and pnpm.
 | `pnpm typecheck` | TypeScript, no emit |
 | `pnpm check:layers` | Layer import rules ([architecture.md §4](docs/architecture.md)) |
 | `pnpm test` / `pnpm test:coverage` | Unit and component tests; coverage enforces 100% in `src/domain/` |
-| `pnpm test:rules` | Firestore rules tests against the emulator |
+| `pnpm test:emulator` | Firestore rules and data-layer tests against the emulator |
 | `pnpm test:e2e` | Playwright on desktop and mobile Chromium, against emulators and the fake AI |
 | `pnpm build` / `pnpm check:budget` | Production build / first-route JS budget (150 KB gzipped) |
 | `pnpm verify` | Everything CI's main job runs, in order |

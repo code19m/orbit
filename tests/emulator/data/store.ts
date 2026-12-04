@@ -1,0 +1,68 @@
+import {
+  type Firestore,
+  getDocFromServer,
+  getDocsFromServer,
+  query,
+  where,
+} from 'firebase/firestore';
+import { beforeEach } from 'vitest';
+import { readDoc } from '~/data/convert';
+import type { Source } from '~/data/live';
+import { type Card, parseCard, parseItem } from '~/data/schemas';
+import { cardsRef, itemRef, type UserStore } from '~/data/store';
+import type { Template } from '~/domain/model';
+import { createSchedulers } from '~/domain/scheduler';
+import { allowlist, useRulesEnv } from '../env';
+
+/**
+ * A signed-in, allowlisted learner "alice" whose writes go through the real security rules,
+ * so every repository test also proves that the rules accept what the data layer writes.
+ */
+export function useStore() {
+  const env = useRulesEnv();
+  let store: UserStore | undefined;
+  beforeEach(async () => {
+    await allowlist(env(), 'alice');
+    // The test context returns the compat Firestore type; the modular API accepts it at runtime.
+    const db = env().authenticatedContext('alice').firestore() as unknown as Firestore;
+    store = { db, uid: 'alice' };
+  });
+  return {
+    env,
+    store: () => {
+      if (!store) throw new Error('The store is not ready');
+      return store;
+    },
+    schedulers: createSchedulers(),
+  };
+}
+
+/** The first value from a source that passes `accept`; the subscription then ends. */
+export function nextValue<T>(source: Source<T>, accept: (value: T) => boolean = () => true) {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const stop = source((value) => {
+      if (settled || !accept(value)) return;
+      settled = true;
+      queueMicrotask(() => stop());
+      resolve(value);
+    }, reject);
+  });
+}
+
+/**
+ * Reads from the server, not the local cache. Transactions do not update the cache, so a new
+ * listener may first report the state from before one; tests check the stored state instead.
+ */
+export async function storedItem(store: UserStore, itemId: string) {
+  return readDoc(await getDocFromServer(itemRef(store, itemId)), parseItem);
+}
+
+/** An item's stored cards by template. */
+export async function storedCards(store: UserStore, itemId: string) {
+  const snapshot = await getDocsFromServer(query(cardsRef(store), where('itemId', '==', itemId)));
+  const cards = snapshot.docs.flatMap((card) => readDoc(card, parseCard) ?? []);
+  return Object.fromEntries(cards.map((card) => [card.template, card])) as Partial<
+    Record<Template, Card>
+  >;
+}

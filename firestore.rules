@@ -1,8 +1,12 @@
 rules_version = '2';
 
-// Access model (ADR 0009): a signed-in user reads and writes only their own tree,
-// and only while an allowlist entry access/{uid} exists. Field validation per
-// collection is added with the data layer.
+// Access model (ADR 0009): a signed-in user reads and writes only their own tree, and only
+// while an allowlist entry access/{uid} exists.
+//
+// Every write is checked against the stored shape in docs/architecture.md §3 and
+// src/data/schemas.ts: exact keys, types, enum values and size limits. Card content itself is
+// validated by the client (ADR 0013); the rules check that it is a map. Keep the limits in
+// step with LIMITS in src/domain/model.ts.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -17,6 +21,169 @@ service cloud.firestore {
       return isSelf(uid) && exists(/databases/$(database)/documents/access/$(uid));
     }
 
+    // ---- Shared checks ----------------------------------------------------------------
+
+    function exactly(data, keys) {
+      return data.keys().hasAll(keys) && data.keys().hasOnly(keys);
+    }
+
+    function text(value, max) {
+      return value is string && value.size() <= max;
+    }
+
+    function filled(value, max) {
+      return text(value, max) && value.size() > 0;
+    }
+
+    function optionalText(value, max) {
+      return value == null || text(value, max);
+    }
+
+    function optionalTime(value) {
+      return value == null || value is timestamp;
+    }
+
+    function count(value) {
+      return value is int && value >= 0;
+    }
+
+    function amount(value) {
+      return value is number && value >= 0;
+    }
+
+    function ids(value, max) {
+      return value is list && value.size() <= max;
+    }
+
+    function unchanged(field) {
+      return request.resource.data[field] == resource.data[field];
+    }
+
+    // ---- Items ------------------------------------------------------------------------
+
+    function validDraft(draft) {
+      return draft is map
+        && exactly(draft, ['state', 'claimId', 'leaseUntil', 'retryAt', 'attempts', 'error',
+                           'proposal', 'model', 'promptVersion', 'generatedAt'])
+        && draft.state in ['pending', 'generating', 'ready', 'failed']
+        && optionalText(draft.claimId, 64)
+        && optionalTime(draft.leaseUntil)
+        && optionalTime(draft.retryAt)
+        && count(draft.attempts) && draft.attempts <= 3
+        && optionalText(draft.error, 500)
+        && (draft.proposal == null || draft.proposal is map)
+        && optionalText(draft.model, 100)
+        && (draft.promptVersion == null || count(draft.promptVersion))
+        && optionalTime(draft.generatedAt);
+    }
+
+    function validContext(context) {
+      return context is map
+        && context.keys().hasOnly(['sentence', 'source'])
+        && text(context.get('sentence', ''), 1000)
+        && text(context.get('source', ''), 500);
+    }
+
+    function validItem(item) {
+      return exactly(item, ['kind', 'lang', 'text', 'source', 'context', 'topicIds', 'status',
+                            'draft', 'content', 'contentVersion', 'level', 'parentId',
+                            'siblingKey', 'createdAt', 'updatedAt', 'approvedAt'])
+        && (item.kind == null || item.kind in ['vocab', 'grammar', 'question'])
+        && filled(item.lang, 35)
+        && filled(item.text, 2000)
+        && item.source in ['text', 'voice', 'share']
+        && validContext(item.context)
+        && ids(item.topicIds, 10)
+        && item.status in ['inbox', 'active', 'archived']
+        && validDraft(item.draft)
+        && (item.content == null || item.content is map)
+        && count(item.contentVersion)
+        && (item.level == null || item.level in ['recognize', 'master'])
+        && (item.parentId == null || filled(item.parentId, 1500))
+        && filled(item.siblingKey, 1500)
+        && item.createdAt is timestamp
+        && item.updatedAt is timestamp
+        && optionalTime(item.approvedAt)
+        // An active item has everything practice needs.
+        && (item.status != 'active'
+            || (item.kind != null && item.content is map && item.level != null
+                && item.approvedAt is timestamp));
+    }
+
+    // ---- Cards ------------------------------------------------------------------------
+
+    function validSchedule(fsrs) {
+      return fsrs is map
+        && exactly(fsrs, ['dueAt', 'lastReviewAt', 'stability', 'stabilityFast', 'difficulty',
+                          'state', 'scheduleStatus', 'scheduledDays', 'learningStep', 'reps',
+                          'lapses'])
+        && fsrs.dueAt is timestamp
+        && optionalTime(fsrs.lastReviewAt)
+        && amount(fsrs.stability)
+        && amount(fsrs.stabilityFast)
+        && amount(fsrs.difficulty)
+        && fsrs.state in [0, 1, 2, 3]
+        && fsrs.scheduleStatus in ['new', 'learning', 'review']
+        && amount(fsrs.scheduledDays)
+        && count(fsrs.learningStep)
+        && count(fsrs.reps)
+        && count(fsrs.lapses);
+    }
+
+    function validCard(cardId, card) {
+      return exactly(card, ['itemId', 'template', 'kind', 'siblingKey', 'topicIds', 'suspended',
+                            'retention', 'rotation', 'fsrs', 'createdAt'])
+        // A card's id is derived from its item and template (src/data/store.ts).
+        && cardId == card.itemId + '-' + card.template
+        && card.template in ['recognize', 'recall', 'apply', 'answer']
+        && card.kind in ['vocab', 'grammar', 'question']
+        && filled(card.siblingKey, 1500)
+        && ids(card.topicIds, 10)
+        && card.suspended is bool
+        && card.retention is number && card.retention >= 0.7 && card.retention <= 0.97
+        && count(card.rotation)
+        && validSchedule(card.fsrs)
+        && card.createdAt is timestamp;
+    }
+
+    // ---- Reviews ----------------------------------------------------------------------
+
+    function validReview(review) {
+      return exactly(review, ['cardId', 'itemId', 'rating', 'exercise', 'reviewedAt',
+                              'elapsedMs', 'before', 'sessionId', 'device'])
+        && filled(review.cardId, 1500)
+        && filled(review.itemId, 1500)
+        && review.rating in [1, 3]
+        && review.exercise in ['recognize', 'recall', 'fill-gap', 'use-it', 'apply', 'answer']
+        && review.reviewedAt is timestamp
+        && count(review.elapsedMs)
+        && review.before is map
+        && exactly(review.before, ['s', 'd', 'r'])
+        && review.before.s is number
+        && review.before.d is number
+        && review.before.r is number
+        && filled(review.sessionId, 64)
+        && review.device in ['mobile', 'desktop'];
+    }
+
+    // ---- Topics and settings ----------------------------------------------------------
+
+    function validTopic(topic) {
+      return exactly(topic, ['name', 'createdAt'])
+        && filled(topic.name, 40)
+        && topic.createdAt is timestamp;
+    }
+
+    // Settings fall back to defaults field by field when read (src/domain/settings.ts), so
+    // the rules only keep the document's shape.
+    function validUser(user) {
+      return user.keys().hasOnly(['settings', 'updatedAt'])
+        && user.settings is map
+        && user.updatedAt is timestamp;
+    }
+
+    // ---- Access -----------------------------------------------------------------------
+
     // Written only from the Firebase console. The owner may check their own entry.
     match /access/{uid} {
       allow get: if isSelf(uid);
@@ -24,10 +191,45 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read, write: if allowed(uid);
+      allow read: if allowed(uid);
+      allow create, update: if allowed(uid) && validUser(request.resource.data);
+      allow delete: if false;
 
-      match /{document=**} {
-        allow read, write: if allowed(uid);
+      match /items/{itemId} {
+        allow read: if allowed(uid);
+        allow create: if allowed(uid)
+          && validItem(request.resource.data)
+          && request.resource.data.status == 'inbox';
+        allow update: if allowed(uid)
+          && validItem(request.resource.data)
+          && unchanged('createdAt')
+          && unchanged('siblingKey')
+          && unchanged('parentId');
+        // Undo of a capture; approved items are archived instead.
+        allow delete: if allowed(uid) && resource.data.status == 'inbox';
+      }
+
+      match /cards/{cardId} {
+        allow read: if allowed(uid);
+        allow create: if allowed(uid) && validCard(cardId, request.resource.data);
+        allow update: if allowed(uid)
+          && validCard(cardId, request.resource.data)
+          && unchanged('kind')
+          && unchanged('createdAt');
+        allow delete: if false;
+      }
+
+      // The review log is append-only.
+      match /reviews/{reviewId} {
+        allow read: if allowed(uid);
+        allow create: if allowed(uid) && validReview(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      match /topics/{topicId} {
+        allow read: if allowed(uid);
+        allow create, update: if allowed(uid) && validTopic(request.resource.data);
+        allow delete: if allowed(uid);
       }
     }
   }

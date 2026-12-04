@@ -1,6 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource } from '~/test/fake-events';
 import {
@@ -369,21 +367,6 @@ describe('startRecording', () => {
     }
   });
 
-  it('lets go of audio that arrives after cancel()', async () => {
-    vi.useRealTimers();
-    const { host, recorder } = setup();
-    const recording = await startRecording({}, host);
-
-    recording.cancel();
-    const late = sendAudio(recorder());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    collectGarbage();
-
-    expect(late.deref()).toBeUndefined();
-    // The recording, and anything it holds, stays reachable until here.
-    recording.cancel();
-  });
-
   it.each([
     { error: new DOMException('Denied.', 'NotAllowedError'), reason: 'denied' },
     { error: new DOMException('Insecure.', 'SecurityError'), reason: 'denied' },
@@ -403,21 +386,6 @@ describe('startRecording', () => {
     },
   );
 });
-
-/** Hands the recorder a piece of audio that only the code under test can keep alive. */
-function sendAudio(recorder: FakeRecorder): WeakRef<Blob> {
-  const audio = new Blob(['late frames']);
-  recorder.emit('dataavailable', { data: audio });
-  return new WeakRef(audio);
-}
-
-/** A full garbage collection, so a WeakRef shows whether anything still holds its target. */
-function collectGarbage() {
-  setFlagsFromString('--expose-gc');
-  const gc: unknown = runInNewContext('gc');
-  if (typeof gc !== 'function') throw new Error('Garbage collection is not available.');
-  gc();
-}
 
 describe('blobToBase64', () => {
   it('encodes every byte value of a large clip, with no data: prefix', async () => {

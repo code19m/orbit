@@ -1,0 +1,300 @@
+---
+name: Orbit
+description: A calm study tool. Items circle back to you, a little further out each time.
+colors:
+  accent: "#0e2a47"
+  accent-dark: "#b8c9da"
+  on-accent: "#ffffff"
+  accent-soft: "#d6e2ee"
+  accent-soft-dark: "#33465a"
+  shell: "#0e2a47"
+  shell-dark: "#16202a"
+  on-shell: "#ffffff"
+  bg: "#eff1f0"
+  bg-dark: "#1c2530"
+  surface: "#ffffff"
+  surface-dark: "#252f3b"
+  surface-2: "#e2e6e5"
+  surface-2-dark: "#2e3946"
+  ink: "#0f1c2b"
+  ink-dark: "#dde3e8"
+  ink-2: "#4b5866"
+  ink-2-dark: "#a3aeb9"
+  border: "#d5dad8"
+  border-dark: "#34404d"
+  danger: "#c4232b"
+  danger-dark: "#f08a8a"
+typography:
+  display:
+    fontFamily: "Golos Text, system-ui, sans-serif"
+    fontSize: "2.375rem"
+    fontWeight: 700
+    lineHeight: 1.15
+    letterSpacing: "-0.015em"
+  headline:
+    fontFamily: "Golos Text, system-ui, sans-serif"
+    fontSize: "1.75rem"
+    fontWeight: 650
+    lineHeight: 1.15
+    letterSpacing: "-0.01em"
+  title:
+    fontFamily: "Golos Text, system-ui, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 650
+    lineHeight: 1.3
+  body:
+    fontFamily: "Golos Text, system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.45
+  label:
+    fontFamily: "Golos Text, system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 600
+    lineHeight: 1.3
+  ipa:
+    fontFamily: "Noto Sans, Golos Text, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+rounded:
+  sm: "8px"
+  md: "10px"
+  lg: "12px"
+  xl: "16px"
+  sheet: "20px"
+  full: "999px"
+spacing:
+  "1": "4px"
+  "2": "8px"
+  "3": "12px"
+  "4": "16px"
+  "5": "20px"
+  "6": "24px"
+  "8": "32px"
+  "12": "48px"
+components:
+  button-primary:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+    rounded: "{rounded.lg}"
+    height: "52px"
+    padding: "0 20px"
+  button-secondary:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.lg}"
+    height: "52px"
+  chip:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.full}"
+    height: "36px"
+    padding: "0 14px"
+  chip-pressed:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
+  text-field:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.lg}"
+    height: "48px"
+  surface:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.xl}"
+    padding: "16px"
+  sheet:
+    backgroundColor: "{colors.bg}"
+    rounded: "{rounded.sheet}"
+---
+
+# Design System: Orbit
+
+The code is the source of truth: [`src/styles/tokens.css`](src/styles/tokens.css) holds every value and [`src/ui/`](src/ui/) holds every component. This file explains how to use them. The frontmatter mirrors the tokens; `-dark` keys are the Evening theme. If a value here and in `tokens.css` differ, `tokens.css` wins, and this file must be fixed in the same change.
+
+To see every component, run `pnpm dev` and open `/?gallery` (development builds only).
+
+## Overview
+
+**Creative North Star: "The Quiet Metro"**
+
+Orbit looks like a well-run city transit system: one deep navy line colour, clear stops, calm signage, and nothing that shouts. Study is a ride. Each card is a stop on a route line, and the line fills as you go. The interface stays out of the way so the learner can think about the word, not the app.
+
+The palette is warm grey stone ("Marble") by day and a soft blue-grey ("Evening") at night, with a single accent. Density is relaxed on phones (large targets, one action per screen) and a little tighter on the laptop. Motion is short and purposeful: things slide in from where they come from and settle without bounce on close.
+
+**Key Characteristics:**
+
+- One accent colour (navy by day, pale steel by night). No second brand colour.
+- Flat surfaces separated by tone, not by shadow.
+- A navy shell (header, tab bar) frames the warm content area.
+- The route line is the signature element.
+- Every animation has a reduced-motion path.
+
+## Colors
+
+A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim blue-grey night theme with `light-dark()`.
+
+### Primary
+
+- **Metro Navy** (accent): the one action colour. Primary buttons, pressed chips, focus rings, the filled part of the route line, badges. In Evening it becomes **Pale Steel**, so it stays readable on a dark background.
+- **Soft Navy Wash** (accent-soft): selected rows, the AI-working shimmer, gentle highlights. Never used for text.
+
+### Neutral
+
+- **Marble** (bg): the page. In Evening, **Night Slate**.
+- **White Card** (surface): containers, fields, secondary buttons.
+- **Grey Stone** (surface-2): hover fills, inactive tracks, chips on hover.
+- **Ink** (ink), **Muted Ink** (ink-2), **Faint Ink** (ink-3): text, from main to supporting. All meet WCAG AA on bg and surface.
+- **Hairline** (border): 1 px inset outlines on fields, chips and secondary buttons.
+- **Shell** (shell, on-shell, on-shell-2, shell-line, shell-fill, shell-hover): the navy frame and the text and controls on it.
+
+### Signal
+
+- **Stop Red** (danger): destructive actions and field errors only. Never for "you are behind" messages.
+
+### Named Rules
+
+**The One Line Rule.** Only the accent carries meaning. If two things on a screen both use the accent, one of them is wrong.
+
+**The No-Guilt Rule.** Red means "this action deletes" or "this field is invalid". It never marks missed days, overdue cards or a low score.
+
+## Typography
+
+**UI Font:** Golos Text (variable, Latin and Cyrillic), with system-ui as fallback.
+**IPA Font:** Noto Sans, for phonetic symbols (ə, ʃ, θ, ˈ, ː), which Golos does not cover.
+
+**Character:** Golos is a modern grotesque made for public signage, which suits the metro idea and reads well for non-native readers. It covers Russian and Uzbek Cyrillic, so translations match the UI.
+
+### Hierarchy
+
+- **Display** (700, 38 px, 1.15): the word on a practice card. One per screen.
+- **Headline** (650, 28 px, 1.15): screen titles on desktop and large numbers in summaries.
+- **Title** (650, 20 px, 1.3): section titles, sheet titles (18 px "lead").
+- **Body** (400, 16 px, 1.45): all reading text; 40 rem (about 70 characters) maximum line length.
+- **Small / Meta / Caption** (14, 13, 12 px): supporting text, counts, timestamps. Numbers use tabular figures (`.tabular`).
+- **Field text** is always 16 px, so iOS and Android do not zoom on focus.
+
+### Named Rules
+
+**The Plain Words Rule.** Copy follows PRODUCT.md: short sentences, no exclamation marks, no emoji. Type size never compensates for unclear words.
+
+## Layout
+
+- **Spacing** is a 4 px grid (`--space-*`). Use the tokens; half-steps (2, 6, 10, 14 px) exist for optical fixes inside components.
+- **Phone:** a navy header (56 px) on top, content in the middle, a navy tab bar (72 px) at the bottom, each padded by the safe-area insets. Content padding is 16 px at the sides.
+- **Laptop:** a 240 px sidebar on the left replaces the tab bar. Content is centred, at most 72 rem wide; reading columns at most 40 rem.
+- **Sheets** fill the phone width from the bottom, and become a centred 35 rem dialog on wider screens.
+- **Targets** are at least 44 × 44 px. Small visual controls (compact icon buttons) extend their hit area to 44 px.
+
+## Elevation & Depth
+
+Flat by default. Containers sit on the page through tone (white card on marble), not shadow.
+
+### Shadow Vocabulary
+
+- **Card** (`--shadow-card`): the sliding indicator in a segmented control, where a small lift shows "this one".
+- **Raised** (`--shadow-raised`): sheets, menus and toasts, which float above the page.
+
+### Named Rules
+
+**The Floating-Only Rule.** A shadow means "this is above the page and will go away". Resting content never has one.
+
+## Shapes
+
+Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px, sheets 20 px on their top edge. Pills (`--radius-full`) are for chips, badges and the route-line stops. Outlines are 1 px insets drawn with `box-shadow`, so they never change a control's size.
+
+## Components
+
+All components live in `src/ui/` and are product-agnostic. Kobalte provides behaviour and ARIA for the interactive ones (dialog, menu, switch, segmented control, text field, collapsible, toast).
+
+### Buttons
+
+- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners).
+- **Primary:** navy fill, white label. One per screen.
+- **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
+- **Hover / press:** colour shift on hover (150 ms); press scales to 0.98.
+- **Busy:** keeps its label (for screen readers), adds `aria-busy`, blocks presses, and shows a slow shimmer sweep.
+- Buttons default to `type="button"`, so they never submit a form by accident.
+
+### Icon buttons
+
+Always have a text label (`aria-label` and tooltip title). Variants: ghost, shell, soft, danger, and recording (the microphone while it listens).
+
+### Chips
+
+- **Style:** pill, 36 px, white with a hairline.
+- **Toggle chips** (filters) set `aria-pressed` and turn navy when pressed. **Action chips** (suggestions) have no pressed state.
+- Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways.
+
+### Surfaces and lists
+
+- **Surface:** white, 16 px corners, 16 px padding, no shadow.
+- **List rows** are full-width links or buttons inside a surface, at least 60 px tall, with an icon, a label, a detail and a chevron.
+- **Badge:** a navy pill count. The number is hidden from screen readers and replaced by a full label ("3 new").
+
+### Inputs / Fields
+
+- **Style:** white, 12 px corners, 48 px tall, 1 px hairline inset.
+- **Focus:** the inset grows to 2 px navy.
+- **Error:** the inset turns red, the field is marked invalid, and the message replaces the hint below it.
+- **Trailing slot:** for the microphone button that every text field offers.
+
+### Segmented control
+
+Two to four short options with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
+
+### Switch
+
+An on/off setting. The whole row, including the label, is the hit area.
+
+### Sheet
+
+The one modal. On phones it slides up from the bottom (400 ms in, 350 ms out). On wider screens it is a centred dialog that fades and scales in (250 ms) and out (150 ms). Focus moves inside, Tab stays inside, Escape closes, and focus returns to the control that opened it. A sticky footer holds the main action or the chat composer.
+
+### Menu
+
+A dropdown of actions from an icon button. Destructive items are red and come last.
+
+### Toast
+
+One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely and never take focus. 4 s, or 6 s with an action. At most two at once.
+
+### Banner and empty state
+
+- **Banner:** a calm full-width notice (update ready, no connection). It slides in and stays until resolved.
+- **Empty state:** a short title, one sentence and one action. Never apologetic, never guilt.
+
+### Shimmer and skeleton
+
+The AI-working state. **ShimmerText** sweeps a soft highlight across a status line ("Writing down what you said"). **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
+
+### Route line (signature)
+
+A horizontal metro line for a practice session. Each card is a stop: passed stops are filled navy, the current stop is a larger ring, the stops ahead are hollow. The navy line fills behind them as you go. Above 16 stops the dots become smaller. Screen readers get one summary label ("Card 8 of 11") instead of the dots.
+
+## Motion
+
+Motion tokens follow the transitions.dev scale (see the `transitions-dev` and `transitions-polish` skills).
+
+- **Opens take the longer token, closes the shorter one.** Menus and dialogs open in 250 ms and close in 150 ms; panels open in 400 ms and close in 350 ms.
+- **Surfaces use `--ease-smooth-out`.** Bounce is for small entrances only (a badge appearing), never for a close.
+- **Hover-in is 150 ms**; press feedback is a 0.98 scale.
+- **Stagger** lists by 40 ms per item, for the first few items only.
+- **Reduced motion:** the tokens themselves change (distances, scales and blur become 0, durations at most 150 ms), so state changes become short fades. Shimmers stop. Components must use the tokens for this to work.
+
+## Do's and Don'ts
+
+### Do:
+
+- **Do** use only the tokens in `tokens.css` for colour, size, space, radius and duration.
+- **Do** keep one primary button per screen.
+- **Do** give every icon-only control a text label.
+- **Do** keep field text at 16 px.
+- **Do** test both themes and reduced motion for every new component.
+
+### Don't:
+
+- **Don't** add a second accent colour, gradients or decorative illustrations.
+- **Don't** put shadows on resting content.
+- **Don't** use red, counters or streaks to signal that the learner is behind.
+- **Don't** leave a browser-default element unstyled.
+- **Don't** animate layout properties (width, height, top) when a transform or opacity does the job; the accordion's height animation is the one exception.

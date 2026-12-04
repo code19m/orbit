@@ -13,3 +13,24 @@ if (!window.matchMedia) {
       dispatchEvent: () => false,
     }) satisfies MediaQueryList;
 }
+
+// jsdom has no Web Animations API. Components wait for exit animations with getAnimations;
+// with no animations they finish at once, as in a browser with nothing animating.
+if (!Element.prototype.getAnimations) {
+  Element.prototype.getAnimations = () => [];
+}
+
+// jsdom has no ResizeObserver (Kobalte measures the segmented-control indicator with it) and
+// no pointer capture (Kobalte toasts use it for swipe). Nothing is laid out, so no-ops suffice.
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+if (!Element.prototype.hasPointerCapture) {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => {};
+  Element.prototype.releasePointerCapture = () => {};
+}

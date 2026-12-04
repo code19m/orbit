@@ -9,7 +9,7 @@ The documents below are the source of truth. Read the ones relevant to your task
 - [PRODUCT.md](PRODUCT.md): scope, principles, terminology
 - [docs/learning-model.md](docs/learning-model.md): every scheduling, session, exercise and grading rule
 - [docs/architecture.md](docs/architecture.md): layers, data model, security, connectivity
-- `DESIGN.md`: tokens, components, motion (once written)
+- [DESIGN.md](DESIGN.md): tokens, components, motion. Run `pnpm dev` and open `/?gallery` to see every component
 - [docs/decisions/](docs/decisions/): accepted ADRs. Do not contradict one; propose a superseding ADR instead
 
 ## Hard rules

@@ -1,6 +1,7 @@
 import { registerSW } from 'virtual:pwa-register';
 import { render } from '@solidjs/web';
 import { App } from '~/app/App';
+import '~/styles/index.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing #root element in index.html');

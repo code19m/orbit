@@ -1,0 +1,179 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  background: var(--color-scrim);
+  animation: fade-in var(--duration-slow) var(--ease-smooth-out);
+}
+
+.overlay[data-closed] {
+  animation: fade-out var(--duration-medium) var(--ease-smooth-out) forwards;
+}
+
+.positioner {
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100dvh - var(--safe-top) - var(--space-8));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--color-bg);
+  box-shadow: var(--shadow-raised);
+  pointer-events: auto;
+  outline: none;
+  /* Phone: a panel that slides up (panel open 400 ms, close 350 ms). */
+  animation: slide-up var(--duration-slow) var(--ease-smooth-out);
+}
+
+.content[data-closed] {
+  animation: slide-down var(--duration-medium) var(--ease-smooth-out) forwards;
+}
+
+.tall {
+  height: calc(100dvh - var(--safe-top) - var(--space-8));
+}
+
+.handle {
+  align-self: center;
+  width: var(--space-10);
+  height: var(--space-1);
+  margin-top: var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--color-border);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-2) 0 var(--space-5);
+}
+
+.headerHidden {
+  justify-content: flex-end;
+}
+
+.title {
+  font-size: var(--text-lead);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+}
+
+.description {
+  padding: 0 var(--space-5);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-5) var(--space-5);
+}
+
+.footer {
+  padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-bg);
+}
+
+/* Wider screens: a centred dialog (modal open 250 ms, close 150 ms). */
+@media (min-width: 48rem) {
+  .positioner {
+    align-items: center;
+    padding: var(--space-8);
+  }
+
+  .content {
+    width: min(100%, var(--width-sheet));
+    max-height: min(calc(100dvh - var(--space-12) * 2), var(--height-dialog-max));
+    border-radius: var(--radius-sheet);
+    animation: dialog-in var(--duration-fast) var(--ease-smooth-out);
+  }
+
+  .content[data-closed] {
+    animation: dialog-out var(--duration-quick) var(--ease-smooth-out) forwards;
+  }
+
+  .tall {
+    height: min(calc(100dvh - var(--space-12) * 2), var(--height-dialog-max));
+  }
+
+  .handle {
+    display: none;
+  }
+
+  .header {
+    padding-top: var(--space-4);
+  }
+
+  .overlay {
+    animation-duration: var(--duration-fast);
+  }
+
+  .overlay[data-closed] {
+    animation-duration: var(--duration-quick);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes slide-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--scale-large));
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: scale(var(--scale-large));
+  }
+}
+
+/* Reduced motion: the sheet fades instead of sliding. */
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    animation-name: fade-in;
+  }
+
+  .content[data-closed] {
+    animation-name: fade-out;
+  }
+}

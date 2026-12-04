@@ -1,0 +1,63 @@
+.root {
+  display: flex;
+  flex-direction: column;
+}
+
+.trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  text-align: start;
+  border-radius: var(--radius-md);
+}
+
+.title {
+  font-weight: var(--weight-semibold);
+}
+
+.chevron {
+  color: var(--color-ink-2);
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.trigger[data-expanded] .chevron {
+  transform: rotate(180deg);
+}
+
+/* Kobalte sets --kb-collapsible-content-height; the height animates both ways (symmetric). */
+.content {
+  overflow: hidden;
+  animation: close var(--duration-fast) var(--ease-smooth-out);
+}
+
+.content[data-expanded] {
+  animation: open var(--duration-fast) var(--ease-smooth-out);
+}
+
+.inner {
+  padding-top: var(--space-2);
+}
+
+@keyframes open {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--kb-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes close {
+  from {
+    height: var(--kb-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}

@@ -1,0 +1,106 @@
+.region {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3));
+  z-index: var(--layer-toast);
+  display: flex;
+  justify-content: center;
+  padding: 0 var(--space-4);
+  pointer-events: none;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(100%, var(--width-sheet));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-button);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-shell);
+  color: var(--color-on-shell);
+  box-shadow: var(--shadow-raised);
+  pointer-events: auto;
+  animation: toast-in var(--duration-slow) var(--ease-smooth-out);
+}
+
+.toast[data-closed] {
+  animation: toast-out var(--duration-medium) var(--ease-smooth-out) forwards;
+}
+
+.toast[data-swipe="move"] {
+  transform: translateY(var(--kb-toast-swipe-move-y));
+}
+
+.toast[data-swipe="cancel"] {
+  transform: translateY(0);
+  transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.toast[data-swipe="end"] {
+  animation: swipe-out var(--duration-quick) var(--ease-smooth-out) forwards;
+}
+
+.message {
+  flex: 1;
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+}
+
+.action {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-on-shell);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.action:hover {
+  background: var(--color-shell-hover);
+}
+
+.action:focus-visible {
+  outline-color: var(--color-on-shell);
+}
+
+/* Desktop: no tab bar, so toasts sit near the bottom edge. */
+@media (min-width: 64rem) {
+  .region {
+    bottom: calc(var(--space-6) + var(--safe-bottom));
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-base));
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(var(--distance-base));
+  }
+}
+
+@keyframes swipe-out {
+  from {
+    transform: translateY(var(--kb-toast-swipe-end-y));
+  }
+  to {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+}

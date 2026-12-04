@@ -270,7 +270,7 @@ Routes other than Today are code-split.
 ```text
 .
 ├── PRODUCT.md            product truth (what and why)
-├── DESIGN.md             visual system (written in the design phase)
+├── DESIGN.md             visual system: tokens, components, motion
 ├── docs/
 │   ├── architecture.md   this file (how)
 │   ├── learning-model.md teaching rules and research

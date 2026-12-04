@@ -1,0 +1,62 @@
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--size-stop-current);
+}
+
+.track,
+.fill {
+  position: absolute;
+  inset-inline: var(--space-1);
+  top: 50%;
+  height: var(--space-0-5);
+  border-radius: var(--radius-full);
+  translate: 0 -50%;
+}
+
+.track {
+  background: var(--color-border);
+}
+
+.fill {
+  background: var(--color-accent);
+  transform-origin: left center;
+  transform: scaleX(var(--progress, 0));
+  transition: transform var(--duration-slow) var(--ease-smooth-out);
+}
+
+.stop {
+  position: relative;
+  width: var(--size-stop);
+  height: var(--size-stop);
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  transition:
+    background-color var(--duration-fast) var(--ease-smooth-out),
+    box-shadow var(--duration-fast) var(--ease-smooth-out),
+    width var(--duration-fast) var(--ease-smooth-out),
+    height var(--duration-fast) var(--ease-smooth-out);
+}
+
+.small {
+  width: var(--size-stop-small);
+  height: var(--size-stop-small);
+}
+
+.passed {
+  background: var(--color-accent);
+}
+
+.ahead {
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 var(--space-0-5) var(--color-border);
+}
+
+.current {
+  width: var(--size-stop-current);
+  height: var(--size-stop-current);
+  background: var(--color-bg);
+  box-shadow: inset 0 0 0 var(--space-1) var(--color-accent);
+}

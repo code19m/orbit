@@ -1,0 +1,79 @@
+.button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  flex-shrink: 0;
+  border-radius: var(--radius-lg);
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-quick) var(--ease-smooth-out);
+}
+
+.button:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.button:active:not(:disabled) {
+  transform: scale(var(--scale-small));
+}
+
+/* A compact button keeps a 44 px hit area through an invisible extension. */
+.compact {
+  width: calc(var(--size-touch) - var(--space-1));
+  height: calc(var(--size-touch) - var(--space-1));
+  border-radius: var(--radius-md);
+}
+
+.compact::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--space-0-5) * -1);
+}
+
+.round {
+  border-radius: var(--radius-full);
+}
+
+.ghost {
+  color: var(--color-ink-2);
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+
+.shell {
+  color: var(--color-on-shell-2);
+}
+
+.shell:hover:not(:disabled) {
+  background: var(--color-shell-hover);
+  color: var(--color-on-shell);
+}
+
+.soft {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.soft:hover:not(:disabled) {
+  filter: brightness(var(--brightness-soft-hover));
+}
+
+.danger {
+  color: var(--color-danger);
+}
+
+.danger:hover:not(:disabled) {
+  background: var(--color-surface-2);
+}
+
+/* Recording: the only place red fills a control. */
+.recording {
+  background: var(--color-danger);
+  color: var(--color-on-danger);
+}

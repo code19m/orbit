@@ -1,0 +1,79 @@
+.root {
+  /* Kobalte places the indicator with a transform measured from the root's top-left. */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  color: var(--color-ink);
+}
+
+.track {
+  display: flex;
+  padding: var(--space-1);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+}
+
+.indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    width var(--duration-fast) var(--ease-smooth-out),
+    transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+.item {
+  position: relative;
+  flex: 1;
+  display: flex;
+}
+
+.input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.itemLabel {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: calc(var(--size-touch) - var(--space-2));
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.item[data-checked] .itemLabel {
+  color: var(--color-ink);
+  font-weight: var(--weight-semibold);
+}
+
+.item[data-disabled] .itemLabel {
+  cursor: default;
+  opacity: var(--opacity-disabled);
+}
+
+.input:focus-visible + .itemLabel {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: calc(var(--focus-offset) * -1);
+}
+
+.description {
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
+}

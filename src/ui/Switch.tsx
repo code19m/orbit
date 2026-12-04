@@ -1,0 +1,34 @@
+import { Switch as Kobalte } from '@kobalte/core/switch';
+import { Show } from 'solid-js';
+import styles from './Switch.module.css';
+
+export interface SwitchProps {
+  label: string;
+  description?: string | undefined;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean | undefined;
+}
+
+/** An on/off setting. The whole row is the hit area. */
+export function Switch(props: SwitchProps) {
+  return (
+    <Kobalte
+      class={styles.root}
+      checked={props.checked}
+      onChange={props.onChange}
+      disabled={props.disabled ?? false}
+    >
+      <Kobalte.Input class={styles.input} />
+      <div class={styles.text}>
+        <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
+        <Show when={props.description}>
+          <Kobalte.Description class={styles.description}>{props.description}</Kobalte.Description>
+        </Show>
+      </div>
+      <Kobalte.Control class={styles.control}>
+        <Kobalte.Thumb class={styles.thumb} />
+      </Kobalte.Control>
+    </Kobalte>
+  );
+}

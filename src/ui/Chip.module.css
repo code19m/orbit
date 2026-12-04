@@ -1,0 +1,61 @@
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--size-chip);
+  padding: 0 var(--space-3-5);
+  flex-shrink: 0;
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out),
+    box-shadow var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-quick) var(--ease-smooth-out);
+}
+
+.chip:disabled {
+  opacity: var(--opacity-disabled);
+}
+
+.chip:hover:not(:disabled, [aria-pressed="true"]) {
+  color: var(--color-ink);
+  background: var(--color-surface-2);
+}
+
+.chip:active:not(:disabled) {
+  transform: scale(var(--scale-small));
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--color-accent);
+  box-shadow: none;
+  color: var(--color-on-accent);
+}
+
+.row {
+  min-inline-size: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Edge-to-edge scrolling row; the parent's horizontal padding is undone so chips scroll under it. */
+.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-inline: calc(var(--space-4) * -1);
+  padding: var(--space-0-5) var(--space-4);
+  scrollbar-width: none;
+  scroll-padding-inline: var(--space-4);
+}
+
+.scroll::-webkit-scrollbar {
+  display: none;
+}

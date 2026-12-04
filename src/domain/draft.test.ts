@@ -96,12 +96,25 @@ describe('draft lifecycle', () => {
     expect(canClaim(failed, later(30_000))).toBe(true);
   });
 
-  it('starts again from zero on Retry', () => {
+  it('starts again from zero on Retry, as a new revision', () => {
     const failed = fail(
       claim(claim(claim(NEW_DRAFT, 'c1', now), 'c2', now), 'c3', now),
       'bad output',
       now,
     );
-    expect(restart(failed)).toMatchObject({ state: 'pending', attempts: 0, error: null });
+    const restarted = restart(failed);
+    expect(restarted).toMatchObject({ state: 'pending', attempts: 0, error: null, revision: 1 });
+    // Unlike a brand-new draft, a restarted one shows that it was restarted.
+    expect(restarted).not.toEqual(NEW_DRAFT);
+    expect(restart(restarted).revision).toBe(2);
+  });
+
+  it('keeps the revision through claim, completion and failure', () => {
+    const restarted = restart(NEW_DRAFT);
+    const claimed = claim(restarted, 'c1', now);
+    const proposal = { kind: 'question' } as Proposal;
+    expect(claimed.revision).toBe(1);
+    expect(complete(claimed, proposal, { model: 'm', promptVersion: 1 }, now).revision).toBe(1);
+    expect(fail(claimed, 'timeout', now).revision).toBe(1);
   });
 });

@@ -67,13 +67,14 @@ service cloud.firestore {
 
     function validDraft(draft) {
       return draft is map
-        && exactly(draft, ['state', 'claimId', 'leaseUntil', 'retryAt', 'attempts', 'error',
-                           'proposal', 'model', 'promptVersion', 'generatedAt'])
+        && exactly(draft, ['state', 'claimId', 'leaseUntil', 'retryAt', 'attempts', 'revision',
+                           'error', 'proposal', 'model', 'promptVersion', 'generatedAt'])
         && draft.state in ['pending', 'generating', 'ready', 'failed']
         && optionalText(draft.claimId, 64)
         && optionalTime(draft.leaseUntil)
         && optionalTime(draft.retryAt)
         && count(draft.attempts) && draft.attempts <= 3
+        && count(draft.revision)
         && optionalText(draft.error, 500)
         && (draft.proposal == null || draft.proposal is map)
         && optionalText(draft.model, 100)

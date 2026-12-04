@@ -96,6 +96,7 @@ Approval happens once. After it, the rules keep `approvedAt` and `kind` as they 
 - `leaseUntil`: when a `generating` claim expires.
 - `retryAt`: when a `failed` draft may be tried again automatically; null when no automatic attempt is left.
 - `attempts` and `error`: retry bookkeeping.
+- `revision`: goes up by one each time the draft is restarted (edit, kind change, Draft again, Retry), so a restarted draft never looks like an earlier state, such as a new item's. Drafts stored without it read as 0.
 - `proposal`: the AI output, validated against the kind schema.
 - `model`, `promptVersion`, `generatedAt`: provenance of the proposal.
 

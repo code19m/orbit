@@ -32,8 +32,9 @@ async function changeDraft(
 }
 
 /**
- * Claims an item for drafting on this device. Returns the claimed item, or null when it is
- * not claimable now (another device holds it, it waits for a retry, or it is done).
+ * Claims an item for drafting on this device. Returns the item as the claim transaction read
+ * it, with the new claim, so the worker drafts from exactly what it claimed. Returns null when
+ * it is not claimable now (another device holds it, it waits for a retry, or it is done).
  */
 export function claimDraft(
   store: UserStore,

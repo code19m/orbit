@@ -11,6 +11,7 @@ export const draft = (change: Record<string, unknown> = {}) => ({
   leaseUntil: null,
   retryAt: null,
   attempts: 0,
+  revision: 0,
   error: null,
   proposal: null,
   model: null,

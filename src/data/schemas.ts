@@ -42,6 +42,8 @@ export const DraftSchema = v.object({
   leaseUntil: v.nullable(v.date()),
   retryAt: v.nullable(v.date()),
   attempts: count,
+  /** Missing in drafts stored before it existed; those read as revision 0. */
+  revision: v.fallback(count, 0),
   error: v.nullable(v.string()),
   proposal: v.fallback(v.nullable(ProposalSchema), null),
   model: v.nullable(v.string()),

@@ -28,6 +28,11 @@ export interface Draft {
   /** When the next automatic attempt may start (state failed). Null: no more attempts. */
   retryAt: Date | null;
   attempts: number;
+  /**
+   * Goes up by one each time the draft is restarted, so a restarted draft never looks like an
+   * earlier state.
+   */
+  revision: number;
   error: string | null;
   proposal: Proposal | null;
   model: string | null;
@@ -41,6 +46,7 @@ export const NEW_DRAFT: Readonly<Draft> = {
   leaseUntil: null,
   retryAt: null,
   attempts: 0,
+  revision: 0,
   error: null,
   proposal: null,
   model: null,
@@ -132,7 +138,10 @@ export function fail(draft: Draft, error: string, now: Date): Draft {
   };
 }
 
-/** The learner pressed Retry, or asked for a new draft: start again from the beginning. */
+/**
+ * The learner pressed Retry, or asked for a new draft: start again from the beginning, as a
+ * new revision.
+ */
 export function restart(draft: Draft): Draft {
   return {
     ...draft,
@@ -141,6 +150,7 @@ export function restart(draft: Draft): Draft {
     leaseUntil: null,
     retryAt: null,
     attempts: 0,
+    revision: draft.revision + 1,
     error: null,
   };
 }

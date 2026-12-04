@@ -60,6 +60,12 @@ describe('items', () => {
     ['an empty topic id', inboxItem({ topicIds: ['t1', ''] })],
     ['an unknown draft state', inboxItem({ draft: draft({ state: 'queued' }) })],
     ['more than 3 attempts', inboxItem({ draft: draft({ attempts: 4 }) })],
+    ['a negative draft revision', inboxItem({ draft: draft({ revision: -1 }) })],
+    ['a draft revision that is not a whole number', inboxItem({ draft: draft({ revision: 1.5 }) })],
+    [
+      'a draft without a revision',
+      inboxItem({ draft: (({ revision: _, ...rest }) => rest)(draft()) }),
+    ],
     [
       'a draft error over 500 characters',
       inboxItem({ draft: draft({ state: 'failed', error: 'e'.repeat(501) }) }),

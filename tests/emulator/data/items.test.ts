@@ -130,7 +130,8 @@ describe('Inbox changes', () => {
       text: 'regardless of',
       // Cut before the emoji, which would otherwise be split in half.
       context: { sentence: 'a'.repeat(LIMITS.contextSentence - 1) },
-      draft: { state: 'pending', attempts: 0, error: null },
+      // A new revision, so the draft worker can tell it from the first, failed draft.
+      draft: { state: 'pending', attempts: 0, error: null, revision: 1 },
       updatedAt: later(1),
     });
   });

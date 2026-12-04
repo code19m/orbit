@@ -1,0 +1,49 @@
+# Orbit
+
+Capture what you learn, shape it into cards with an AI teacher, and review it just before you forget.
+
+> **Status: pre-alpha.** The product, learning model and architecture are specified. The app is not built yet.
+
+## What it does
+
+1. **Capture in two seconds.** Type or say a word, an idiom, a grammar rule or a study question. On Android, share selected text from any app. On a laptop, press ⌘K. Paste a list of questions and each line becomes an item.
+2. **Process with an AI teacher.** Each item gets a draft card. The AI picks the senses that matter, gives the closest Uzbek and Russian equivalents (configurable) with a note on how they differ, shows the word family, writes examples about your own life, and splits questions that ask too much. You approve, edit, or ask it more.
+3. **Practise when you want, for as long as you want.** FSRS scheduling brings each card back just before you would forget it. One tap starts a short session; pick a topic if you want focus. Exercises get harder as memory gets stronger. No streaks, no quotas.
+
+How Orbit teaches, and the research behind it: [docs/learning-model.md](docs/learning-model.md).
+
+## Principles
+
+1. Capture is instant; thinking happens later.
+2. The AI proposes; you decide.
+3. One card, one fact: understand together, practise apart.
+4. Your time, your pace. No pressure, no guilt.
+5. A feature ships only if it helps you remember more per minute.
+
+## Stack
+
+SolidJS 2 · TypeScript · Vite · installable PWA · Firebase (Auth, Firestore, AI Logic → Gemini, Hosting) · `ts-fsrs` · Kobalte · plain CSS with design tokens.
+
+There is no server code. The app talks to Firebase directly and needs an internet connection. See [docs/architecture.md](docs/architecture.md).
+
+## Documentation
+
+| Document | Answers |
+|---|---|
+| [PRODUCT.md](PRODUCT.md) | What Orbit is, for whom, and what it will not do |
+| [docs/learning-model.md](docs/learning-model.md) | How items, cards, levels, scheduling and exercises work, and why |
+| [docs/architecture.md](docs/architecture.md) | How the system is built |
+| [docs/decisions/](docs/decisions/) | Why each hard-to-reverse choice was made |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to work on Orbit |
+
+## Privacy
+
+Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts or checks a card, the item text, its context sentence and your *About me* text are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google may use this data to improve its products. Do not capture anything private.
+
+## Running your own copy
+
+Each deployment is a personal Firebase project on the free Spark plan, with no billing account, so it cannot create a bill. Setup steps will be added together with the app.
+
+## License
+
+[MIT](LICENSE) © 2026 Nuriddin Obidjonov

@@ -1,0 +1,24 @@
+name: Feature proposal
+description: Propose a change. Orbit stays small, so explain how it helps people remember more per minute.
+labels: [proposal]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What learning problem does this solve? Who has it, and when?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: textarea
+    id: retention
+    attributes:
+      label: Effect on retention per minute
+      description: Product principle 5 in PRODUCT.md. Link evidence if you have it.
+    validations:
+      required: true

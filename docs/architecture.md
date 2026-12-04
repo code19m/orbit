@@ -1,0 +1,282 @@
+# Architecture
+
+How Orbit is built. This is a living document: change it in the same pull request as the code it describes. Decisions that are hard to reverse get an [ADR](decisions/).
+
+- Status: accepted for v1. Not yet implemented.
+- Related: [PRODUCT.md](../PRODUCT.md), [learning-model.md](learning-model.md)
+
+## 1. Constraints that shape everything
+
+| Constraint | Consequence |
+|---|---|
+| No server code of our own ([ADR 0004](decisions/0004-firebase-only-backend.md)) | All logic runs in the client. Firebase enforces security. Background AI work happens while the app is open. |
+| A connection is assumed ([ADR 0008](decisions/0008-online-only.md)) | Firestore is the source of truth, and the UI follows it through realtime listeners. Without a connection, the app says so and waits. |
+| One personal Firebase project, Spark plan, no billing account ([ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md)) | Usage cannot cost money. Quotas are the project's quotas, shared by every signed-in account. |
+| Android phone and MacBook first ([ADR 0002](decisions/0002-installable-pwa.md)) | Installable PWA, a share target, touch and keyboard both first-class. |
+| Learning rules are the product ([learning-model.md](learning-model.md)) | Scheduling, session building, exercise choice and grading live in a pure, fully tested domain layer. |
+
+## 2. System context
+
+```mermaid
+flowchart LR
+  subgraph Device["Learner's device"]
+    PWA["Orbit PWA<br/>SolidJS · service worker"]
+    TTS["Device voices<br/>en-US · en-GB"]
+    MIC["Microphone<br/>MediaRecorder"]
+    PWA --- TTS
+    PWA --- MIC
+  end
+  subgraph Firebase["Firebase project (owner's)"]
+    Hosting["Hosting<br/>static files"]
+    Auth["Authentication<br/>Google sign-in"]
+    FS[("Cloud Firestore<br/>+ security rules")]
+    AC["App Check<br/>reCAPTCHA Enterprise"]
+    AIL["AI Logic proxy"]
+  end
+  Gemini["Gemini Developer API"]
+  PWA -->|app shell| Hosting
+  PWA -->|ID token| Auth
+  PWA <-->|realtime sync| FS
+  PWA -->|attestation| AC
+  PWA -->|prompts| AIL --> Gemini
+```
+
+Firebase AI Logic is a Google-run proxy. It keeps the Gemini API key out of the client and checks App Check tokens.
+
+## 3. Domain model
+
+```mermaid
+erDiagram
+  USER ||--o{ ITEM : owns
+  USER ||--o{ TOPIC : owns
+  ITEM ||--|{ CARD : "has 1..2"
+  ITEM |o--o{ ITEM : "parent of (siblings)"
+  CARD ||--o{ REVIEW : "logged by"
+  ITEM }o--o{ TOPIC : "tagged with"
+```
+
+### Item
+
+One thing to remember. Its lifecycle:
+
+```mermaid
+stateDiagram-v2
+  [*] --> inbox: capture
+  inbox --> active: approve (creates cards)
+  inbox --> archived: discard
+  active --> archived: archive (cards suspended)
+  archived --> active: restore
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Firestore id |
+| `kind` | `"vocab" \| "grammar" \| "question"` | Detected by the AI; changeable before approval |
+| `lang` | BCP 47 code | Language of the studied text. `"en"` in v1. Kept so Arabic or another language costs nothing later |
+| `text` | string ≤ 2,000 | As captured, trimmed. A voice capture stores the checked transcript |
+| `source` | `"text" \| "voice" \| "share"` | How it was captured |
+| `context` | `{ sentence?, source? }` | Optional; `source` is a URL or title |
+| `topicIds` | string[] ≤ 10 | |
+| `status` | `"inbox" \| "active" \| "archived"` | |
+| `draft` | `Draft` | See below; kept after approval for re-drafting |
+| `content` | `VocabContent \| GrammarContent \| QuestionContent` | The approved card content, versioned by `contentVersion` |
+| `level` | `"recognize" \| "master"` | Set at approval |
+| `parentId` | string? | Set when created through "learn this too" |
+| `siblingKey` | string | `parentId ?? id`; groups siblings for burying |
+| `createdAt`, `updatedAt`, `approvedAt` | timestamp | |
+
+**Draft** (`item.draft`):
+
+- `state`: one of `pending`, `generating`, `ready`, `failed`.
+- `leaseUntil`: when a `generating` claim expires.
+- `attempts` and `error`: retry bookkeeping.
+- `proposal`: the AI output, validated against the kind schema.
+- `model`, `promptVersion`, `generatedAt`: provenance of the proposal.
+
+### Card
+
+One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards-levels.md)).
+
+| Item | Level | Cards |
+|---|---|---|
+| vocab | recognize | `recognize` |
+| vocab | master | `recognize`, `recall` |
+| grammar | either | `apply` |
+| question | either | `answer` |
+
+| Field | Notes |
+|---|---|
+| `itemId`, `template` | |
+| `fsrs` | The `ts-fsrs` card state: `due`, `stability`, `difficulty`, `elapsed_days`, `scheduled_days`, `learning_steps`, `reps`, `lapses`, `state`, `last_review` |
+| `retention` | Desired retention, copied from the level at approval and updated when the level changes |
+| `topicIds`, `kind`, `siblingKey` | Copied from the item, because Firestore cannot join. Kept in sync by the item repository in the same batch |
+| `suspended` | true while the item is archived |
+| `rotation` | Index of the next example or prompt to show (encoding variability) |
+
+### Review
+
+Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exercise`, `reviewedAt`, `elapsedMs`, `before` (`{ s, d, r }` before the review), `sessionId`, `device`. It is used for duration estimates, future FSRS parameter optimisation and the export.
+
+### Topic and settings
+
+- **Topic:** `{ id, name }`. A flat list; the AI suggests existing topics first.
+- **Settings:** stored on the user document:
+  - `translationLanguages` (ordered, 0–3, default `["uz","ru"]`)
+  - `aboutMe` (≤ 500 characters)
+  - `retention` (`{ recognize: 0.85, master: 0.92 }`)
+  - `session` (`{ minutes: 5 | 10 | 20, newCards: 0 | 5 | 10 | 20 }`, default `{ minutes: 10, newCards: 10 }`)
+  - `accent` (`"us" \| "uk"`, default `"us"`) and `speechRate`. The voice for each accent is chosen per device and kept in local storage, because devices have different voices
+  - `theme` (`system \| light \| dark`)
+
+### Firestore layout
+
+```text
+access/{uid}                       allowlist entry, written only from the console
+users/{uid}                        profile and settings
+users/{uid}/items/{itemId}
+users/{uid}/cards/{cardId}
+users/{uid}/reviews/{reviewId}
+users/{uid}/topics/{topicId}
+```
+
+**Indexes** (in `firestore.indexes.json`):
+
+- `cards(suspended, fsrs.due)`
+- `cards(suspended, topicIds array-contains, fsrs.due)`
+- `items(status, createdAt)`
+- `items(draft.state, draft.leaseUntil)`
+
+## 4. Client architecture
+
+### Layers and dependency rule
+
+```mermaid
+flowchart TB
+  app["app/ · shell, routes, providers"] --> features
+  features["features/ · capture, inbox, practice, library, settings, auth"] --> ui & data & ai & domain
+  ui["ui/ · design-system components"] --> styles["styles/ · tokens, motion"]
+  data["data/ · Firebase, repositories"] --> domain
+  ai["ai/ · prompts, schemas, worker"] --> domain
+  domain["domain/ · pure TypeScript, no I/O"]
+```
+
+- **`domain/` imports nothing** from other layers, the DOM or Firebase. It owns the types, the FSRS adapter, the session builder, exercise selection, answer matching and draft validation. Time and randomness are injected. Target: 100% branch coverage.
+- **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid resources over `onSnapshot`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
+- **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
+- **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
+- **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
+
+The rule is enforced with Biome import restrictions in CI.
+
+### Routes
+
+| Path | Screen |
+|---|---|
+| `/` | Today: due count, topic filter, session size and Start, quick capture, Inbox count |
+| `/capture` | Share-target landing (GET `?title&text&url`): saves at once and confirms with Undo |
+| `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
+| `/practice` | Session runner and summary (`?topic=` filter), with Practise more |
+| `/library`, `/library/:id` | Search, filters, item detail and editing |
+| `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
+| `/signin` | Google sign-in; a not-allowlisted account sees a clear message |
+
+Routes other than Today are code-split.
+
+### State
+
+- **Server state:** Firestore listeners wrapped as Solid resources. They keep the phone and the laptop in step.
+- **UI state:** local signals. Session-runner state is a store inside its route.
+- No global client store: Firestore and the URL are the shared state.
+
+## 5. AI
+
+- **Client:** `firebase/ai` with the Gemini Developer API backend. The model id lives in one constant (`AI_MODEL`): the current Flash-Lite-class model, chosen for cost and speed.
+- **Structured output:** every call sets `responseMimeType: application/json` and a `responseSchema`. The response is then validated again with Valibot in `domain/`. Invalid output counts as a failed attempt.
+- **Versioned prompts:** prompts live in `ai/prompts/*.ts` with a `PROMPT_VERSION`. Every proposal stores `model` and `promptVersion`.
+
+**Operations:**
+
+| Operation | Input | Output |
+|---|---|---|
+| `draft` | text, context, kind hint, translation languages, About me, existing topic names | `kind` plus that kind's proposal, a suggested level and suggested topics |
+| `refine` | current proposal plus the learner's request | A complete revised proposal (never a patch, so validation stays simple). The UI highlights what changed |
+| `ask` | current proposal plus a question | A free-text answer. The learner can add it to the card's notes |
+| `checkSentence` | target term, sense, the learner's sentence | `{ verdict: correct \| minor \| wrong, corrected?, explanation }` |
+| `transcribe` | an audio clip (≤ 60 s) and the learner's languages | `{ text }`: verbatim, filler words removed, each language in its own script |
+
+**The draft worker (client-side queue):**
+
+- It runs in the open app: right after each capture, and on start for items left `pending` or `failed`.
+- It claims an item by moving it from `pending` (or `generating` with an expired lease, or `failed` with fewer than 3 attempts) to `generating`, with `leaseUntil = now + 90 s`, inside a Firestore transaction. Two devices therefore never draft the same item.
+- It processes at most two items at a time.
+- Retry backoff is 30 s, then 5 min, then 30 min.
+
+**Failures:** a failed AI action shows a short reason and a Retry button. A draft that fails 3 times stays `failed` in the Inbox, with Retry.
+
+**Privacy:** item text, context, *About me* and voice clips are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products. This is stated in the README and in Settings.
+
+## 6. Security
+
+**Threat model:** one owner and the public internet. The assets are the owner's data and the project's AI quota.
+
+| Control | Detail |
+|---|---|
+| Authentication | Google sign-in only |
+| Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
+| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics`. `reviews` are create-only |
+| App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection) |
+| Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
+| API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
+| Secrets | None in the repository. Per-deployment config comes from `.env.local` (`.env.example` is committed) |
+
+**Known gap:** AI Logic does not check the allowlist. Someone who signs in on the deployed origin and passes App Check can spend the AI free tier up to the rate limit, but cannot read or write any data. A Cloud Functions proxy would close this, but it needs the Blaze plan; rejected for v1 in [ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md).
+
+## 7. Connectivity and sync
+
+- **Online only** ([ADR 0008](decisions/0008-online-only.md)): Orbit assumes a connection and does not promise offline use.
+- **Firestore:** the default memory cache, with no persistence. Realtime listeners keep the phone and the laptop in step.
+- **Losing the connection:** a quiet "No connection" banner appears. Saving and AI actions are disabled until the connection returns, so no write waits in memory and is lost when the tab closes. The app listens to the browser's `online` and `offline` events.
+- **Service worker** (vite-plugin-pwa, Workbox): precaches the app files for a fast start and clean updates. It caches no data.
+- **Conflicts:** last write wins per document. If both devices grade the same card at the same moment, the later write wins the card state, and the review log keeps both reviews. Accepted, because it is rare and harmless.
+- **Clock:** due dates use the device clock. Small skew is harmless for intervals measured in days.
+
+## 8. Platform features
+
+| Feature | API | Fallback |
+|---|---|---|
+| Share from any app (Android) | Web Share Target, GET, in the manifest | Quick add |
+| Pronunciation | `speechSynthesis`, one voice per accent (`en-US`, `en-GB`) | A missing accent's play button is hidden; Settings explains how to add a voice |
+| Voice input | `MediaRecorder` (Opus in WebM, or AAC in MP4 on Safari), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. If transcription fails, the clip stays in memory and Retry sends it again |
+| Desktop shortcuts | ⌘/Ctrl-K capture, Space reveal, `1`/`2` grade, Esc close | |
+| Install | Web app manifest, maskable icons | Works in a browser tab |
+
+## 9. Quality bar
+
+| Area | Standard |
+|---|---|
+| Types | TypeScript `strict`, plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `verbatimModuleSyntax`. `any` only with a comment that says why |
+| Lint and format | Biome. CI fails on warnings |
+| Unit tests | Vitest. `domain/`: 100% branches. `data/` and `ai/` tested against the Firebase Emulator Suite and the fake AI client |
+| Component tests | Vitest with `@solidjs/testing-library`, for `ui/` behaviour (focus, keyboard, ARIA) |
+| End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, voice input with a fake transcript, the share target, settings and the no-connection banner |
+| Accessibility | axe checks in end-to-end tests on every route; WCAG 2.2 AA |
+| Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI |
+| CI | GitHub Actions on every pull request: typecheck, lint, unit, build, end-to-end. `main` is protected; squash merge only |
+
+## 10. Repository layout
+
+```text
+.
+├── PRODUCT.md            product truth (what and why)
+├── DESIGN.md             visual system (written in the design phase)
+├── docs/
+│   ├── architecture.md   this file (how)
+│   ├── learning-model.md teaching rules and research
+│   └── decisions/        ADRs (why, one decision each)
+├── src/
+│   ├── app/  features/  ui/  styles/
+│   ├── domain/  data/  ai/
+├── tests/e2e/
+├── firebase.json  firestore.rules  firestore.indexes.json
+└── .github/
+```

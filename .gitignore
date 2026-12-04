@@ -1,0 +1,51 @@
+# Dependencies and build output
+node_modules/
+dist/
+dev-dist/
+*.tsbuildinfo
+
+# Tests
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Environment (per-deployment config; see .env.example)
+.env
+.env.*
+!.env.example
+
+# Firebase
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log
+database-debug*.log
+pubsub-debug*.log
+
+# Third-party agent skills are pinned in skills-lock.json, not vendored (ADR 0011)
+.claude/skills/
+.agents/
+.claude/settings.local.json
+
+# Impeccable runtime state (product and design records are committed)
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/live/server.json
+.impeccable/hook.cache.json
+.impeccable/config.local.json
+
+# OS and editors
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*

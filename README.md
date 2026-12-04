@@ -6,7 +6,7 @@ Capture what you learn, shape it into cards with an AI teacher, and review it ju
 
 ## What it does
 
-1. **Capture in two seconds.** Save a word, an idiom, a grammar rule or a study question. On Android, share selected text from any app. On a laptop, press ⌘K. Paste a list of questions and each line becomes an item.
+1. **Capture in two seconds.** Type or say a word, an idiom, a grammar rule or a study question. On Android, share selected text from any app. On a laptop, press ⌘K. Paste a list of questions and each line becomes an item.
 2. **Process with an AI teacher.** Each item gets a draft card. The AI picks the senses that matter, gives the closest Uzbek and Russian equivalents (configurable) with a note on how they differ, shows the word family, writes examples about your own life, and splits questions that ask too much. You approve, edit, or ask it more.
 3. **Practise when you want, for as long as you want.** FSRS scheduling brings each card back just before you would forget it. Pick a time, a topic and whether to include new items. Exercises get harder as memory gets stronger. No streaks, no quotas.
 
@@ -38,7 +38,7 @@ There is no server code. The app talks to Firebase directly and works offline. S
 
 ## Privacy
 
-Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts or checks a card, the item text, its context sentence and your *About me* text are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products. Do not capture anything private.
+Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts or checks a card, the item text, its context sentence and your *About me* text are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google may use this data to improve its products. Do not capture anything private.
 
 ## Running your own copy
 

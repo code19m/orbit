@@ -30,7 +30,7 @@ An **item** is one thing the learner wants to remember. Its **kind** decides wha
 
 | Kind | Examples | The AI drafts |
 |---|---|---|
-| `vocab` | *meticulous*, *take for granted*, *put off* | 1–2 senses that matter (the sense from the captured sentence first), a simple English definition, closest equivalents in each translation language with a note on where they differ, pronunciation, 3–5 short examples (one personalised), word family and set phrases, typical mistakes and look-alikes, register, and 6–8 fill-the-gap sentences |
+| `vocab` | *meticulous*, *take for granted*, *put off* | 1–2 senses that matter (the sense from the captured sentence first), a simple English definition, closest equivalents in each translation language with a note on where they differ, pronunciation (IPA for American and British English), 3–5 short examples (one personalised), word family and set phrases, typical mistakes and look-alikes, register, and 6–8 fill-the-gap sentences |
 | `grammar` | *Third conditional*, *since vs for* | The rule in plain words, the pattern, examples, typical mistakes, how the learner's languages express the same idea, and 6–8 practice prompts with answers and short explanations |
 | `question` | *Why is a model API considered stateless?* | A 1–2 sentence summary answer, 3–6 key points, an optional example (code allowed), and, if the question asks several things, a proposal to split it |
 
@@ -160,15 +160,11 @@ The exercise for a card depends on its current stability S:
 - The prompt asks for the **closest equivalent**, not a list of loose synonyms, plus **one line on where it differs**. Example: *regard as* ≈ *hisoblamoq* / *считать*, but *with regard to* ≈ *…ga nisbatan* / *относительно*.
 - Definitions stay in simple English, so practice keeps the learner inside English. Translations anchor the meaning precisely.
 
-## 10. Driving mode
+## 10. Voice
 
-Audio only, hands-free:
-
-1. Orbit says the word or question.
-2. It pauses while the learner answers aloud.
-3. It says the meaning or key points, then an example.
-
-Listening does **not** create reviews or change the schedule. Hearing an answer is exposure, not retrieval, and a self-grade given while driving would be unreliable and unsafe.
+- **Hearing a word.** Every vocab card shows its IPA in American and British English, each with a play button. The default accent is a setting. Hearing the word links its sound to its spelling and meaning; it is not a review and does not change the schedule.
+- **Speaking instead of typing.** Every text field accepts voice: capture, Inbox edits, questions to the AI, and typed answers in practice. The learner checks the transcript before it is saved or graded.
+- **Spoken answers are graded as text.** In fill-the-gap and use-it-in-a-sentence exercises, the transcript goes through the same rules as a typed answer (§6). Pronunciation itself is not scored.
 
 ## 11. Deliberately not included
 
@@ -177,6 +173,8 @@ Listening does **not** create reviews or change the schedule. Hearing an answer 
 | Streaks, quotas, reminders, "you missed N days" | Conflict with principle 4 (respect autonomy). Habit is the learner's responsibility. |
 | *Hard* and *Easy* grades | See §6. |
 | Separate decks | One mixed queue helps learning (interleaving). Topics filter sessions when the learner wants focus. |
+| A hands-free listening mode | Listening is exposure, not retrieval, and it cannot be graded safely. Practice time is better spent on recall. |
+| Pronunciation scoring | A transcript cannot judge pronunciation. Scoring it needs phoneme-level analysis that Orbit does not have. |
 | Multiple-choice exercises | They test recognition of distractors, not recall, and they are weaker for retention than recall. |
 | Notes or long-form documents | Orbit stores what to *remember*, not learning materials. |
 

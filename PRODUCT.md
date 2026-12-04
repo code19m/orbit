@@ -16,7 +16,7 @@ Decided with the owner: SolidJS 2, TypeScript, Vite, Firebase (Auth, Firestore, 
 
 **Primary: the owner.** A software developer whose native language is Uzbek and who also reads Russian. They are learning English (vocabulary, idioms, grammar) and studying computer science (currently LLMs and agentic systems). They are a self-directed adult learner with no course or teacher.
 
-- **Phone:** while reading, commuting and driving.
+- **Phone:** while reading and commuting.
 - **Laptop:** during focused study.
 - **Rhythm:** sessions are irregular, from three minutes to an hour.
 
@@ -45,8 +45,9 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Reading on the phone: select text, then share it to Orbit from any app.
   - Watching or reading on the laptop: a quick-add field, reachable with ⌘K.
   - Moving existing study notes in: paste a list of questions; each line becomes one item.
+  - Hands busy or typing slow: tap the microphone in any text field and speak.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
-- **Practice moments.** A chosen length (3–30 minutes or open-ended), optionally filtered to one topic. Also hands-free listening while driving, which does not change the schedule.
+- **Practice moments.** A chosen length (3–30 minutes or open-ended), optionally filtered to one topic.
 - **Connectivity.** Often offline (metro, travel). Capture and practice work offline; AI work waits until the device is back online.
 
 ## Capabilities and Constraints
@@ -54,15 +55,16 @@ Success means two things. Items the learner chose to keep stay remembered at the
 **v1 capabilities**
 
 - Capture: quick add, Android share target, paste many, optional context sentence and source.
+- Voice input in every text field: speak, check the transcript, save ([ADR 0012](docs/decisions/0012-voice-input-and-pronunciation.md)).
+- Pronunciation in American and British English, with IPA for both.
 - Item kinds: **vocabulary** (word, phrase, idiom, phrasal verb), **grammar** (a rule) and **question** (a self-made study question).
 - Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level and set topics.
 - Practice:
   - A session builder that takes a time budget, a topic filter and a choice about new items.
   - Exercises that grow with memory strength: recognize, recall, fill the gap, use it in a sentence (AI-checked), apply a rule, answer a question.
   - Two-button grading: *Forgot* and *Remembered*.
-- Driving mode: audio-only, using the device's own text-to-speech; the screen stays on.
 - Library: search, filter by kind, topic, level and state; edit or archive.
-- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, voice, theme.
+- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, default accent and voices, theme.
 - Export of all data as JSON.
 
 **Constraints**

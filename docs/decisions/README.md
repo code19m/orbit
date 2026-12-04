@@ -29,6 +29,7 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0009](0009-allowlist-access.md) | Access through an allowlist | Accepted |
 | [0010](0010-css-tokens-kobalte.md) | CSS design tokens and unstyled Kobalte primitives | Accepted |
 | [0011](0011-pin-agent-skills.md) | Pin third-party agent skills instead of vendoring them | Accepted |
+| [0012](0012-voice-input-and-pronunciation.md) | Voice input through Gemini, pronunciation through device voices | Accepted |
 
 ## Template
 

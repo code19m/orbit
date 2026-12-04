@@ -22,9 +22,11 @@ flowchart LR
   subgraph Device["Learner's device"]
     PWA["Orbit PWA<br/>SolidJS · service worker"]
     IDB[("IndexedDB<br/>Firestore cache")]
-    TTS["Device text-to-speech"]
+    TTS["Device voices<br/>en-US · en-GB"]
+    MIC["Microphone<br/>MediaRecorder"]
     PWA --- IDB
     PWA --- TTS
+    PWA --- MIC
   end
   subgraph Firebase["Firebase project (owner's)"]
     Hosting["Hosting<br/>static files"]
@@ -73,7 +75,9 @@ stateDiagram-v2
 | `id` | string | Firestore id |
 | `kind` | `"vocab" \| "grammar" \| "question"` | Detected by the AI; changeable before approval |
 | `lang` | BCP 47 code | Language of the studied text. `"en"` in v1. Kept so Arabic or another language costs nothing later |
-| `text` | string ≤ 2,000 | As captured, trimmed |
+| `text` | string ≤ 2,000 | As captured, trimmed. Empty while a voice capture waits for its transcript |
+| `source` | `"text" \| "voice" \| "share"` | How it was captured |
+| `audio` | bytes? | ≤ 512 KB. Only on a voice capture saved offline. Deleted after transcription ([ADR 0012](decisions/0012-voice-input-and-pronunciation.md)) |
 | `context` | `{ sentence?, source? }` | Optional; `source` is a URL or title |
 | `topicIds` | string[] ≤ 10 | |
 | `status` | `"inbox" \| "active" \| "archived"` | |
@@ -124,7 +128,7 @@ Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exe
   - `aboutMe` (≤ 500 characters)
   - `retention` (`{ recognize: 0.85, master: 0.92 }`)
   - `sessionDefaults`
-  - `voice` (`{ uri?, rate }`)
+  - `accent` (`"us" \| "uk"`, default `"us"`) and `speechRate`. The voice for each accent is chosen per device and kept in local storage, because devices have different voices
   - `theme` (`system \| light \| dark`)
 
 ### Firestore layout
@@ -152,7 +156,7 @@ users/{uid}/topics/{topicId}
 ```mermaid
 flowchart TB
   app["app/ · shell, routes, providers"] --> features
-  features["features/ · capture, inbox, practice, drive, library, settings, auth"] --> ui & data & ai & domain
+  features["features/ · capture, inbox, practice, library, settings, auth"] --> ui & data & ai & domain
   ui["ui/ · design-system components"] --> styles["styles/ · tokens, motion"]
   data["data/ · Firebase, repositories"] --> domain
   ai["ai/ · prompts, schemas, worker"] --> domain
@@ -176,9 +180,8 @@ The rule is enforced with Biome import restrictions in CI.
 | `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
 | `/practice` | Session setup |
 | `/practice/run` | Session runner and summary |
-| `/drive` | Driving mode |
 | `/library`, `/library/:id` | Search, filters, item detail and editing |
-| `/settings` | Languages, About me, retention, voice, theme, export, sign out |
+| `/settings` | Languages, About me, retention, accent and voices, theme, export, sign out |
 | `/signin` | Google sign-in; a not-allowlisted account sees a clear message |
 
 Routes other than Today are code-split.
@@ -203,17 +206,19 @@ Routes other than Today are code-split.
 | `refine` | current proposal plus the learner's request | A complete revised proposal (never a patch, so validation stays simple). The UI highlights what changed |
 | `ask` | current proposal plus a question | A free-text answer. The learner can add it to the card's notes |
 | `checkSentence` | target term, sense, the learner's sentence | `{ verdict: correct \| minor \| wrong, corrected?, explanation }` |
+| `transcribe` | an audio clip (≤ 60 s) and the learner's languages | `{ text }`: verbatim, filler words removed, each language in its own script |
 
 **The draft worker (client-side queue):**
 
 - It runs in the foreground app: on start, on reconnect and after each capture.
 - It claims an item by moving it from `pending` (or `generating` with an expired lease, or `failed` with fewer than 3 attempts) to `generating`, with `leaseUntil = now + 90 s`, inside a Firestore transaction. Two devices therefore never draft the same item.
 - It processes at most two items at a time.
+- A voice capture is transcribed first. The transcript becomes `text`, the audio is deleted in the same batch, and drafting continues.
 - Retry backoff is 30 s, then 5 min, then 30 min.
 
 **Offline:** AI actions are disabled with a visible reason. Capture still works, and items wait as `pending`.
 
-**Privacy:** item text, context and *About me* are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products. This is stated in the README and in Settings.
+**Privacy:** item text, context, *About me* and voice clips are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products. This is stated in the README and in Settings.
 
 ## 6. Security
 
@@ -223,7 +228,7 @@ Routes other than Today are code-split.
 |---|---|
 | Authentication | Google sign-in only |
 | Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
-| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics`. `reviews` are create-only |
+| Data validation in rules | Required fields, enum values and size limits for `items`, `cards`, `reviews` and `topics` (`items.audio` ≤ 512 KB). `reviews` are create-only |
 | App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection) |
 | Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
 | API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
@@ -243,8 +248,8 @@ Routes other than Today are code-split.
 | Feature | API | Fallback |
 |---|---|---|
 | Share from any app (Android) | Web Share Target, GET, in the manifest | Quick add |
-| Speech | `speechSynthesis`; prefers an `en-GB` or `en-US` local voice | Driving mode is hidden when no voice exists |
-| Screen on while driving | Screen Wake Lock API | A notice to keep the screen on |
+| Pronunciation | `speechSynthesis`, one voice per accent (`en-US`, `en-GB`) | A missing accent's play button is hidden; Settings explains how to add a voice |
+| Voice input | `MediaRecorder` (Opus in WebM, or AAC in MP4 on Safari), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. Offline, only Capture records (it saves the clip for later) |
 | Desktop shortcuts | ⌘/Ctrl-K capture, Space reveal, `1`/`2` grade, Esc close | |
 | Install | Web app manifest, maskable icons | Works in a browser tab |
 

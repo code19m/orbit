@@ -27,6 +27,8 @@ export function fallbackExercise(exercise: Exercise): Exercise {
  * (encoding variability); `rotation` is stored on the card and increases after each review.
  */
 export function rotate<T>(options: readonly T[], rotation: number): T | undefined {
-  const index = ((Math.trunc(rotation) % options.length) + options.length) % options.length;
+  // A damaged rotation (NaN, Infinity) starts again from the first option.
+  const turn = Number.isFinite(rotation) ? Math.trunc(rotation) : 0;
+  const index = ((turn % options.length) + options.length) % options.length;
   return options[index];
 }

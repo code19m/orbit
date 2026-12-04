@@ -3,21 +3,26 @@ import { Rating } from './model';
 
 /**
  * Grading of typed and spoken answers (learning-model.md §6, §10).
- * A typed answer matches after normalisation; answers of 5 or more letters may have one typo.
+ * A typed answer matches after normalisation, with at most one typo inside one word of 5 or
+ * more letters. A known look-alike (a family word, or a word the card names as a common
+ * mistake) is never a typo: "affect" for "effect" is a different word.
  */
 
-/** Answers with at least this many letters may have one typo. */
+/** Words with at least this many letters may have one typo. */
 export const TYPO_MIN_LETTERS = 5;
 
 export type AnswerMatch = 'exact' | 'typo' | 'wrong';
 
-/** Lower case, straight quotes, no punctuation, single spaces. "Don’t  stop!" → "dont stop". */
+/**
+ * Lower case, no punctuation or apostrophes, single spaces. "Don’t  stop!" → "dont stop".
+ * U+02BB and U+02BC are letters in Unicode, but Uzbek keyboards type them as apostrophes.
+ */
 export function normalizeAnswer(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[‐-―-]/g, ' ')
-    .replace(/[\p{P}\p{S}]/gu, '')
+    .replace(/[\p{P}\p{S}\u02BB\u02BC]/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -52,24 +57,49 @@ export function editDistance(a: string, b: string, limit: number): number {
   return at(x.length, y.length);
 }
 
-function letterCount(text: string): number {
-  return text.replace(/\s/g, '').length;
+/** True when `given` differs from `target` by one edit inside one word of 5+ letters. */
+function oneTypo(given: string, target: string): boolean {
+  const givenWords = given.split(' ');
+  const targetWords = target.split(' ');
+  if (givenWords.length !== targetWords.length) return false;
+  let typos = 0;
+  for (const [index, want] of targetWords.entries()) {
+    const got = givenWords[index] as string;
+    if (got === want) continue;
+    if ([...want].length < TYPO_MIN_LETTERS || editDistance(got, want, 1) > 1) return false;
+    typos++;
+  }
+  return typos === 1;
 }
 
-/** Compares an answer with the expected answer and its accepted alternatives. */
+/**
+ * Compares an answer with the expected answer and its accepted alternatives.
+ * `lookAlikes` are words that must not pass as a typo (see {@link lookAlikesOf}).
+ */
 export function matchAnswer(
   answer: string,
   expected: string,
   alternatives: readonly string[] = [],
+  lookAlikes: readonly string[] = [],
 ): AnswerMatch {
   const given = normalizeAnswer(answer);
   if (given === '') return 'wrong';
   const targets = [expected, ...alternatives].map(normalizeAnswer).filter(Boolean);
   if (targets.includes(given)) return 'exact';
-  const closeEnough = targets.some(
-    (target) => letterCount(target) >= TYPO_MIN_LETTERS && editDistance(given, target, 1) <= 1,
-  );
-  return closeEnough ? 'typo' : 'wrong';
+  if (lookAlikes.some((word) => normalizeAnswer(word) === given)) return 'wrong';
+  return targets.some((target) => oneTypo(given, target)) ? 'typo' : 'wrong';
+}
+
+/**
+ * Words a learner may confuse with the answer: the word family and every word in the card's
+ * common mistakes ("affect, not effect"). Only answers one typo away are affected by them.
+ */
+export function lookAlikesOf(content: {
+  family: readonly { term: string }[];
+  mistakes: readonly string[];
+}): string[] {
+  const words = content.mistakes.flatMap((mistake) => normalizeAnswer(mistake).split(' '));
+  return [...content.family.map((related) => related.term), ...words];
 }
 
 /** The grade for a typed answer: an exact match or one typo counts as Remembered. */

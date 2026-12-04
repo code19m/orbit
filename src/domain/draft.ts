@@ -3,7 +3,8 @@ import type { Proposal } from './content';
 /**
  * The background draft worker's rules (architecture.md §5). Each item's draft moves through
  * pending → generating → ready, or failed. The data layer applies these rules inside a
- * transaction, so two devices never draft the same item.
+ * transaction, so two devices never draft the same item, and checks {@link holdsClaim} before
+ * it stores a result.
  */
 
 export const DRAFT_STATES = ['pending', 'generating', 'ready', 'failed'] as const;
@@ -20,6 +21,8 @@ export const MAX_CONCURRENT_DRAFTS = 2;
 
 export interface Draft {
   state: DraftState;
+  /** Who holds the current claim (state generating); a random id per attempt. */
+  claimId: string | null;
   /** When the current claim ends (state generating). */
   leaseUntil: Date | null;
   /** When the next automatic attempt may start (state failed). Null: no more attempts. */
@@ -34,6 +37,7 @@ export interface Draft {
 
 export const NEW_DRAFT: Readonly<Draft> = {
   state: 'pending',
+  claimId: null,
   leaseUntil: null,
   retryAt: null,
   attempts: 0,
@@ -44,13 +48,19 @@ export const NEW_DRAFT: Readonly<Draft> = {
   generatedAt: null,
 };
 
+/** True when a generating draft's claim has run out, so its device is presumed gone. */
+function leaseExpired(draft: Draft, now: Date): boolean {
+  return draft.leaseUntil === null || draft.leaseUntil <= now;
+}
+
 /** True when this device may start drafting the item now. */
 export function canClaim(draft: Draft, now: Date): boolean {
   switch (draft.state) {
     case 'pending':
       return true;
     case 'generating':
-      return draft.leaseUntil === null || draft.leaseUntil <= now;
+      // A device that vanished mid-draft used an attempt; the limit still applies.
+      return leaseExpired(draft, now) && draft.attempts < MAX_ATTEMPTS;
     case 'failed':
       return draft.retryAt !== null && draft.retryAt <= now;
     case 'ready':
@@ -58,15 +68,34 @@ export function canClaim(draft: Draft, now: Date): boolean {
   }
 }
 
-/** The draft while this device generates it. */
-export function claim(draft: Draft, now: Date): Draft {
+/**
+ * The state to show. A generating draft whose claim ran out after the last attempt will never
+ * be picked up again, so it shows as failed, with Retry.
+ */
+export function draftStatus(draft: Draft, now: Date): DraftState {
+  const abandoned =
+    draft.state === 'generating' && leaseExpired(draft, now) && draft.attempts >= MAX_ATTEMPTS;
+  return abandoned ? 'failed' : draft.state;
+}
+
+/** The draft while this device generates it. `claimId` identifies this attempt. */
+export function claim(draft: Draft, claimId: string, now: Date): Draft {
   return {
     ...draft,
     state: 'generating',
+    claimId,
     leaseUntil: new Date(now.getTime() + LEASE_MS),
     retryAt: null,
     attempts: draft.attempts + 1,
   };
+}
+
+/**
+ * True while the claim is still this attempt's. Another device may have taken over after the
+ * lease ran out; then this attempt's result is thrown away instead of overwriting theirs.
+ */
+export function holdsClaim(draft: Draft, claimId: string): boolean {
+  return draft.state === 'generating' && draft.claimId === claimId;
 }
 
 /** The draft with the AI's validated proposal. */
@@ -79,6 +108,7 @@ export function complete(
   return {
     ...draft,
     state: 'ready',
+    claimId: null,
     leaseUntil: null,
     retryAt: null,
     error: null,
@@ -95,6 +125,7 @@ export function fail(draft: Draft, error: string, now: Date): Draft {
   return {
     ...draft,
     state: 'failed',
+    claimId: null,
     leaseUntil: null,
     retryAt: delay === undefined ? null : new Date(now.getTime() + delay),
     error,
@@ -103,5 +134,13 @@ export function fail(draft: Draft, error: string, now: Date): Draft {
 
 /** The learner pressed Retry, or asked for a new draft: start again from the beginning. */
 export function restart(draft: Draft): Draft {
-  return { ...draft, state: 'pending', leaseUntil: null, retryAt: null, attempts: 0, error: null };
+  return {
+    ...draft,
+    state: 'pending',
+    claimId: null,
+    leaseUntil: null,
+    retryAt: null,
+    attempts: 0,
+    error: null,
+  };
 }

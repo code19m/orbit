@@ -12,19 +12,22 @@ import { DAY_MS, type Rating } from './model';
 const SCHEDULE_STATUSES = ['new', 'learning', 'review'] as const;
 
 /** A card's FSRS state as stored in Firestore (`card.fsrs`). */
+const amount = v.pipe(v.number(), v.finite(), v.minValue(0));
+const count = v.pipe(v.number(), v.integer(), v.minValue(0));
+
 export const ScheduleSchema = v.object({
   dueAt: v.date(),
   lastReviewAt: v.nullable(v.date()),
-  stability: v.pipe(v.number(), v.minValue(0)),
-  stabilityFast: v.pipe(v.number(), v.minValue(0)),
-  difficulty: v.pipe(v.number(), v.minValue(0)),
+  stability: amount,
+  stabilityFast: amount,
+  difficulty: amount,
   /** 0 new, 1 learning, 2 review, 3 relearning. */
   state: v.picklist([0, 1, 2, 3]),
   scheduleStatus: v.picklist(SCHEDULE_STATUSES),
-  scheduledDays: v.pipe(v.number(), v.minValue(0)),
-  learningStep: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  reps: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  lapses: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  scheduledDays: amount,
+  learningStep: count,
+  reps: count,
+  lapses: count,
 });
 export type Schedule = v.InferOutput<typeof ScheduleSchema>;
 
@@ -82,13 +85,16 @@ async function createScheduler(retention: number): Promise<Scheduler> {
     retention,
     newSchedule: (cardId, now) => toSchedule(fsrs.newCard({ now, cardId })),
     review: (schedule, cardId, rating, now) => {
+      // Another device's clock may be ahead. ts-fsrs rejects a review before the last one,
+      // so such a review counts as made at the moment of the last one.
+      const at = schedule.lastReviewAt && schedule.lastReviewAt > now ? schedule.lastReviewAt : now;
       const before = {
         s: schedule.stability,
         d: schedule.difficulty,
-        r: retrievability(schedule, now, fsrs.model.forgettingCurve),
+        r: retrievability(schedule, at, fsrs.model.forgettingCurve),
       };
       const grade = rating === 1 ? FsrsRating.Again : FsrsRating.Good;
-      const { card } = fsrs.review({ card: { ...schedule, cardId }, grade, now });
+      const { card } = fsrs.review({ card: { ...schedule, cardId }, grade, now: at });
       return { schedule: toSchedule(card), before };
     },
   };

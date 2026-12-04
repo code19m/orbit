@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   editDistance,
+  lookAlikesOf,
   matchAnswer,
   normalizeAnswer,
   ratingForCheck,
@@ -15,6 +16,9 @@ describe('normalizeAnswer', () => {
     ['“well-known”', 'well known'],
     ['take   for\tgranted.', 'take for granted'],
     ['ＲＥＧＡＲＤ', 'regard'],
+    // Uzbek keyboards type the modifier letters U+02BC and U+02BB as apostrophes.
+    ['donʼt', 'dont'],
+    ['oʻzbek', 'ozbek'],
   ])('%j → %j', (input, output) => {
     expect(normalizeAnswer(input)).toBe(output);
   });
@@ -38,9 +42,25 @@ describe('matchAnswer', () => {
     expect(matchAnswer(answer, 'meticulous')).toBe('typo');
   });
 
-  it('allows no typo in an answer shorter than 5 letters', () => {
-    expect(matchAnswer('fro', 'for')).toBe('wrong');
-    expect(matchAnswer('put of', 'put off')).toBe('typo');
+  it.each([
+    ['a 5-letter word', 'lable', 'label', 'typo'],
+    ['a 4-letter word', 'lsoe', 'lose', 'wrong'],
+    ['a short word in a phrase', 'put on', 'put in', 'wrong'],
+    ['a long word in a phrase', 'take for grantd', 'take for granted', 'typo'],
+    ['one typo in each of two words', 'tkae for grantd', 'take for granted', 'wrong'],
+    ['a missing word', 'take granted', 'take for granted', 'wrong'],
+  ])('allows a typo only inside one word of 5+ letters: %s', (_, answer, expected, match) => {
+    expect(matchAnswer(answer, expected)).toBe(match);
+  });
+
+  it('never accepts a known look-alike as a typo', () => {
+    const lookAlikes = lookAlikesOf({
+      family: [{ term: 'effective' }],
+      mistakes: ['Do not confuse “effect” (noun) with “affect” (verb).'],
+    });
+    expect(matchAnswer('affect', 'effect', [], lookAlikes)).toBe('wrong');
+    expect(matchAnswer('efect', 'effect', [], lookAlikes)).toBe('typo');
+    expect(matchAnswer('effect', 'effect', [], lookAlikes)).toBe('exact');
   });
 
   it('rejects two typos, other words and empty answers', () => {

@@ -38,6 +38,8 @@ describe('rotate', () => {
   it('copes with damaged rotation values and empty lists', () => {
     expect(rotate(['a', 'b'], -1)).toBe('b');
     expect(rotate(['a', 'b'], 2.7)).toBe('a');
+    expect(rotate(['a', 'b'], Number.NaN)).toBe('a');
+    expect(rotate(['a', 'b'], Number.POSITIVE_INFINITY)).toBe('a');
     expect(rotate([], 3)).toBeUndefined();
   });
 });

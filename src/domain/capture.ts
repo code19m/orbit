@@ -39,7 +39,7 @@ export function splitLines(text: string): string[] {
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    const line = cleanText(raw.replace(LIST_MARKER, ''));
+    const line = cleanText(raw.trimStart().replace(LIST_MARKER, ''));
     const key = line.toLowerCase();
     if (line === '' || line.length > LIMITS.itemText || seen.has(key)) continue;
     seen.add(key);
@@ -63,6 +63,14 @@ export interface SharedCapture {
 
 const URL_PATTERN = /https?:\/\/\S+/;
 
+/** Trims sentence punctuation after a link, but keeps a bracket the link opened itself. */
+function trimLink(link: string): string {
+  const trimmed = link.replace(/[.,;:!?'"’”]+$/, '');
+  const unbalanced = trimmed.endsWith(')') && trimmed.split(')').length > trimmed.split('(').length;
+  const next = unbalanced ? trimmed.slice(0, -1) : trimmed;
+  return next === link ? link : trimLink(next);
+}
+
 /**
  * Turns Web Share Target data into a capture. Apps differ: some put the link in `url`, some
  * at the end of `text`, and a shared page may have only a title and a link.
@@ -71,8 +79,12 @@ const URL_PATTERN = /https?:\/\/\S+/;
 export function fromShare(data: SharedData): SharedCapture | null {
   const title = cleanText(data.title ?? '');
   const shared = cleanText(data.text ?? '');
-  const url = cleanText(data.url ?? '') || URL_PATTERN.exec(shared)?.[0] || '';
-  const body = cleanText(url ? shared.replace(url, '') : shared);
+  const given = cleanText(data.url ?? '');
+  const found = URL_PATTERN.exec(shared)?.[0] ?? '';
+  const url = given || trimLink(found);
+  // The link leaves the text, with the punctuation after it when the app put it there.
+  const inText = found !== '' && found.startsWith(url);
+  const body = cleanText(shared.replace(inText ? found : url, ''));
   const text = (body || title || url).slice(0, LIMITS.itemText);
   if (text === '') return null;
   const source = (url || (body ? title : '')).slice(0, LIMITS.contextSource);

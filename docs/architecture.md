@@ -88,6 +88,7 @@ stateDiagram-v2
 **Draft** (`item.draft`):
 
 - `state`: one of `pending`, `generating`, `ready`, `failed`.
+- `claimId`: a random id for the current attempt. A device stores its result only while the claim is still its own.
 - `leaseUntil`: when a `generating` claim expires.
 - `retryAt`: when a `failed` draft may be tried again automatically; null when no automatic attempt is left.
 - `attempts` and `error`: retry bookkeeping.
@@ -212,7 +213,8 @@ Routes other than Today are code-split.
 - It runs in the open app: right after each capture, and on start for items left `pending` or `failed`.
 - It claims an item by moving it from `pending` (or `generating` with an expired lease, or `failed` once its `retryAt` has passed) to `generating`, with `leaseUntil = now + 90 s`, inside a Firestore transaction. Two devices therefore never draft the same item.
 - It processes at most two items at a time.
-- A draft gets at most 3 automatic attempts: the second 30 s after the first failure, the third 5 min after the second. Retry starts again from zero.
+- A draft gets at most 3 automatic attempts: the second 30 s after the first failure, the third 5 min after the second. A claim whose lease ran out counts as an attempt. Retry starts again from zero.
+- Before it stores a result, the worker checks inside a transaction that it still holds the claim (`claimId`). A device that took longer than its lease therefore never overwrites the work of a device that took over.
 - The rules are pure functions in `domain/draft.ts`; `data/` applies them inside the transaction.
 
 **Failures:** a failed AI action shows a short reason and a Retry button. A draft that fails 3 times stays `failed` in the Inbox, with Retry.

@@ -28,7 +28,8 @@ describe('splitLines', () => {
   it('makes one item per line without list markers, blanks or duplicates', () => {
     const pasted = [
       '1. Why is a model API considered stateless?',
-      '- What is a KV cache?',
+      '  - What is a KV cache?',
+      '\t* What is attention?',
       '',
       '• What is a KV cache?',
       'Q2: How does batching work?',
@@ -38,6 +39,7 @@ describe('splitLines', () => {
     expect(splitLines(pasted)).toEqual([
       'Why is a model API considered stateless?',
       'What is a KV cache?',
+      'What is attention?',
       'How does batching work?',
       'Self-attention',
     ]);
@@ -61,6 +63,18 @@ describe('fromShare', () => {
       text: '"put off"',
       source: 'https://ex.com/b',
     });
+  });
+
+  it.each([
+    ['Look at this: https://ex.com/a.', 'Look at this:', 'https://ex.com/a'],
+    ['(see https://ex.com/a)', '(see', 'https://ex.com/a'],
+    [
+      'Sets: https://en.wikipedia.org/wiki/Set_(mathematics).',
+      'Sets:',
+      'https://en.wikipedia.org/wiki/Set_(mathematics)',
+    ],
+  ])('leaves sentence punctuation out of a link in the text: %j', (text, body, source) => {
+    expect(fromShare({ text })).toEqual({ text: body, source });
   });
 
   it('uses the title when only a page was shared', () => {

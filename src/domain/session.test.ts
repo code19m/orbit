@@ -84,24 +84,26 @@ describe('planSession', () => {
     expect(result.seconds).toBe(8 + 30 + 25 * 2);
   });
 
-  it('breaks ties by due date, then by id', () => {
+  it('breaks ties by due date, then by id in code-unit order on every device', () => {
     const result = plan(
       [
         card('b', { r: 0.7, due: minutesAgo(5) }),
         card('a', { r: 0.7, due: minutesAgo(5) }),
+        card('C', { r: 0.7, due: minutesAgo(5) }),
         card('c', { r: 0.7, due: minutesAgo(50) }),
       ],
       { estimate: () => 1 },
     );
-    expect(result.cards.map((c) => c.id).sort()).toEqual(['a', 'b', 'c']);
     // Same kind and no topics: interleaving cannot help, so the urgency order stays.
-    expect(ids(result)).toEqual(['c', 'a', 'b']);
+    // "C" sorts before "a" by code unit; a language-aware comparison would put it last.
+    expect(ids(result)).toEqual(['c', 'C', 'a', 'b']);
   });
 
   it('leaves out cards that are not due, suspended, excluded or outside the topic', () => {
     const result = plan(
       [
         card('due', { r: 0.6, topics: ['llm'] }),
+        card('due-now', { r: 0.7, due: now, topics: ['llm'] }),
         card('later', { r: 0.6, due: new Date(now.getTime() + 60_000), topics: ['llm'] }),
         card('suspended', { r: 0.6, suspended: true, topics: ['llm'] }),
         card('done', { r: 0.6, topics: ['llm'] }),
@@ -109,10 +111,22 @@ describe('planSession', () => {
       ],
       { topicId: 'llm', exclude: new Set(['done']) },
     );
-    expect(ids(result)).toEqual(['due']);
+    expect(ids(result)).toEqual(['due', 'due-now']);
   });
 
-  it('fills the session length and stops at the first card that does not fit', () => {
+  it('leaves out the siblings of cards already practised in this sitting', () => {
+    const result = plan(
+      [
+        card('recognize', { r: 0.5, sibling: 'regard' }),
+        card('recall', { r: 0.4, sibling: 'regard', template: 'recall' }),
+        card('other', { r: 0.6 }),
+      ],
+      { exclude: new Set(['recognize']) },
+    );
+    expect(ids(result)).toEqual(['other']);
+  });
+
+  it('fills the session length with cards of different lengths', () => {
     const cards = [
       card('a', { r: 0.1, kind: 'question', template: 'answer' }),
       card('b', { r: 0.2, template: 'recall', stability: 40 }),
@@ -120,9 +134,24 @@ describe('planSession', () => {
     ];
     // 5 min = 300 s: answer 30 s, then use-it 60 s, then recognize 8 s all fit.
     expect(ids(plan(cards, { minutes: 5 }))).toEqual(['a', 'b', 'c']);
-    // With 100 s per card only three fit in 5 min... and the order is kept.
-    const slow = plan([...cards, card('d', { r: 0.4 })], { minutes: 5, estimate: () => 100 });
-    expect(slow.cards.map((c) => c.id).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('stops at the first card that does not fit, so a short card never jumps ahead', () => {
+    const slow = (id: string, r: number) => card(id, { r, kind: 'question', template: 'answer' });
+    const estimate = (exercise: Exercise) => (exercise === 'answer' ? 200 : 8);
+    // 300 s: "a" fits, "b" does not, and the short, less urgent "c" must not take its place.
+    const result = plan([slow('a', 0.1), slow('b', 0.2), card('c', { r: 0.3 })], {
+      minutes: 5,
+      estimate,
+    });
+    expect(ids(result)).toEqual(['a']);
+  });
+
+  it('adds no new cards when a due card did not fit', () => {
+    const estimate = (exercise: Exercise) => (exercise === 'answer' ? 250 : 8);
+    const due = (id: string, r: number) => card(id, { r, kind: 'question', template: 'answer' });
+    const result = plan([due('a', 0.1), due('b', 0.2), card('new')], { minutes: 5, estimate });
+    expect(ids(result)).toEqual(['a']);
   });
 
   it('always includes the first card, even when it is longer than the session', () => {
@@ -194,6 +223,21 @@ describe('interleave', () => {
     const late = card('q', { kind: 'question' });
     // After "a", the question is four places away and out of reach; after "b" it is in reach.
     expect(ids({ cards: interleave([...cards, late]) })).toEqual(['a', 'b', 'q', 'c', 'd']);
+  });
+
+  it('takes a card next once it was passed over twice, so it cannot drift to the end', () => {
+    // "x" shares a topic with every card, so it is never the better neighbour.
+    const alternating = Array.from({ length: 8 }, (_, i) =>
+      card(`c${i}`, { topics: [i % 2 === 0 ? 't2' : 't1'] }),
+    );
+    const order = ids({
+      cards: interleave([
+        card('p', { topics: ['t1'] }),
+        card('x', { topics: ['t1', 't2'] }),
+        ...alternating,
+      ]),
+    });
+    expect(order.indexOf('x')).toBeLessThanOrEqual(3);
   });
 });
 

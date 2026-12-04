@@ -78,13 +78,13 @@ So only items the learner wants to *use* pay the cost of the second direction.
 Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through `ts-fsrs` v6, with the FSRS-7 model (the library default). For every card it tracks three numbers:
 
 - **Difficulty (D):** how hard this card is for this learner, from 1 to 10.
-- **Stability (S):** the number of days until the chance of recall falls to 90%.
+- **Stability (S):** how strong the memory is, in days. A higher S means slower forgetting. FSRS-7 combines a fast and a slow memory trace, so S is a measure of strength, not the exact day recall reaches a given level.
 - **Retrievability (R):** the chance of recall right now. It falls over time along the forgetting curve.
 
 **How intervals grow:**
 
 - A review is scheduled for when R is expected to drop to the card's desired retention.
-- A successful review at that moment raises S sharply, so intervals grow, for example 1 → 3 → 8 → 21 → 55 days.
+- A successful review at that moment raises S sharply, so intervals grow. For example, at the Master target (0.92) with every review remembered: 10 minutes → about 5 days → about 20 days → about 2 months → about 6 months.
 - A failed review lowers S, and the card returns soon through short relearning steps.
 
 **Late reviews are fine.** FSRS models them correctly: remembering after a long gap raises S *more*. Missing days creates no debt and breaks nothing. This is what makes the no-pressure principle safe.
@@ -105,7 +105,7 @@ Some exercises grade themselves:
 
 | Exercise | Graded by | Rule |
 |---|---|---|
-| Fill the gap (typed) | The client | Matches the answer or an accepted alternative after normalisation (case, whitespace, punctuation, curly quotes). One typo is allowed for answers of 5+ letters and is shown as "Accepted, check the spelling". |
+| Fill the gap (typed) | The client | Matches the answer or an accepted alternative after normalisation (case, whitespace, punctuation, curly quotes and apostrophes). One typo is allowed inside one word of 5+ letters and is shown as "Accepted, check the spelling". A known look-alike is never a typo: a word from the card's word family or its common mistakes, such as *affect* for *effect*. |
 | Use it in a sentence | The AI (online only) | `correct` or `minor issue` → Remembered; `wrong` → Forgot. The correction is always shown. |
 | Everything else | The learner | Two buttons. |
 
@@ -113,7 +113,7 @@ Some exercises grade themselves:
 
 ## 7. Sessions
 
-**One tap starts a session.** There is no daily quota and no setup screen. The only choice on Home is the topic: all topics (the default) or one. Before it starts, Home shows the session's size, for example *16 cards · about 10 min*. A finished session offers **Practise more**, which builds the next session from what is left.
+**One tap starts a session.** There is no daily quota and no setup screen. The only choice on Home is the topic: all topics (the default) or one. Before it starts, Home shows the session's size, for example *16 cards · about 10 min*. A finished session offers **Practise more**, which builds the next session from what is left. Cards practised in this sitting and their siblings are left out.
 
 Two settings shape every session. Most learners never change them.
 
@@ -134,7 +134,7 @@ Two settings shape every session. Most learners never change them.
 5. **New cards** (approved, never practised) fill the time that is left, in approval order, up to the per-session limit.
    - Due cards always come first. When many cards are due, new cards wait, so reviews never pile up.
    - A new card's estimate is doubled to cover its learning steps.
-6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the urgency order is kept. Mixing types helps learning (Rohrer & Taylor, 2007).
+6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the urgency order is kept. A card passed over twice is taken next, so no card drifts far from its place. Mixing types helps learning (Rohrer & Taylor, 2007).
 7. **Relearning inside a session:** a card graded *Forgot* comes back after at least three other cards, following FSRS short-term steps.
 8. **When time runs out:** the current card finishes, then the summary appears. The learner can also stop at any card. Nothing is lost; unfinished cards stay due.
 9. **Nothing to practise in the filter** (no due and no new cards): Orbit offers **Practise ahead**, which reviews the not-yet-due cards with the lowest retrievability. Early reviews are recorded normally; they raise stability less.

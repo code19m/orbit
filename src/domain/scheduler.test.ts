@@ -60,9 +60,21 @@ describe('scheduler', () => {
     expect(master.dueAt.getTime()).toBeLessThan(recognize.dueAt.getTime());
   });
 
-  it('repeats the same schedule for the same card, review and time (seeded fuzz)', async () => {
-    const grades = [Rating.Remembered, Rating.Remembered, Rating.Remembered];
+  it('fuzzes intervals per card, and repeats them for the same card (seeded fuzz)', async () => {
+    const grades = Array(4).fill(Rating.Remembered);
     expect(await reviewed(0.9, grades)).toEqual(await reviewed(0.9, grades));
+    const ids = ['card-1', 'card-2', 'card-3', 'card-4', 'card-5'];
+    const due = await Promise.all(ids.map((id) => reviewed(0.9, grades, id)));
+    expect(new Set(due.map((schedule) => schedule.dueAt.getTime())).size).toBeGreaterThan(1);
+  });
+
+  it('accepts a review stamped before the last one, from a device whose clock is behind', async () => {
+    const learned = await reviewed(0.9, [Rating.Remembered, Rating.Remembered]);
+    const scheduler = await createSchedulers().get(0.9);
+    const behind = new Date((learned.lastReviewAt as Date).getTime() - MINUTE);
+    const { schedule } = scheduler.review(learned, 'card-1', Rating.Remembered, behind);
+    expect(schedule.lastReviewAt).toEqual(learned.lastReviewAt);
+    expect(schedule.reps).toBe(learned.reps + 1);
   });
 
   it('records the memory state before each review', async () => {

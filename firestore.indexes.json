@@ -5,6 +5,7 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "suspended", "order": "ASCENDING" },
+        { "fieldPath": "fsrs.state", "order": "ASCENDING" },
         { "fieldPath": "fsrs.dueAt", "order": "ASCENDING" }
       ]
     },
@@ -13,7 +14,25 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "suspended", "order": "ASCENDING" },
+        { "fieldPath": "fsrs.state", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "cards",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "suspended", "order": "ASCENDING" },
+        { "fieldPath": "fsrs.state", "order": "ASCENDING" },
         { "fieldPath": "topicIds", "arrayConfig": "CONTAINS" },
+        { "fieldPath": "createdAt", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "cards",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "suspended", "order": "ASCENDING" },
         { "fieldPath": "fsrs.dueAt", "order": "ASCENDING" }
       ]
     },
@@ -23,14 +42,6 @@
       "fields": [
         { "fieldPath": "status", "order": "ASCENDING" },
         { "fieldPath": "createdAt", "order": "DESCENDING" }
-      ]
-    },
-    {
-      "collectionGroup": "items",
-      "queryScope": "COLLECTION",
-      "fields": [
-        { "fieldPath": "draft.state", "order": "ASCENDING" },
-        { "fieldPath": "draft.leaseUntil", "order": "ASCENDING" }
       ]
     }
   ],

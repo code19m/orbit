@@ -1,7 +1,8 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { describe, it } from 'vitest';
-import { allowlist, useRulesEnv } from './env';
+import { allowlist, useRulesEnv } from '../env';
+import { inboxItem, user } from '../fixtures';
 
 const env = useRulesEnv();
 
@@ -9,23 +10,23 @@ describe('access rules (ADR 0009)', () => {
   it('lets an allowlisted user read and write their own tree', async () => {
     await allowlist(env(), 'alice');
     const db = env().authenticatedContext('alice').firestore();
-    await assertSucceeds(setDoc(doc(db, 'users/alice'), { theme: 'system' }));
+    await assertSucceeds(setDoc(doc(db, 'users/alice'), user()));
     await assertSucceeds(getDoc(doc(db, 'users/alice')));
   });
 
   it("covers every subcollection of the user's tree", async () => {
     await allowlist(env(), 'alice');
     const alice = env().authenticatedContext('alice').firestore();
-    await assertSucceeds(setDoc(doc(alice, 'users/alice/items/i1'), { text: 'regardless' }));
+    await assertSucceeds(setDoc(doc(alice, 'users/alice/items/i1'), inboxItem()));
     await assertSucceeds(getDoc(doc(alice, 'users/alice/items/i1')));
     const mallory = env().authenticatedContext('mallory').firestore();
     await assertFails(getDoc(doc(mallory, 'users/alice/items/i1')));
-    await assertFails(setDoc(doc(mallory, 'users/mallory/items/i1'), { text: 'x' }));
+    await assertFails(setDoc(doc(mallory, 'users/mallory/items/i1'), inboxItem()));
   });
 
   it('blocks a signed-in user who is not on the allowlist', async () => {
     const db = env().authenticatedContext('mallory').firestore();
-    await assertFails(setDoc(doc(db, 'users/mallory'), { theme: 'system' }));
+    await assertFails(setDoc(doc(db, 'users/mallory'), user()));
     await assertFails(getDoc(doc(db, 'users/mallory')));
   });
 

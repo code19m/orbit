@@ -1,0 +1,527 @@
+import {
+  type DocumentReference,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  type Transaction,
+  where,
+} from 'firebase/firestore';
+import * as v from 'valibot';
+import { checkCapture } from '~/domain/capture';
+import { cardChanges, type ExistingCard, retentionFor, templatesFor } from '~/domain/cards';
+import { CONTENT_SCHEMAS } from '~/domain/content';
+import { NEW_DRAFT, restart } from '~/domain/draft';
+import { type CaptureSource, type ItemKind, type Level, LIMITS } from '~/domain/model';
+import type { Schedulers } from '~/domain/scheduler';
+import type { Settings } from '~/domain/settings';
+import { cutText } from '~/domain/text';
+import { writeInBatches } from './batch';
+import { readDoc } from './convert';
+import { queryStream, type Source } from './live';
+import { type Item, type KindContent, parseItem } from './schemas';
+import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
+
+/**
+ * Items and the cards that follow them (architecture.md §3). A change to an existing item is a
+ * transaction that reads the stored item and decides from it, never from the caller's copy,
+ * which may be old: the phone and the laptop change the same items. An item and its cards
+ * change together, so they never disagree.
+ */
+
+/** Items in one status, newest first. The Inbox is `inbox`; the Library shows the others. */
+export function itemsStream(store: UserStore, status: Item['status']): Source<Item[]> {
+  return queryStream(
+    query(itemsRef(store), where('status', '==', status), orderBy('createdAt', 'desc')),
+    parseItem,
+  );
+}
+
+/** One item; null when it does not exist or was deleted. */
+export function itemStream(store: UserStore, itemId: string): Source<Item | null> {
+  return (next, error) =>
+    onSnapshot(itemRef(store, itemId), (snapshot) => next(readDoc(snapshot, parseItem)), error);
+}
+
+export interface Capture {
+  text: string;
+  source: CaptureSource;
+  context?: { sentence?: string; source?: string } | undefined;
+}
+
+/** Captured text that cannot be saved; `reason` picks the message. */
+export class CaptureError extends Error {
+  constructor(readonly reason: 'empty' | 'too-long') {
+    super(`The captured text is ${reason === 'empty' ? 'empty' : 'too long'}`);
+    this.name = 'CaptureError';
+  }
+}
+
+/** The text cleaned and checked as capture checks it (domain/capture.ts). */
+function checkedText(text: string): string {
+  const check = checkCapture(text);
+  if (!check.ok) throw new CaptureError(check.reason);
+  return check.text;
+}
+
+/** The context, cut to the lengths the rules accept. */
+function checkedContext(context: Capture['context']): { sentence?: string; source?: string } {
+  const checked: { sentence?: string; source?: string } = {};
+  if (context?.sentence !== undefined) {
+    checked.sentence = cutText(context.sentence, LIMITS.contextSentence);
+  }
+  if (context?.source !== undefined) {
+    checked.source = cutText(context.source, LIMITS.contextSource);
+  }
+  return checked;
+}
+
+/** Topic ids without blanks or repeats, at most the limit per item. */
+function checkedTopics(topicIds: readonly string[]): string[] {
+  return [...new Set(topicIds.filter((id) => id !== ''))].slice(0, LIMITS.topicsPerItem);
+}
+
+function newItem(
+  capture: Capture,
+  ids: { id: string; parentId: string | null; siblingKey?: string },
+  now: Date,
+) {
+  return {
+    kind: null,
+    lang: 'en',
+    text: checkedText(capture.text),
+    source: capture.source,
+    context: checkedContext(capture.context),
+    topicIds: [],
+    status: 'inbox',
+    draft: NEW_DRAFT,
+    content: null,
+    contentVersion: 1,
+    level: null,
+    parentId: ids.parentId,
+    siblingKey: ids.siblingKey ?? ids.id,
+    createdAt: now,
+    updatedAt: now,
+    approvedAt: null,
+  };
+}
+
+/**
+ * Saves a capture to the Inbox; the draft worker picks it up. Returns the new item's id.
+ * Throws {@link CaptureError} for empty or too long text.
+ */
+export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
+  const [id] = await captureAll(store, [capture], () => ({ parentId: null }), now);
+  return id as string;
+}
+
+/** Saves new Inbox items in batches; checks every capture before the first write. */
+async function captureAll(
+  store: UserStore,
+  captures: readonly Capture[],
+  group: (id: string) => { parentId: string | null; siblingKey?: string },
+  now: Date,
+): Promise<string[]> {
+  const items = captures.map((capture) => {
+    const ref = doc(itemsRef(store));
+    return { ref, data: newItem(capture, { id: ref.id, ...group(ref.id) }, now) };
+  });
+  const groups = items.map((item) => [item]);
+  await writeInBatches(store, groups, (batch, item) => batch.set(item.ref, item.data));
+  return items.map((item) => item.ref.id);
+}
+
+/**
+ * "Paste many": one item per text, in order. The texts are saved in batches (batch.ts). When
+ * a later batch fails, the earlier ones stay saved and a `PartialSaveError` says how many; the
+ * items are independent, so the rest can simply be saved again.
+ */
+export function captureMany(
+  store: UserStore,
+  texts: readonly string[],
+  now: Date,
+): Promise<string[]> {
+  const captures = texts.map((text): Capture => ({ text, source: 'text' }));
+  return captureAll(store, captures, () => ({ parentId: null }), now);
+}
+
+/**
+ * "Learn this too": captures related terms as their own items. They are siblings of the
+ * parent, so a session never shows a word next to the word it came from. Saved as
+ * {@link captureMany} saves.
+ */
+export function captureRelated(
+  store: UserStore,
+  parent: Pick<Item, 'id' | 'siblingKey'>,
+  terms: readonly string[],
+  now: Date,
+): Promise<string[]> {
+  const captures = terms.map((text): Capture => ({ text, source: 'text' }));
+  const group = () => ({ parentId: parent.id, siblingKey: parent.siblingKey });
+  return captureAll(store, captures, group, now);
+}
+
+const NOT_IN_INBOX = 'The item is no longer in the Inbox.';
+const OTHER_KIND = 'The item has a different kind now.';
+
+/**
+ * The learner approved a draft that is no longer the stored one: the capture was edited, its
+ * kind changed or it was drafted again, on this or another device.
+ */
+export class DraftChangedError extends Error {
+  constructor() {
+    super('This item changed on another device. Check the new draft.');
+    this.name = 'DraftChangedError';
+  }
+}
+
+/** Reads an item inside a transaction; fails when it was deleted meanwhile or is damaged. */
+async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> {
+  const snapshot = await tx.get(ref);
+  if (!snapshot.exists()) throw new Error('The item no longer exists.');
+  const item = readDoc(snapshot, parseItem);
+  if (!item) throw new Error('The item is damaged and cannot be changed.');
+  return item;
+}
+
+/** Runs `change` on the item as it is stored now, in one transaction. */
+function changeItem<T>(
+  store: UserStore,
+  itemId: string,
+  change: (tx: Transaction, ref: DocumentReference, item: Item) => Promise<T> | T,
+): Promise<T> {
+  return runTransaction(store.db, async (tx) => {
+    const ref = itemRef(store, itemId);
+    return change(tx, ref, await readItem(tx, ref));
+  });
+}
+
+/**
+ * Changes an item that is still in the Inbox. Fails when another device approved or
+ * discarded it first. Writes back the topics as read, which drops a damaged topic id the
+ * rules would otherwise refuse.
+ */
+function changeInboxItem(
+  store: UserStore,
+  itemId: string,
+  fields: (item: Item) => Record<string, unknown>,
+  now: Date,
+): Promise<void> {
+  return changeItem(store, itemId, (tx, ref, item) => {
+    if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    tx.update(ref, { topicIds: item.topicIds, ...fields(item), updatedAt: now });
+  });
+}
+
+/**
+ * Undo of a capture: deletes an Inbox item. Rules allow deleting only items that were never
+ * approved. Does nothing when the item is already gone.
+ */
+export async function removeItem(store: UserStore, itemId: string): Promise<void> {
+  await runTransaction(store.db, async (tx) => {
+    const ref = itemRef(store, itemId);
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists()) return;
+    if (snapshot.get('status') !== 'inbox' || snapshot.get('approvedAt') !== null) {
+      throw new Error(NOT_IN_INBOX);
+    }
+    tx.delete(ref);
+  });
+}
+
+/**
+ * Changes what was captured, and drafts it again. Inbox only. Throws {@link CaptureError} for
+ * empty or too long text.
+ */
+export async function editCapture(
+  store: UserStore,
+  itemId: string,
+  capture: Pick<Capture, 'text' | 'context'>,
+  now: Date,
+): Promise<void> {
+  const text = checkedText(capture.text);
+  const context = checkedContext(capture.context);
+  await changeInboxItem(
+    store,
+    itemId,
+    (item) => ({ text, context, draft: restart(item.draft) }),
+    now,
+  );
+}
+
+/** Sets the kind before approval (the AI guessed wrong), and drafts it again. Inbox only. */
+export function setKind(
+  store: UserStore,
+  itemId: string,
+  kind: ItemKind,
+  now: Date,
+): Promise<void> {
+  return changeInboxItem(store, itemId, (item) => ({ kind, draft: restart(item.draft) }), now);
+}
+
+/**
+ * Asks for a new draft: Retry after a failure, or Draft again. Inbox only: an approved item
+ * keeps its draft as a record of how its card was made.
+ */
+export function redraft(store: UserStore, itemId: string, now: Date): Promise<void> {
+  return changeInboxItem(store, itemId, (item) => ({ draft: restart(item.draft) }), now);
+}
+
+/** Moves an Inbox item out of the way without approving it. It can be restored. */
+export function discardItem(store: UserStore, itemId: string, now: Date): Promise<void> {
+  return changeInboxItem(store, itemId, () => ({ status: 'archived' }), now);
+}
+
+/**
+ * Replaces approved content after an edit or a refinement. Fails when the stored item has
+ * another kind, so content never mismatches its item's cards.
+ */
+export async function updateContent(
+  store: UserStore,
+  itemId: string,
+  approved: KindContent,
+  now: Date,
+): Promise<void> {
+  const content = v.parse(CONTENT_SCHEMAS[approved.kind], approved.content);
+  await changeItem(store, itemId, (tx, ref, item) => {
+    if (item.kind !== approved.kind) throw new Error(OTHER_KIND);
+    tx.update(ref, { content, topicIds: item.topicIds, updatedAt: now });
+  });
+}
+
+/** What card sync needs to know about an approved item. */
+interface CardOwner {
+  id: string;
+  kind: ItemKind;
+  level: Level;
+  siblingKey: string;
+}
+
+/**
+ * Every card an item of this kind can have, read inside a transaction. A card that exists
+ * counts even when it no longer passes its schema: it is changed field by field, never
+ * created again, so it keeps its creation time and history.
+ */
+async function readCards(
+  tx: Transaction,
+  store: UserStore,
+  item: CardOwner,
+): Promise<ExistingCard[]> {
+  const templates = templatesFor(item.kind, 'master');
+  const snapshots = await Promise.all(
+    templates.map((template) => tx.get(cardRef(store, item.id, template))),
+  );
+  return templates.flatMap((template, index) => {
+    const snapshot = snapshots[index];
+    if (!snapshot?.exists()) return [];
+    return [{ template, suspended: snapshot.get('suspended') === true }];
+  });
+}
+
+interface CardTarget {
+  item: CardOwner;
+  topicIds: readonly string[];
+  active: boolean;
+  retention: number;
+}
+
+/**
+ * Brings an item's cards in line with its kind, level and status: creates the missing ones,
+ * suspends the ones it no longer needs, resumes the ones it needs again, and copies the
+ * topics and memory target to all of them.
+ */
+async function syncCards(
+  tx: Transaction,
+  store: UserStore,
+  existing: readonly ExistingCard[],
+  target: CardTarget,
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  const { item, topicIds, active, retention } = target;
+  const changes = cardChanges(item.kind, item.level, active, existing);
+  const scheduler = await schedulers.get(retention);
+  for (const template of changes.create) {
+    tx.set(cardRef(store, item.id, template), {
+      itemId: item.id,
+      template,
+      kind: item.kind,
+      siblingKey: item.siblingKey,
+      topicIds,
+      suspended: false,
+      retention,
+      rotation: 0,
+      fsrs: scheduler.newSchedule(cardId(item.id, template), now),
+      createdAt: now,
+    });
+  }
+  const suspend = new Set(changes.suspend);
+  const resume = new Set(changes.resume);
+  for (const card of existing) {
+    const suspended = suspend.has(card.template)
+      ? true
+      : resume.has(card.template)
+        ? false
+        : card.suspended;
+    tx.update(cardRef(store, item.id, card.template), { suspended, topicIds, retention });
+  }
+}
+
+export interface Approval {
+  approved: KindContent;
+  level: Level;
+  topicIds: readonly string[];
+  /** The `draft.revision` the learner saw, so an edit made meanwhile is not approved unseen. */
+  revision: number;
+}
+
+/**
+ * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
+ * once as new cards. Fails if another device approved or discarded it first, and throws
+ * {@link DraftChangedError} if its draft was restarted since the learner saw it.
+ */
+export async function approveItem(
+  store: UserStore,
+  itemId: string,
+  approval: Approval,
+  retention: Settings['retention'],
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  const { kind } = approval.approved;
+  const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
+  const topicIds = checkedTopics(approval.topicIds);
+  const target = retentionFor(approval.level, retention);
+  await changeItem(store, itemId, async (tx, ref, item) => {
+    if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    if (item.draft.revision !== approval.revision) throw new DraftChangedError();
+    const approved: CardOwner = {
+      id: item.id,
+      kind,
+      level: approval.level,
+      siblingKey: item.siblingKey,
+    };
+    const existing = await readCards(tx, store, approved);
+    const sync = { item: approved, topicIds, active: true, retention: target };
+    await syncCards(tx, store, existing, sync, schedulers, now);
+    tx.update(ref, {
+      status: 'active',
+      kind,
+      content,
+      contentVersion: 1,
+      level: approval.level,
+      topicIds,
+      approvedAt: now,
+      updatedAt: now,
+    });
+  });
+}
+
+function cardOwner(item: Item, level: Level | undefined): CardOwner {
+  if (item.kind === null || item.level === null) throw new Error('The item is not approved yet.');
+  return { id: item.id, kind: item.kind, level: level ?? item.level, siblingKey: item.siblingKey };
+}
+
+interface ApprovedChange {
+  level?: Level;
+  topicIds?: readonly string[];
+  active?: boolean;
+}
+
+/**
+ * Applies a change to a stored approved item and its cards, inside the caller's transaction:
+ * a new level, new topics, archiving or restoring.
+ */
+async function changeApproved(
+  tx: Transaction,
+  store: UserStore,
+  ref: DocumentReference,
+  stored: Item,
+  change: ApprovedChange,
+  context: { retention: Settings['retention']; schedulers: Schedulers; now: Date },
+): Promise<void> {
+  const { retention, schedulers, now } = context;
+  const item = cardOwner(stored, change.level);
+  const active = change.active ?? stored.status === 'active';
+  const topicIds = change.topicIds ?? stored.topicIds;
+  const existing = await readCards(tx, store, item);
+  const target = { item, topicIds, active, retention: retentionFor(item.level, retention) };
+  await syncCards(tx, store, existing, target, schedulers, now);
+  tx.update(ref, {
+    level: item.level,
+    topicIds,
+    status: active ? 'active' : 'archived',
+    updatedAt: now,
+  });
+}
+
+/** Recognize ↔ Master: adds or suspends the recall card and changes the memory target. */
+export async function changeLevel(
+  store: UserStore,
+  itemId: string,
+  level: Level,
+  retention: Settings['retention'],
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  await changeItem(store, itemId, (tx, ref, item) =>
+    changeApproved(tx, store, ref, item, { level }, { retention, schedulers, now }),
+  );
+}
+
+/** Archives an approved item; its cards are suspended and keep their history. */
+export async function archiveItem(
+  store: UserStore,
+  itemId: string,
+  retention: Settings['retention'],
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  await changeItem(store, itemId, (tx, ref, item) =>
+    changeApproved(tx, store, ref, item, { active: false }, { retention, schedulers, now }),
+  );
+}
+
+/**
+ * Restores an archived item: an approved one becomes active again, a discarded one returns
+ * to the Inbox. Does nothing when the item is no longer archived.
+ */
+export async function restoreItem(
+  store: UserStore,
+  itemId: string,
+  retention: Settings['retention'],
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  await changeItem(store, itemId, async (tx, ref, item) => {
+    if (item.status !== 'archived') return;
+    if (item.approvedAt === null) {
+      tx.update(ref, { status: 'inbox', topicIds: item.topicIds, updatedAt: now });
+      return;
+    }
+    await changeApproved(tx, store, ref, item, { active: true }, { retention, schedulers, now });
+  });
+}
+
+/**
+ * Sets an item's topics, without repeats and at most the limit; an approved item's cards get
+ * them too.
+ */
+export async function setTopics(
+  store: UserStore,
+  itemId: string,
+  topicIds: readonly string[],
+  retention: Settings['retention'],
+  schedulers: Schedulers,
+  now: Date,
+): Promise<void> {
+  const ids = checkedTopics(topicIds);
+  await changeItem(store, itemId, async (tx, ref, item) => {
+    if (item.approvedAt === null) {
+      tx.update(ref, { topicIds: ids, updatedAt: now });
+      return;
+    }
+    await changeApproved(tx, store, ref, item, { topicIds: ids }, { retention, schedulers, now });
+  });
+}

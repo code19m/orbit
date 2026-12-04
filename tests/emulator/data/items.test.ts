@@ -1,0 +1,400 @@
+import { doc, getDocFromServer, getDocsFromServer, setDoc, updateDoc } from 'firebase/firestore';
+import { describe, expect, it } from 'vitest';
+import { PartialSaveError, WRITES_PER_BATCH, writeInBatches } from '~/data/batch';
+import { newCardsStream } from '~/data/cards';
+import { claimDraft, failDraft } from '~/data/drafts';
+import {
+  approveItem,
+  archiveItem,
+  CaptureError,
+  captureItem,
+  captureMany,
+  captureRelated,
+  changeLevel,
+  DraftChangedError,
+  discardItem,
+  editCapture,
+  itemStream,
+  itemsStream,
+  redraft,
+  removeItem,
+  restoreItem,
+  setKind,
+  setTopics,
+  updateContent,
+} from '~/data/items';
+import type { Item } from '~/data/schemas';
+import { itemsRef } from '~/data/store';
+import type { GrammarContent, VocabContent } from '~/domain/content';
+import { LIMITS } from '~/domain/model';
+import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
+import { nextValue, storedCards, storedItem, useStore } from './store';
+
+const { env, store, schedulers } = useStore();
+const retention = DEFAULT_SETTINGS.retention;
+const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+
+const approved = (level: 'recognize' | 'master' = 'master', topicIds: string[] = []) => ({
+  approved: { kind: 'vocab' as const, content: vocabContent() as VocabContent },
+  level,
+  topicIds,
+  revision: 0,
+});
+
+async function capturedAndApproved(level: 'recognize' | 'master' = 'master') {
+  const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+  await approveItem(store(), id, approved(level), retention, schedulers, NOW);
+  return id;
+}
+
+/** An Inbox item whose first draft attempt failed. */
+async function failedDraft() {
+  const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+  await claimDraft(store(), id, 'phone', NOW);
+  await failDraft(store(), id, 'phone', 'quota', NOW);
+  return id;
+}
+
+const item = async (id: string) => (await storedItem(store(), id)) as Item;
+const cardsOf = (id: string) => storedCards(store(), id);
+/** Text one code unit over `max`, whose last character (an emoji) straddles the limit. */
+const straddling = (max: number) => `${'a'.repeat(max - 1)}🙂b`;
+
+describe('capture', () => {
+  it('saves a capture to the Inbox as its own sibling group, newest first', async () => {
+    const first = await captureItem(store(), { text: 'regardless', source: 'text' }, NOW);
+    const second = await captureItem(
+      store(),
+      { text: 'put off', source: 'share', context: { source: 'https://ex.com' } },
+      later(1),
+    );
+    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 2);
+    expect(inbox.map((entry) => entry.id)).toEqual([second, first]);
+    expect(inbox[1]).toMatchObject({
+      kind: null,
+      content: null,
+      siblingKey: first,
+      draft: { state: 'pending', attempts: 0 },
+      createdAt: NOW,
+    });
+    expect(inbox[0]?.context).toEqual({ source: 'https://ex.com' });
+  });
+
+  it('saves the most lines Paste many allows', async () => {
+    const texts = Array.from({ length: 200 }, (_, i) => `word ${i}`);
+    const ids = await captureMany(store(), texts, NOW);
+    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 200);
+    expect(new Set(inbox.map((entry) => entry.id))).toEqual(new Set(ids));
+  });
+
+  it('keeps the batches saved before a refused one, and says how many', async () => {
+    const entries = Array.from({ length: WRITES_PER_BATCH + 5 }, (_, i) => i);
+    const refused = WRITES_PER_BATCH + 2;
+    const save = writeInBatches(
+      store(),
+      entries.map((i) => [i]),
+      (batch, i) => {
+        const data = i === refused ? inboxItem({ text: '' }) : inboxItem({ siblingKey: `i${i}` });
+        batch.set(doc(itemsRef(store()), `i${i}`), data);
+      },
+    );
+    await expect(save).rejects.toThrow(PartialSaveError);
+    await expect(save).rejects.toMatchObject({ saved: WRITES_PER_BATCH, total: entries.length });
+    expect((await getDocsFromServer(itemsRef(store()))).size).toBe(WRITES_PER_BATCH);
+  });
+
+  it('reports the cause itself when the first batch is refused and nothing was saved', async () => {
+    const save = writeInBatches(store(), [[0], [1]], (batch, i) => {
+      batch.set(doc(itemsRef(store()), `i${i}`), inboxItem({ text: '' }));
+    });
+    await expect(save).rejects.toMatchObject({ code: 'permission-denied' });
+  });
+
+  it('puts related terms in the parent’s sibling group', async () => {
+    const parent = await capturedAndApproved();
+    const [child] = await captureRelated(
+      store(),
+      { id: parent, siblingKey: parent },
+      ['regardless'],
+      NOW,
+    );
+    expect(await nextValue(itemStream(store(), child as string))).toMatchObject({
+      parentId: parent,
+      siblingKey: parent,
+    });
+  });
+
+  it('undoes a capture, but never deletes an approved item', async () => {
+    const inbox = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    await removeItem(store(), inbox);
+    expect(await storedItem(store(), inbox)).toBeNull();
+    const kept = await capturedAndApproved();
+    await expect(removeItem(store(), kept)).rejects.toThrow('no longer in the Inbox');
+  });
+});
+
+describe('Inbox changes', () => {
+  it('edits a capture: tidies the text, cuts the context sentence and drafts again', async () => {
+    const id = await failedDraft();
+    const sentence = straddling(LIMITS.contextSentence);
+    await editCapture(store(), id, { text: '  regardless   of ', context: { sentence } }, later(1));
+    expect(await item(id)).toMatchObject({
+      text: 'regardless of',
+      // Cut before the emoji, which would otherwise be split in half.
+      context: { sentence: 'a'.repeat(LIMITS.contextSentence - 1) },
+      // A new revision, so the draft worker can tell it from the first, failed draft.
+      draft: { state: 'pending', attempts: 0, error: null, revision: 1 },
+      updatedAt: later(1),
+    });
+  });
+
+  it('refuses to save an edit with empty text, with a reason the app can show', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    await expect(editCapture(store(), id, { text: ' \n ' }, later(1))).rejects.toEqual(
+      new CaptureError('empty'),
+    );
+    expect((await item(id)).text).toBe('regard');
+  });
+
+  it('sets the kind and drafts again', async () => {
+    const id = await failedDraft();
+    await setKind(store(), id, 'grammar', later(1));
+    expect(await item(id)).toMatchObject({
+      kind: 'grammar',
+      draft: { state: 'pending', attempts: 0, error: null },
+    });
+  });
+
+  it('drafts again after a failure, from the beginning', async () => {
+    const id = await failedDraft();
+    await redraft(store(), id, later(1));
+    expect((await item(id)).draft).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+      error: null,
+      retryAt: null,
+    });
+  });
+
+  it.each([
+    ['edit', (id: string) => editCapture(store(), id, { text: 'regardless' }, later(5))],
+    ['set the kind of', (id: string) => setKind(store(), id, 'question', later(5))],
+    ['draft again', (id: string) => redraft(store(), id, later(5))],
+    ['discard', (id: string) => discardItem(store(), id, later(5))],
+  ])('refuses to %s an item another device approved meanwhile', async (_, change) => {
+    const id = await capturedAndApproved();
+    await expect(change(id)).rejects.toThrow('no longer in the Inbox');
+    expect(await item(id)).toMatchObject({ status: 'active', kind: 'vocab', text: 'regard' });
+  });
+});
+
+describe('approval and level', () => {
+  it('creates the cards for the level, due at once, with the memory target', async () => {
+    const id = await capturedAndApproved('master');
+    const cards = await cardsOf(id);
+    expect(Object.keys(cards).sort()).toEqual(['recall', 'recognize']);
+    expect(cards.recall).toMatchObject({
+      id: `${id}-recall`,
+      kind: 'vocab',
+      siblingKey: id,
+      suspended: false,
+      retention: retention.master,
+      rotation: 0,
+      createdAt: NOW,
+      fsrs: { dueAt: NOW, state: 0 },
+    });
+    expect(await item(id)).toMatchObject({
+      status: 'active',
+      level: 'master',
+      approvedAt: NOW,
+      content: { term: 'regard' },
+    });
+  });
+
+  it('copies the topics to the cards, without repeats and at most 10', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const topics = ['t0', 't0', ...Array.from({ length: 11 }, (_, i) => `t${i}`)];
+    await approveItem(store(), id, approved('master', topics), retention, schedulers, NOW);
+    const expected = Array.from({ length: LIMITS.topicsPerItem }, (_, i) => `t${i}`);
+    expect((await item(id)).topicIds).toEqual(expected);
+    const cards = await cardsOf(id);
+    expect(cards.recognize?.topicIds).toEqual(expected);
+    expect(cards.recall?.topicIds).toEqual(expected);
+  });
+
+  it('approves content whose optional field the AI left blank', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const content = { ...vocabContent(), register: ' ' } as VocabContent;
+    await approveItem(
+      store(),
+      id,
+      { approved: { kind: 'vocab', content }, level: 'recognize', topicIds: [], revision: 0 },
+      retention,
+      schedulers,
+      NOW,
+    );
+    const stored = (await item(id)).content as VocabContent;
+    expect(stored.term).toBe('regard');
+    expect('register' in stored).toBe(false);
+  });
+
+  it('refuses to approve a draft that was restarted after the learner saw it', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const seen = (await item(id)).draft.revision;
+    // Meanwhile the capture is edited on the other device, so the draft starts again.
+    await editCapture(store(), id, { text: 'regardless' }, later(1));
+    const approval = { ...approved('recognize'), revision: seen };
+    await expect(
+      approveItem(store(), id, approval, retention, schedulers, later(2)),
+    ).rejects.toEqual(new DraftChangedError());
+    expect(await item(id)).toMatchObject({ status: 'inbox', content: null, approvedAt: null });
+    expect(await cardsOf(id)).toEqual({});
+  });
+
+  it('approves only once, so a second device cannot reset the cards', async () => {
+    const id = await capturedAndApproved();
+    await expect(
+      approveItem(store(), id, approved(), retention, schedulers, later(5)),
+    ).rejects.toThrow('no longer in the Inbox');
+  });
+
+  it('suspends the recall card at Recognize and resumes it with its history at Master', async () => {
+    const id = await capturedAndApproved('master');
+    const before = (await cardsOf(id)).recall;
+    await changeLevel(store(), id, 'recognize', retention, schedulers, later(1));
+    let cards = await cardsOf(id);
+    expect(cards.recall?.suspended).toBe(true);
+    expect(cards.recognize).toMatchObject({ suspended: false, retention: retention.recognize });
+
+    await changeLevel(store(), id, 'master', retention, schedulers, later(2));
+    cards = await cardsOf(id);
+    expect(cards.recall).toMatchObject({ suspended: false, retention: retention.master });
+    expect(cards.recall?.fsrs).toEqual(before?.fsrs);
+    expect((await item(id)).level).toBe('master');
+  });
+
+  it('sets topics on the stored item and its cards', async () => {
+    const id = await capturedAndApproved('master');
+    await setTopics(store(), id, ['t1', 't1', 't2'], retention, schedulers, NOW);
+    const cards = await cardsOf(id);
+    expect((await item(id)).topicIds).toEqual(['t1', 't2']);
+    expect(cards.recognize?.topicIds).toEqual(['t1', 't2']);
+    expect(cards.recall?.topicIds).toEqual(['t1', 't2']);
+  });
+
+  it('sets topics on an archived item’s cards too, which stay suspended', async () => {
+    const id = await capturedAndApproved('master');
+    await archiveItem(store(), id, retention, schedulers, later(1));
+    await setTopics(store(), id, ['t1'], retention, schedulers, later(2));
+    const cards = Object.values(await cardsOf(id));
+    expect(cards.map((card) => [card.topicIds, card.suspended])).toEqual([
+      [['t1'], true],
+      [['t1'], true],
+    ]);
+  });
+
+  it('replaces approved content, but only with content of the item’s kind', async () => {
+    const id = await capturedAndApproved();
+    const edited = { ...vocabContent(), examples: ['I regard it as done.'] } as VocabContent;
+    await updateContent(store(), id, { kind: 'vocab', content: edited }, later(1));
+    expect((await item(id)).content).toMatchObject({ examples: ['I regard it as done.'] });
+
+    const grammar = { kind: 'grammar' as const, content: grammarContent() as GrammarContent };
+    await expect(updateContent(store(), id, grammar, later(2))).rejects.toThrow('different kind');
+    expect(await item(id)).toMatchObject({ kind: 'vocab', content: { term: 'regard' } });
+  });
+});
+
+describe('archive and restore', () => {
+  it('suspends every card while archived, and leaves nothing to practise', async () => {
+    const id = await capturedAndApproved('master');
+    await archiveItem(store(), id, retention, schedulers, later(1));
+    expect(Object.values(await cardsOf(id)).map((card) => card.suspended)).toEqual([true, true]);
+    expect(await nextValue(newCardsStream(store()))).toEqual([]);
+
+    await restoreItem(store(), id, retention, schedulers, later(2));
+    expect(Object.values(await cardsOf(id)).map((card) => card.suspended)).toEqual([false, false]);
+    expect((await item(id)).status).toBe('active');
+  });
+
+  it('returns a discarded Inbox item to the Inbox', async () => {
+    const id = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    await discardItem(store(), id, NOW);
+    expect((await item(id)).status).toBe('archived');
+    await restoreItem(store(), id, retention, schedulers, NOW);
+    expect((await item(id)).status).toBe('inbox');
+  });
+
+  it('restores as the stored item says: approved since it was discarded', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    await discardItem(store(), id, NOW);
+    await restoreItem(store(), id, retention, schedulers, later(1));
+    await approveItem(store(), id, approved('recognize'), retention, schedulers, later(2));
+    await archiveItem(store(), id, retention, schedulers, later(3));
+
+    await restoreItem(store(), id, retention, schedulers, later(4));
+    expect((await item(id)).status).toBe('active');
+    expect((await cardsOf(id)).recognize?.suspended).toBe(false);
+  });
+
+  it('restores an item whose card no longer passes its schema, and keeps that card', async () => {
+    const id = await capturedAndApproved('recognize');
+    await archiveItem(store(), id, retention, schedulers, later(1));
+    const path = `users/alice/cards/${id}-recognize`;
+    // Damage the card in a way the rules accept but the client's schema does not.
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), path), { 'fsrs.stability': Number.POSITIVE_INFINITY });
+    });
+
+    await restoreItem(store(), id, retention, schedulers, later(2));
+    expect((await item(id)).status).toBe('active');
+    const card = (await getDocFromServer(doc(store().db, path))).data();
+    expect(card?.suspended).toBe(false);
+    expect(card?.createdAt.toDate()).toEqual(NOW);
+  });
+});
+
+describe('reading stored items', () => {
+  it('shows an item whose content no longer matches its schema, without content', async () => {
+    const path = `users/alice/items/old`;
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), path), activeItem({ content: { term: '' } }));
+    });
+    expect(await item('old')).toMatchObject({ status: 'active', kind: 'vocab', content: null });
+  });
+
+  it('shows an item and a card with damaged topic ids, without those ids', async () => {
+    const damaged = ['', 7, null, 't1'];
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/alice/items/old'), inboxItem({ topicIds: damaged }));
+      await setDoc(
+        doc(ctx.firestore(), 'users/alice/cards/old-recognize'),
+        card({ itemId: 'old', topicIds: damaged }),
+      );
+    });
+    expect((await item('old')).topicIds).toEqual(['t1']);
+    expect((await cardsOf('old')).recognize?.topicIds).toEqual(['t1']);
+  });
+
+  it.each([
+    ['drafting it again', (id: string) => redraft(store(), id, later(1))],
+    ['claiming its draft', (id: string) => claimDraft(store(), id, 'phone', later(1))],
+  ])('drops a damaged topic id when %s, so the rules accept the write', async (_, change) => {
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(
+        doc(ctx.firestore(), 'users/alice/items/old'),
+        inboxItem({ topicIds: ['', 't1'] }),
+      );
+    });
+    await change('old');
+    const raw = (await getDocFromServer(doc(store().db, 'users/alice/items/old'))).data();
+    expect(raw?.topicIds).toEqual(['t1']);
+    expect(raw?.updatedAt.toDate()).toEqual(later(1));
+  });
+
+  it('reads stored timestamps as dates', async () => {
+    const id = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    expect((await item(id)).createdAt).toEqual(NOW);
+  });
+});

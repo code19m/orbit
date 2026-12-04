@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
+import { approveItem, captureItem } from '~/data/items';
+import type { Proposal, VocabContent } from '~/domain/content';
+import { LEASE_MS } from '~/domain/draft';
+import { LIMITS } from '~/domain/model';
+import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { NOW, vocabContent } from '../fixtures';
+import { storedItem, useStore } from './store';
+
+const { store, schedulers } = useStore();
+const at = (ms: number) => new Date(NOW.getTime() + ms);
+const provenance = { model: 'gemini-test', promptVersion: 1 };
+const proposal = {
+  kind: 'vocab',
+  content: vocabContent() as VocabContent,
+  level: 'master',
+  topics: [],
+} satisfies Proposal;
+
+const capture = () => captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+const draftOf = async (id: string) => (await storedItem(store(), id))?.draft;
+
+describe('draft storage', () => {
+  it('lets one device at a time draft an item', async () => {
+    const id = await capture();
+    expect(await claimDraft(store(), id, 'phone', NOW)).toMatchObject({
+      draft: { state: 'generating', claimId: 'phone', attempts: 1, leaseUntil: at(LEASE_MS) },
+    });
+    expect(await claimDraft(store(), id, 'laptop', at(1000))).toBeNull();
+  });
+
+  it('stores the proposal for the claim holder only', async () => {
+    const id = await capture();
+    await claimDraft(store(), id, 'phone', NOW);
+    // The phone went quiet; after its lease the laptop takes over.
+    await claimDraft(store(), id, 'laptop', at(LEASE_MS));
+    expect(await completeDraft(store(), id, 'phone', proposal, provenance, at(LEASE_MS + 1))).toBe(
+      false,
+    );
+    expect(await draftOf(id)).toMatchObject({ state: 'generating', claimId: 'laptop' });
+
+    expect(await completeDraft(store(), id, 'laptop', proposal, provenance, at(LEASE_MS + 2))).toBe(
+      true,
+    );
+    expect(await draftOf(id)).toMatchObject({
+      state: 'ready',
+      claimId: null,
+      model: 'gemini-test',
+      proposal: { kind: 'vocab', level: 'master' },
+    });
+  });
+
+  it('records a failure with the time of the next attempt', async () => {
+    const id = await capture();
+    await claimDraft(store(), id, 'phone', NOW);
+    expect(await failDraft(store(), id, 'phone', 'quota', at(5))).toBe(true);
+    expect(await draftOf(id)).toMatchObject({
+      state: 'failed',
+      error: 'quota',
+      retryAt: at(30_005),
+    });
+    expect(await claimDraft(store(), id, 'phone', at(10))).toBeNull();
+    expect(await claimDraft(store(), id, 'phone', at(30_005))).not.toBeNull();
+  });
+
+  it('cuts a long failure reason without splitting a character', async () => {
+    const id = await capture();
+    await claimDraft(store(), id, 'phone', NOW);
+    const reason = `${'e'.repeat(LIMITS.draftError - 1)}🙂 and more`;
+    expect(await failDraft(store(), id, 'phone', reason, at(5))).toBe(true);
+    expect((await draftOf(id))?.error).toBe('e'.repeat(LIMITS.draftError - 1));
+  });
+
+  it('never drafts an item that has left the Inbox', async () => {
+    const id = await capture();
+    const approval = {
+      approved: { kind: 'vocab' as const, content: proposal.content },
+      level: 'recognize' as const,
+      topicIds: [],
+      revision: 0,
+    };
+    await approveItem(store(), id, approval, DEFAULT_SETTINGS.retention, schedulers, NOW);
+    expect(await claimDraft(store(), id, 'phone', NOW)).toBeNull();
+  });
+});

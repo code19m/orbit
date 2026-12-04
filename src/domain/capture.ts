@@ -1,4 +1,5 @@
 import { LIMITS } from './model';
+import { cutText } from './text';
 
 /**
  * Capture input (PRODUCT.md "Operating Context"): quick add, paste many, and the Android
@@ -85,8 +86,8 @@ export function fromShare(data: SharedData): SharedCapture | null {
   // The link leaves the text, with the punctuation after it when the app put it there.
   const inText = found !== '' && found.startsWith(url);
   const body = cleanText(shared.replace(inText ? found : url, ''));
-  const text = (body || title || url).slice(0, LIMITS.itemText);
+  const text = cutText(body || title || url, LIMITS.itemText);
   if (text === '') return null;
-  const source = (url || (body ? title : '')).slice(0, LIMITS.contextSource);
+  const source = cutText(url || (body ? title : ''), LIMITS.contextSource);
   return source && source !== text ? { text, source } : { text };
 }

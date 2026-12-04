@@ -34,6 +34,8 @@ export const LIMITS = {
   itemText: 2000,
   contextSentence: 1000,
   contextSource: 500,
+  /** The reason stored with a failed draft. */
+  draftError: 500,
   topicsPerItem: 10,
   topicName: 40,
   aboutMe: 500,

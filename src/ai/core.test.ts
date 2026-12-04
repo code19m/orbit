@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import { AiError } from './client';
+import { audioType, createAiClient, type Generate, type GenerateRequest } from './core';
+import { DRAFT_SYSTEM, PROMPT_VERSION, TRANSCRIBE_SYSTEM } from './prompts';
+
+const vocab = {
+  term: 'regardless',
+  ipa: { us: '/rɪˈɡɑːrdləs/', uk: '/rɪˈɡɑːdləs/' },
+  senses: [{ partOfSpeech: 'adverb', definition: 'Without being affected by something.' }],
+  examples: ['We went regardless of the rain.'],
+  gaps: [{ sentence: 'We went ___ of the rain.', answer: 'regardless', alternatives: [] }],
+  family: [],
+  mistakes: [],
+};
+
+const question = {
+  question: 'What is a B-tree and why do databases use it?',
+  summary: 'A balanced tree with wide nodes that keeps disk reads low.',
+  keyPoints: ['Balanced', 'Few disk reads per lookup'],
+};
+
+/** A model that answers with `answer` and keeps every request it got. */
+function model(answer: unknown) {
+  const requests: GenerateRequest[] = [];
+  const generate: Generate = async (request) => {
+    requests.push(request);
+    return typeof answer === 'string' ? answer : JSON.stringify(answer);
+  };
+  return { client: createAiClient(generate, 'test-model'), requests };
+}
+
+const draftRequest = {
+  text: 'regardless',
+  kind: null,
+  topics: [],
+  languages: ['uz'],
+  aboutMe: '',
+} as const;
+
+const failure = (promise: Promise<unknown>) =>
+  promise.then(
+    () => null,
+    (error: unknown) => (error instanceof AiError ? error.reason : error),
+  );
+
+describe('createAiClient', () => {
+  it('reports its model and prompt version for provenance', () => {
+    const { client } = model({});
+    expect(client.model).toBe('test-model');
+    expect(client.promptVersion).toBe(PROMPT_VERSION);
+  });
+
+  it('turns the content under the kind name into a proposal', async () => {
+    const { client, requests } = model({
+      kind: 'vocab',
+      vocab,
+      level: 'Master',
+      topics: ['Adverbs'],
+    });
+    const signal = new AbortController().signal;
+
+    const proposal = await client.draft(draftRequest, { signal });
+
+    expect(proposal).toMatchObject({ kind: 'vocab', level: 'master', topics: ['Adverbs'] });
+    expect(proposal.content).toMatchObject({ term: 'regardless' });
+    expect(requests[0]).toMatchObject({ system: DRAFT_SYSTEM, signal });
+  });
+
+  it('keeps the parts of a question that asks several things', async () => {
+    const split = ['What is a B-tree?', 'Why do databases use B-trees?'];
+    const { client } = model({ kind: 'question', question, level: 'master', topics: [], split });
+
+    const proposal = await client.draft({ ...draftRequest, kind: 'question' });
+
+    expect(proposal).toMatchObject({ kind: 'question', split });
+  });
+
+  it.each([
+    ['text that is not JSON', 'Sure, here is the card:', null],
+    [
+      'a kind other than the one asked for',
+      { kind: 'question', question, level: 'master', topics: [] },
+      'vocab',
+    ],
+    ['no kind', { vocab, level: 'master', topics: [] }, null],
+    [
+      'content that fails validation',
+      { kind: 'vocab', vocab: { term: 'x' }, level: 'master', topics: [] },
+      null,
+    ],
+  ] as const)('rejects %s as invalid output', async (_, answer, kind) => {
+    const { client } = model(answer);
+
+    expect(await failure(client.draft({ ...draftRequest, kind }))).toBe('invalid-output');
+  });
+
+  it('keeps the kind when it refines a proposal', async () => {
+    const { client } = model({ kind: 'question', question, level: 'master', topics: [] });
+    const proposal = await client.draft({ ...draftRequest, kind: 'question' });
+    const { client: other } = model({ kind: 'vocab', vocab, level: 'master', topics: [] });
+
+    expect(await failure(other.refine({ ...draftRequest, proposal, request: 'shorter' }))).toBe(
+      'invalid-output',
+    );
+    expect((await client.refine({ ...draftRequest, proposal, request: 'shorter' })).kind).toBe(
+      'question',
+    );
+  });
+
+  it('passes transport failures through unchanged', async () => {
+    const client = createAiClient(() => Promise.reject(new AiError('quota')), 'test-model');
+
+    expect(
+      await failure(client.ask({ kind: 'vocab', content: vocab as never, question: 'Why?' })),
+    ).toBe('quota');
+  });
+
+  it('returns the answer, the sentence check and the transcript', async () => {
+    expect(
+      await model({ answer: 'Because.' }).client.ask({
+        kind: 'vocab',
+        content: vocab as never,
+        question: 'Why?',
+      }),
+    ).toBe('Because.');
+    expect(
+      await model({
+        verdict: 'Minor',
+        corrected: 'We went regardless.',
+        explanation: 'An article.',
+      }).client.checkSentence({
+        term: 'regardless',
+        definition: 'Without being affected.',
+        sentence: 'We went regardless',
+      }),
+    ).toEqual({ verdict: 'minor', corrected: 'We went regardless.', explanation: 'An article.' });
+    expect(
+      await model({ text: '' }).client.transcribe({
+        audio: 'AAAA',
+        mimeType: 'audio/webm',
+        languages: [],
+      }),
+    ).toBe('');
+  });
+
+  it('sends a voice clip as inline audio of a type Gemini accepts', async () => {
+    const { client, requests } = model({ text: 'regardless' });
+
+    await client.transcribe({
+      audio: 'AAAA',
+      mimeType: 'audio/mp4;codecs=mp4a.40.2',
+      languages: ['uz'],
+    });
+
+    expect(requests[0]?.system).toBe(TRANSCRIBE_SYSTEM);
+    expect(requests[0]?.parts[0]).toEqual({ inlineData: { mimeType: 'audio/m4a', data: 'AAAA' } });
+  });
+});
+
+describe('audioType', () => {
+  it.each([
+    ['audio/webm;codecs=opus', 'audio/webm'],
+    ['audio/ogg; codecs=opus', 'audio/ogg'],
+    ['audio/mp4', 'audio/m4a'],
+    ['Audio/X-M4A', 'audio/m4a'],
+    ['', 'audio/webm'],
+  ])('maps %j to %j', (input, expected) => {
+    expect(audioType(input)).toBe(expected);
+  });
+});

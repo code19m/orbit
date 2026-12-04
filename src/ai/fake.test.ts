@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiError } from './client';
-import { createFakeClient, FAKE_TRANSCRIPT } from './fake';
+import { createFakeClient } from './fake';
 
 const learner = { languages: ['uz', 'ru'], aboutMe: '' } as const;
 const fake = createFakeClient();
@@ -52,11 +52,5 @@ describe('the fake AI client', () => {
 
     expect((await check('We went Regardless of the rain.')).verdict).toBe('correct');
     expect((await check('We went anyway.')).verdict).toBe('wrong');
-  });
-
-  it('hears the same words in every clip', async () => {
-    expect(await fake.transcribe({ audio: '', mimeType: 'audio/webm', languages: [] })).toBe(
-      FAKE_TRANSCRIPT,
-    );
   });
 });

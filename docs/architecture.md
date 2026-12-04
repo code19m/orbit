@@ -221,11 +221,12 @@ Routes other than Today are code-split.
 
 ## 5. AI
 
-- **Client:** `firebase/ai` with the Gemini Developer API backend, on the Firebase app that `data/` starts, with limited-use App Check tokens. The model id lives in one constant, `AI_MODEL` in `ai/gemini.ts`: the current Flash-Lite-class model (`gemini-3.5-flash-lite`), chosen for cost and speed. A request that has not answered after 60 s is given up.
+- **Client:** `firebase/ai` with the Gemini Developer API backend, on the Firebase app that `data/` starts, with limited-use App Check tokens. The AI service reads App Check once, when it is created, so `ai/gemini.ts` creates it on the first request, after `data/` has started App Check. The model id lives in one constant, `AI_MODEL` in `ai/gemini.ts`: the current Flash-Lite-class model (`gemini-3.5-flash-lite`), chosen for cost and speed. A request that has not answered after 60 s is given up.
 - **Structured output:** every call sets `responseMimeType: application/json` and a `responseJsonSchema` (`ai/json-schemas.ts`, plain JSON Schema keywords only). The response is then validated again with Valibot in `domain/`. Invalid output counts as a failed attempt.
 - **Versioned prompts:** prompts live in `ai/prompts.ts` with a `PROMPT_VERSION`. Every proposal stores `model` and `promptVersion`. Text from the learner or a shared page is quoted as data, never as instructions.
 - **One interface:** features depend on `AiClient` (`ai/client.ts`) only. Tests and end-to-end runs use the deterministic fake in `ai/fake.ts` (`VITE_AI=fake`).
-- **Errors:** every failure is an `AiError` with a reason the UI can explain: `quota` (HTTP 429), `network` (the request never reached Google), `unavailable` (5xx or the 60 s timeout), `blocked` (safety filters), `invalid-output`, or `failed`. A request the app cancels stays an `AbortError` and shows nothing.
+- **Errors:** every failure is an `AiError` with a reason the UI can explain: `quota` (HTTP 429), `network` (the request never reached Google), `unavailable` (5xx or the 60 s timeout), `blocked` (safety filters, or a language the model does not support), `invalid-output`, or `failed` (including App Check failures). A request the app cancels stays an `AbortError` and shows nothing.
+- **Before the first deploy:** send one real `draft` with no kind and three translation languages. It uses the largest response schema, and Gemini may reject a schema it finds too complex.
 - **Audio:** clips are sent inline as base64 (at most 20 MB per request). The type is sent without parameters; MP4 clips are sent as `audio/m4a`, the name both the Firebase AI Logic and the Gemini API lists accept.
 
 **Operations:**
@@ -245,7 +246,7 @@ Routes other than Today are code-split.
 - It processes at most two items at a time.
 - A draft gets at most 3 automatic attempts: the second 30 s after the first failure, the third 5 min after the second. A claim whose lease ran out counts as an attempt. Retry starts again from zero.
 - Before it stores a result, the worker checks inside a transaction that it still holds the claim (`claimId`). A device that took longer than its lease therefore never overwrites the work of a device that took over.
-- The rules are pure functions in `domain/draft.ts`; `data/` applies them inside the transaction. The worker itself is `ai/worker.ts`: it is fed the Inbox listener's items, starts nothing while offline, cancels the draft of an item that leaves the Inbox, and sets one timer for the next retry or lease end. After a storage error it leaves that item alone for 30 s.
+- The rules are pure functions in `domain/draft.ts`; `data/` applies them inside the transaction. The worker itself is `ai/worker.ts`: it is fed the Inbox listener's items, starts nothing while offline, cancels the draft of an item that leaves the Inbox, and sets one timer for the next retry or lease end. It also cancels a running draft that was restarted by an edit or taken over. After a refused claim, a finished attempt or a storage error, it leaves the item alone until a snapshot shows its stored state changed, or for 10 s, then 1 min, then 5 min while it stays the same: a refused claim usually means the server has not seen a local write yet. No timer is longer than an hour.
 
 **Failures:** a failed AI action shows a short reason and a Retry button. A draft that fails 3 times stays `failed` in the Inbox, with Retry.
 

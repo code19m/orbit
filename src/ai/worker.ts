@@ -56,23 +56,60 @@ export interface DraftWorkerOptions {
 }
 
 export interface DraftWorker {
-  /** The current Inbox. Starts what can start and cancels drafts for items that left it. */
+  /**
+   * The current Inbox. Starts what can start, and cancels drafts whose result would be thrown
+   * away: the item left the Inbox, was restarted by an edit, or was taken over.
+   */
   update(jobs: readonly DraftJob[]): void;
   /** Cancels running drafts and timers. A cancelled draft stores no result. */
   stop(): void;
 }
 
-/** After a storage error (usually the connection), wait this long before trying the item again. */
-export const STORE_RETRY_MS = 30_000;
+/**
+ * Pauses before an item whose stored state has not changed is tried again: after a refused
+ * claim, a finished attempt or a storage error. Each repeat with the same state waits longer.
+ * A refused claim usually means the local copy is behind (a local write the server has not
+ * seen yet, or another device's claim on its way), and the next snapshot changes the state.
+ */
+export const RETRY_AFTER_MS = [10_000, 60_000, 300_000] as const;
+
+/** The longest single timer. Longer waits are checked again; timers overflow after 24.8 days. */
+const MAX_TIMER_MS = 3_600_000;
 
 const oldestFirst = (a: DraftJob, b: DraftJob) =>
   a.createdAt.getTime() - b.createdAt.getTime() || Number(a.id > b.id) - Number(a.id < b.id);
+
+/** The stored draft state, as one comparable value. It changes whenever the server's does. */
+const signature = (draft: Draft) =>
+  [
+    draft.state,
+    draft.attempts,
+    draft.claimId,
+    draft.retryAt?.getTime(),
+    draft.leaseUntil?.getTime(),
+  ].join('|');
 
 /** When a draft that cannot be claimed now becomes claimable, if ever. */
 function claimableAt(draft: Draft): Date | null {
   if (draft.state === 'failed') return draft.retryAt;
   if (draft.state === 'generating' && draft.attempts < MAX_ATTEMPTS) return draft.leaseUntil;
   return null;
+}
+
+interface Run {
+  controller: AbortController;
+  claimId: string;
+  /** The draft state the run started from. */
+  from: string;
+  /** True once a snapshot showed this run's claim. */
+  seen: boolean;
+}
+
+interface Hold {
+  /** The draft state the worker last acted on. */
+  from: string;
+  until: number;
+  repeats: number;
 }
 
 export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
@@ -83,24 +120,32 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
   let jobs: readonly DraftJob[] = [];
   let stopped = false;
   let cancelTimer: (() => void) | null = null;
-  const running = new Map<string, AbortController>();
-  /**
-   * Drafts this worker already acted on. A claim that the server refused, or a finished
-   * attempt, changes the stored item, so the next snapshot brings a new draft object; until
-   * then the old one is not tried again.
-   */
-  const handled = new WeakSet<Draft>();
-  /** Items whose last storage call failed, with the time they may be tried again. */
-  const pausedUntil = new Map<string, number>();
+  const running = new Map<string, Run>();
+  /** Items to leave alone until their stored state changes or the pause ends. */
+  const holds = new Map<string, Hold>();
 
-  async function run(job: DraftJob, controller: AbortController): Promise<void> {
-    const claimId = options.newId();
+  function hold(job: DraftJob): void {
+    const from = signature(job.draft);
+    const previous = holds.get(job.id);
+    const repeats = previous?.from === from ? previous.repeats + 1 : 0;
+    const pause = RETRY_AFTER_MS[Math.min(repeats, RETRY_AFTER_MS.length - 1)] ?? 0;
+    holds.set(job.id, { from, repeats, until: now().getTime() + pause });
+  }
+
+  function isHeld(job: DraftJob, ms: number): boolean {
+    const current = holds.get(job.id);
+    return current !== undefined && current.from === signature(job.draft) && ms < current.until;
+  }
+
+  async function run(job: DraftJob, { controller, claimId }: Run): Promise<void> {
+    // Read first: a context that is not ready must not cost an attempt.
+    const { topics, ...learner } = options.context();
     const claimed = await store.claim(job.id, claimId, now());
     if (claimed === null || controller.signal.aborted) return;
     try {
-      const { topics, ...learner } = options.context();
       const proposal = await ai.draft(
         { ...learner, topics, text: job.text, context: job.context, kind: job.kind },
+        // Aborted without a reason, so the SDK reports a plain AbortError.
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
@@ -115,18 +160,19 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
   }
 
   function start(job: DraftJob): void {
-    const controller = new AbortController();
-    running.set(job.id, controller);
-    handled.add(job.draft);
-    run(job, controller)
-      .catch((error: unknown) => {
-        // The store may not have changed, so no new snapshot will come: retry after a pause.
-        handled.delete(job.draft);
-        pausedUntil.set(job.id, now().getTime() + STORE_RETRY_MS);
-        report(error);
-      })
+    const current: Run = {
+      controller: new AbortController(),
+      claimId: options.newId(),
+      from: signature(job.draft),
+      seen: false,
+    };
+    running.set(job.id, current);
+    run(job, current)
+      .catch(report)
       .finally(() => {
         running.delete(job.id);
+        // A cancelled run's item changed or left, so its new state may be tried at once.
+        if (!current.controller.signal.aborted) hold(job);
         pump();
       });
   }
@@ -135,18 +181,15 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
     cancelTimer?.();
     cancelTimer = null;
     if (at === null) return;
-    cancelTimer = options.setTimer(pump, Math.max(0, at - now().getTime()));
+    const delay = Math.min(Math.max(0, at - now().getTime()), MAX_TIMER_MS);
+    cancelTimer = options.setTimer(pump, delay);
   }
 
   function pump(): void {
     if (stopped) return;
     const time = now();
     const ms = time.getTime();
-    for (const [id, until] of pausedUntil) if (until <= ms) pausedUntil.delete(id);
-
-    const waiting = jobs.filter(
-      (job) => !running.has(job.id) && !pausedUntil.has(job.id) && !handled.has(job.draft),
-    );
+    const waiting = jobs.filter((job) => !running.has(job.id) && !isHeld(job, ms));
     if (online()) {
       const ready = waiting.filter((job) => canClaim(job.draft, time)).sort(oldestFirst);
       for (const job of ready) {
@@ -154,10 +197,9 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
         start(job);
       }
     }
-
     const due = [
       ...waiting.map((job) => claimableAt(job.draft)?.getTime() ?? Number.NaN),
-      ...pausedUntil.values(),
+      ...[...holds.values()].map((current) => current.until),
     ].filter((at) => at > ms);
     schedule(due.length ? Math.min(...due) : null);
   }
@@ -166,14 +208,26 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
     update(next) {
       if (stopped) return;
       jobs = next;
-      const present = new Set(next.map((job) => job.id));
-      for (const [id, controller] of running) if (!present.has(id)) controller.abort();
+      const byId = new Map(next.map((job) => [job.id, job]));
+      for (const id of holds.keys()) if (!byId.has(id)) holds.delete(id);
+      for (const [id, current] of running) {
+        const job = byId.get(id);
+        if (job?.draft.claimId === current.claimId) {
+          current.seen = true;
+          continue;
+        }
+        // Gone from the Inbox, or no longer this run's claim (restarted by an edit, or taken
+        // over by another device): the result would be thrown away. A snapshot still showing
+        // the state from before the claim is only late.
+        const lost = job === undefined || current.seen || signature(job.draft) !== current.from;
+        if (lost) current.controller.abort();
+      }
       pump();
     },
     stop() {
       stopped = true;
       schedule(null);
-      for (const controller of running.values()) controller.abort();
+      for (const current of running.values()) current.controller.abort();
     },
   };
 }

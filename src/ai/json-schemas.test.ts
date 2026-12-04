@@ -1,5 +1,6 @@
+import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
-import { CONTENT_SCHEMAS, SentenceCheckSchema } from '~/domain/content';
+import { CONTENT_SCHEMAS, ProposalSchema, SentenceCheckSchema } from '~/domain/content';
 import { ITEM_KINDS } from '~/domain/model';
 import {
   ANSWER_JSON_SCHEMA,
@@ -30,6 +31,31 @@ function keywords(schema: Schema, found = new Set<string>()): Set<string> {
   for (const child of Object.values(schema.properties ?? {})) keywords(child, found);
   if (schema.items) keywords(schema.items, found);
   return found;
+}
+
+/**
+ * The smallest answer the schema allows: only required properties, the fewest list items, the
+ * first enum value, and a filler for every text (gap sentences get their gap).
+ */
+function smallest(schema: Schema, key = ''): unknown {
+  if (Array.isArray(schema.enum)) return schema.enum[0];
+  switch (schema.type) {
+    case 'object':
+      return Object.fromEntries(
+        (schema.required ?? []).map((name) => [
+          name,
+          smallest(schema.properties?.[name] ?? {}, name),
+        ]),
+      );
+    case 'array':
+      return Array.from({ length: Number(schema.minItems ?? 0) }, () =>
+        smallest(schema.items ?? {}),
+      );
+    case 'boolean':
+      return false;
+    default:
+      return key === 'sentence' ? 'It is ___ here.' : 'x';
+  }
 }
 
 const proposal = (kind: (typeof ITEM_KINDS)[number] | null, languages: string[] = []) =>
@@ -82,4 +108,15 @@ describe('JSON schemas for Gemini', () => {
     expect(sense(['uz', 'ru'])?.properties?.translations?.required).toEqual(['uz', 'ru']);
     expect(sense([])?.properties).not.toHaveProperty('translations');
   });
+
+  it.each(ITEM_KINDS)(
+    'are at least as strict as the domain: the smallest %s answer they allow is accepted',
+    (kind) => {
+      const answer = smallest(proposal(kind, ['uz'])) as Record<string, unknown>;
+
+      const parsed = v.safeParse(ProposalSchema, { ...answer, content: answer[kind] });
+
+      expect(parsed.issues?.map((issue) => v.getDotPath(issue))).toBeUndefined();
+    },
+  );
 });

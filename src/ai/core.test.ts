@@ -1,7 +1,21 @@
+import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
+import { type Proposal, VocabContentSchema } from '~/domain/content';
 import { AiError } from './client';
 import { audioType, createAiClient, type Generate, type GenerateRequest } from './core';
-import { DRAFT_SYSTEM, PROMPT_VERSION, TRANSCRIBE_SYSTEM } from './prompts';
+import {
+  ANSWER_JSON_SCHEMA,
+  proposalJsonSchema,
+  SENTENCE_CHECK_JSON_SCHEMA,
+  TRANSCRIPT_JSON_SCHEMA,
+} from './json-schemas';
+import {
+  ASK_SYSTEM,
+  CHECK_SYSTEM,
+  DRAFT_SYSTEM,
+  REFINE_SYSTEM,
+  TRANSCRIBE_SYSTEM,
+} from './prompts';
 
 const vocab = {
   term: 'regardless',
@@ -12,6 +26,8 @@ const vocab = {
   family: [],
   mistakes: [],
 };
+
+const vocabContent = v.parse(VocabContentSchema, vocab);
 
 const question = {
   question: 'What is a B-tree and why do databases use it?',
@@ -44,12 +60,6 @@ const failure = (promise: Promise<unknown>) =>
   );
 
 describe('createAiClient', () => {
-  it('reports its model and prompt version for provenance', () => {
-    const { client } = model({});
-    expect(client.model).toBe('test-model');
-    expect(client.promptVersion).toBe(PROMPT_VERSION);
-  });
-
   it('turns the content under the kind name into a proposal', async () => {
     const { client, requests } = model({
       kind: 'vocab',
@@ -94,6 +104,36 @@ describe('createAiClient', () => {
     expect(await failure(client.draft({ ...draftRequest, kind }))).toBe('invalid-output');
   });
 
+  it('sends each task its own instructions and answer shape, with the learner languages', async () => {
+    const requests: GenerateRequest[] = [];
+    const client = createAiClient(async (request) => {
+      requests.push(request);
+      throw new AiError('failed');
+    }, 'test-model');
+    const proposal: Proposal = {
+      kind: 'vocab',
+      content: vocabContent,
+      level: 'master',
+      topics: [],
+    };
+    const calls = [
+      client.draft(draftRequest),
+      client.refine({ ...draftRequest, proposal, request: 'Shorter.' }),
+      client.ask({ kind: 'vocab', content: vocabContent, question: 'Why?' }),
+      client.checkSentence({ term: 'regardless', definition: 'x', sentence: 'y' }),
+      client.transcribe({ audio: 'AAAA', mimeType: 'audio/webm', languages: ['uz'] }),
+    ];
+    await Promise.allSettled(calls);
+
+    expect(requests.map(({ system, schema }) => ({ system, schema }))).toEqual([
+      { system: DRAFT_SYSTEM, schema: proposalJsonSchema(null, ['uz']) },
+      { system: REFINE_SYSTEM, schema: proposalJsonSchema('vocab', ['uz']) },
+      { system: ASK_SYSTEM, schema: ANSWER_JSON_SCHEMA },
+      { system: CHECK_SYSTEM, schema: SENTENCE_CHECK_JSON_SCHEMA },
+      { system: TRANSCRIBE_SYSTEM, schema: TRANSCRIPT_JSON_SCHEMA },
+    ]);
+  });
+
   it('keeps the kind when it refines a proposal', async () => {
     const { client } = model({ kind: 'question', question, level: 'master', topics: [] });
     const proposal = await client.draft({ ...draftRequest, kind: 'question' });
@@ -111,7 +151,7 @@ describe('createAiClient', () => {
     const client = createAiClient(() => Promise.reject(new AiError('quota')), 'test-model');
 
     expect(
-      await failure(client.ask({ kind: 'vocab', content: vocab as never, question: 'Why?' })),
+      await failure(client.ask({ kind: 'vocab', content: vocabContent, question: 'Why?' })),
     ).toBe('quota');
   });
 
@@ -119,7 +159,7 @@ describe('createAiClient', () => {
     expect(
       await model({ answer: 'Because.' }).client.ask({
         kind: 'vocab',
-        content: vocab as never,
+        content: vocabContent,
         question: 'Why?',
       }),
     ).toBe('Because.');

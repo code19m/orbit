@@ -1,6 +1,8 @@
 import {
+  type AI,
   AIError,
   AIErrorCode,
+  FinishReason,
   type GenerateContentResponse,
   GoogleAIBackend,
   getAI,
@@ -19,8 +21,18 @@ export const AI_MODEL = 'gemini-3.5-flash-lite';
 /** A request that has not answered by then is given up, so the UI never waits forever. */
 const TIMEOUT_MS = 60_000;
 
-/** Finish reasons that mean the safety filters stopped the answer. */
-const BLOCKED = new Set(['SAFETY', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII', 'IMAGE_SAFETY']);
+/**
+ * Finish reasons that will not change on a retry: the safety filters stopped the answer, or the
+ * model does not support the language.
+ */
+const BLOCKED = new Set<string>([
+  FinishReason.SAFETY,
+  FinishReason.BLOCKLIST,
+  FinishReason.PROHIBITED_CONTENT,
+  FinishReason.SPII,
+  FinishReason.IMAGE_SAFETY,
+  FinishReason.LANGUAGE,
+]);
 
 function blocked(response: GenerateContentResponse | undefined): boolean {
   const reason = response?.candidates?.[0]?.finishReason;
@@ -52,11 +64,13 @@ export function toAiError(error: unknown, signal?: AbortSignal): unknown {
           },
         );
       // The SDK wraps a fetch that never reached the server (offline, DNS) as a plain error,
-      // with a message like "AI: Error fetching from <url>: Failed to fetch (AI/error)".
-      case AIErrorCode.ERROR:
-        return new AiError(error.message.includes('Error fetching from') ? 'network' : 'failed', {
-          cause: error,
-        });
+      // with a message like "AI: Error fetching from <url>: Failed to fetch (AI/error)". An App
+      // Check failure is wrapped the same way, with App Check's message in it.
+      case AIErrorCode.ERROR: {
+        const network =
+          error.message.includes('Error fetching from') && !/app-?check/i.test(error.message);
+        return new AiError(network ? 'network' : 'failed', { cause: error });
+      }
       default:
         return new AiError('failed', { cause: error });
     }
@@ -75,24 +89,28 @@ const toPart = (part: RequestPart): Part =>
 
 /**
  * The real client: Gemini through Firebase AI Logic, on the default Firebase app that `data/`
- * started (with App Check). Limited-use App Check tokens protect against replayed requests.
+ * started. The AI service reads App Check once, when it is created, so it is created on the
+ * first request, after sign-in, when `data/` has started App Check.
  */
 export function createGeminiClient(model: string = AI_MODEL): AiClient {
-  const ai = getAI(undefined, {
-    backend: new GoogleAIBackend(),
-    useLimitedUseAppCheckTokens: true,
-  });
+  let ai: AI | undefined;
   const generate: Generate = async ({ system, parts, schema, signal }) => {
-    const generative = getGenerativeModel(
-      ai,
-      {
-        model,
-        systemInstruction: system,
-        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
-      },
-      { timeout: TIMEOUT_MS },
-    );
     try {
+      // Limited-use tokens (ADR 0005): each request gets a fresh token, which App Check's
+      // replay protection then accepts only once.
+      ai ??= getAI(undefined, {
+        backend: new GoogleAIBackend(),
+        useLimitedUseAppCheckTokens: true,
+      });
+      const generative = getGenerativeModel(
+        ai,
+        {
+          model,
+          systemInstruction: system,
+          generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
+        },
+        { timeout: TIMEOUT_MS },
+      );
       const result = await generative.generateContent(
         { contents: [{ role: 'user', parts: parts.map(toPart) }] },
         signal ? { signal } : undefined,

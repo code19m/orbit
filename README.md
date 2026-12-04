@@ -8,7 +8,7 @@ Capture what you learn, shape it into cards with an AI teacher, and review it ju
 
 1. **Capture in two seconds.** Type or say a word, an idiom, a grammar rule or a study question. On Android, share selected text from any app. On a laptop, press ⌘K. Paste a list of questions and each line becomes an item.
 2. **Process with an AI teacher.** Each item gets a draft card. The AI picks the senses that matter, gives the closest Uzbek and Russian equivalents (configurable) with a note on how they differ, shows the word family, writes examples about your own life, and splits questions that ask too much. You approve, edit, or ask it more.
-3. **Practise when you want, for as long as you want.** FSRS scheduling brings each card back just before you would forget it. Pick a time, a topic and whether to include new items. Exercises get harder as memory gets stronger. No streaks, no quotas.
+3. **Practise when you want, for as long as you want.** FSRS scheduling brings each card back just before you would forget it. One tap starts a short session; pick a topic if you want focus. Exercises get harder as memory gets stronger. No streaks, no quotas.
 
 How Orbit teaches, and the research behind it: [docs/learning-model.md](docs/learning-model.md).
 

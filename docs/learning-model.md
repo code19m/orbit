@@ -113,30 +113,30 @@ Some exercises grade themselves:
 
 ## 7. Sessions
 
-**The learner chooses each session.** There is no daily quota.
+**One tap starts a session.** There is no daily quota and no setup screen. The only choice on Home is the topic: all topics (the default) or one. Before it starts, Home shows the session's size, for example *16 cards · about 10 min*. A finished session offers **Practise more**, which builds the next session from what is left.
 
-| Choice | Options | Default |
+Two settings shape every session. Most learners never change them.
+
+| Setting | Options | Default |
 |---|---|---|
-| Length | 5 min · 10 min · 20 min · No limit | 10 min |
-| Topic | All, or one topic | All |
-| New items | Off · Some · Only new | Some |
+| Session length | 5 · 10 · 20 min | 10 min |
+| New cards per session | 0 · 5 · 10 · 20 | 10 |
 
 ### Building a session (deterministic, unit-tested)
 
 1. **Candidates:** cards that are due (`due ≤ now`), not suspended and match the topic filter.
-2. **Order:** lowest current retrievability first, so the cards closest to being forgotten come first. Ties go to the earliest due date. A three-minute session therefore always does the most valuable work.
+2. **Order:** lowest current retrievability first, so the cards closest to being forgotten come first. Ties go to the earliest due date. Stopping early therefore never skips the most urgent cards.
 3. **Siblings:** at most one card per sibling group per session (see §3). Deferred cards are not rescheduled.
-4. **Fill by time:** add cards while the sum of estimated durations fits the budget.
+4. **Fill by time:** add due cards while the sum of estimated durations fits the session length.
    - Estimate per card = the median time of the learner's last 200 reviews of that exercise type.
    - Defaults before enough history exists: recognize 8 s, recall 12 s, fill the gap 20 s, use it 60 s, apply 25 s, answer 30 s.
-5. **New items:**
-   - *Some*: up to 25% of the budget goes to new cards, in approval order, after due cards.
-   - *Only new*: new cards only.
+5. **New cards** (approved, never practised) fill the time that is left, in approval order, up to the per-session limit.
+   - Due cards always come first. When many cards are due, new cards wait, so reviews never pile up.
    - A new card's estimate is doubled to cover its learning steps.
 6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible. Mixing types helps learning (Rohrer & Taylor, 2007).
 7. **Relearning inside a session:** a card graded *Forgot* comes back after at least three other cards, following FSRS short-term steps.
-8. **When time runs out:** the current card finishes, then the summary appears. Nothing is lost; unfinished cards stay due.
-9. **Nothing due in the filter:** Orbit offers **Practise ahead**, which reviews the not-yet-due cards with the lowest retrievability. Early reviews are recorded normally; they raise stability less.
+8. **When time runs out:** the current card finishes, then the summary appears. The learner can also stop at any card. Nothing is lost; unfinished cards stay due.
+9. **Nothing to practise in the filter** (no due and no new cards): Orbit offers **Practise ahead**, which reviews the not-yet-due cards with the lowest retrievability. Early reviews are recorded normally; they raise stability less.
 
 ## 8. Exercises grow with memory strength
 
@@ -172,6 +172,7 @@ The exercise for a card depends on its current stability S:
 |---|---|
 | Streaks, quotas, reminders, "you missed N days" | Conflict with principle 4 (respect autonomy). Habit is the learner's responsibility. |
 | *Hard* and *Easy* grades | See §6. |
+| Choosing time and new items before each session | A choice before every session is friction. Cards are ordered by urgency, so any length is safe, and Settings covers the rare need to change it. |
 | Separate decks | One mixed queue helps learning (interleaving). Topics filter sessions when the learner wants focus. |
 | A hands-free listening mode | Listening is exposure, not retrieval, and it cannot be graded safely. Practice time is better spent on recall. |
 | Pronunciation scoring | A transcript cannot judge pronunciation. Scoring it needs phoneme-level analysis that Orbit does not have. |

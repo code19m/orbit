@@ -28,7 +28,7 @@ Orbit helps a learner keep what they learn, with as little time and effort as po
 
 1. **Capture.** Save a word, phrase, grammar rule or study question in about two seconds, without leaving what you are reading.
 2. **Process.** An AI teacher drafts a well-formed card: meanings, closest equivalents in the learner's languages, related forms, examples, or a key-point answer. The learner approves or adjusts it, and can talk to the AI about it.
-3. **Practise.** Every card comes back just before it would be forgotten (FSRS scheduling), in sessions whose length and topic the learner chooses.
+3. **Practise.** Every card comes back just before it would be forgotten (FSRS scheduling), in short sessions that start with one tap, for all topics or one.
 
 Success means two things. Items the learner chose to keep stay remembered at their target level. Capture never pulls the learner out of their reading.
 
@@ -37,7 +37,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
 - **AI drafts, the human decides.** The AI behaves like a teacher, not a dictionary. It picks the one or two senses that matter, gives the closest equivalent in each of the learner's languages with a note on where they differ, splits questions that ask several things, and suggests related items. Nothing becomes a card until the learner approves it.
 - **Understand together, practise apart.** Related forms are shown together for understanding (*regard, regarding, regardless, with regard to*). Each one the learner chooses to keep is reviewed as its own card.
 - **Two learning levels instead of vague priorities.** *Recognize* (understand it when you meet it) and *Master* (use it or explain it yourself) set the review direction, the exercise types and the memory target in the scheduler.
-- **A tool, not a habit coach.** No streaks, quotas or guilt. Any session length is a good session.
+- **A tool, not a habit coach.** No streaks, quotas or guilt. Stopping at any time is fine.
 
 ## Operating Context
 
@@ -47,7 +47,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Moving existing study notes in: paste a list of questions; each line becomes one item.
   - Hands busy or typing slow: tap the microphone in any text field and speak.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
-- **Practice moments.** A chosen length (3–30 minutes or open-ended), optionally filtered to one topic.
+- **Practice moments.** A few free minutes. One tap starts a 10-minute session, optionally for one topic. *Practise more* continues.
 - **Connectivity.** The learner studies where internet is available. Orbit assumes a connection and does not work offline.
 
 ## Capabilities and Constraints
@@ -60,11 +60,11 @@ Success means two things. Items the learner chose to keep stay remembered at the
 - Item kinds: **vocabulary** (word, phrase, idiom, phrasal verb), **grammar** (a rule) and **question** (a self-made study question).
 - Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level and set topics.
 - Practice:
-  - A session builder that takes a time budget, a topic filter and a choice about new items.
+  - A one-tap session builder: due cards first, then a few new cards, within the session length set in Settings. An optional topic filter.
   - Exercises that grow with memory strength: recognize, recall, fill the gap, use it in a sentence (AI-checked), apply a rule, answer a question.
   - Two-button grading: *Forgot* and *Remembered*.
 - Library: search, filter by kind, topic, level and state; edit or archive.
-- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, default accent and voices, theme.
+- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, session length and new cards per session, default accent and voices, theme.
 - Export of all data as JSON.
 
 **Constraints**

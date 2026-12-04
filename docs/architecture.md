@@ -124,7 +124,7 @@ Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exe
   - `translationLanguages` (ordered, 0–3, default `["uz","ru"]`)
   - `aboutMe` (≤ 500 characters)
   - `retention` (`{ recognize: 0.85, master: 0.92 }`)
-  - `sessionDefaults`
+  - `session` (`{ minutes: 5 | 10 | 20, newCards: 0 | 5 | 10 | 20 }`, default `{ minutes: 10, newCards: 10 }`)
   - `accent` (`"us" \| "uk"`, default `"us"`) and `speechRate`. The voice for each accent is chosen per device and kept in local storage, because devices have different voices
   - `theme` (`system \| light \| dark`)
 
@@ -172,13 +172,12 @@ The rule is enforced with Biome import restrictions in CI.
 
 | Path | Screen |
 |---|---|
-| `/` | Today: ready-to-review count, quick capture, Inbox count, start practice |
+| `/` | Today: due count, topic filter, session size and Start, quick capture, Inbox count |
 | `/capture` | Share-target landing (GET `?title&text&url`): saves at once and confirms with Undo |
 | `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
-| `/practice` | Session setup |
-| `/practice/run` | Session runner and summary |
+| `/practice` | Session runner and summary (`?topic=` filter), with Practise more |
 | `/library`, `/library/:id` | Search, filters, item detail and editing |
-| `/settings` | Languages, About me, retention, accent and voices, theme, export, sign out |
+| `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
 | `/signin` | Google sign-in; a not-allowlisted account sees a clear message |
 
 Routes other than Today are code-split.

@@ -1,0 +1,405 @@
+/*
+ * The app frame (screens.md §2, DESIGN.md Layout). Phones: navy header on top, navy tab bar at
+ * the bottom. Laptops (64 rem and wider): a navy sidebar on the left, the title above the
+ * content. Practice hides both (.focus).
+ */
+
+.frame {
+  min-height: 100dvh;
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-width: 0;
+}
+
+/* Visible only when focused with the keyboard. */
+.skip {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: var(--layer-toast);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: var(--weight-semibold);
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(calc(-100% - var(--space-4)));
+}
+
+.skip:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+/* Phone header */
+
+.header {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-nav);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: calc(var(--size-header) + var(--safe-top));
+  padding: var(--safe-top) calc(var(--space-2) + var(--safe-right)) 0
+    calc(var(--space-5) + var(--safe-left));
+  background: var(--color-shell);
+  color: var(--color-on-shell);
+}
+
+.header:has(.back) {
+  padding-inline-start: calc(var(--space-1) + var(--safe-left));
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.back {
+  display: grid;
+  place-items: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.back:hover {
+  background: var(--color-shell-hover);
+}
+
+.back:focus-visible {
+  outline-color: var(--color-on-shell);
+}
+
+/* Content */
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--width-layout);
+  margin-inline: auto;
+  padding: var(--space-5) calc(var(--space-4) + var(--safe-right))
+    calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-8))
+    calc(var(--space-4) + var(--safe-left));
+}
+
+/* Focus moves here after "Skip to content" and on navigation; it needs no ring. */
+.main:focus {
+  outline: none;
+}
+
+/* Phone tab bar */
+
+.tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: var(--layer-nav);
+  height: calc(var(--size-tabbar) + var(--safe-bottom));
+  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
+  background: var(--color-shell);
+  box-shadow: inset 0 var(--border-width) 0 var(--color-shell-line);
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  height: 100%;
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  height: 100%;
+  color: var(--color-on-shell-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  transition: color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.tab:hover,
+.tab[data-active] {
+  color: var(--color-on-shell);
+}
+
+.tab:focus-visible {
+  outline-color: var(--color-on-shell);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+/* The icon sits in a pill that fills when its tab is the current one. */
+.linkIcon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.sideLink .linkIcon {
+  position: static;
+}
+
+.tab .linkIcon {
+  width: calc(var(--size-touch) + var(--space-5));
+  height: var(--space-8);
+  border-radius: var(--radius-full);
+  transition: background-color var(--duration-fast) var(--ease-smooth-out);
+}
+
+.tab[data-active] .linkIcon {
+  background: var(--color-shell-hover);
+}
+
+/* The badge is navy elsewhere; on the navy shell it is drawn inverted. */
+.tab .badge,
+.sideLink .badge {
+  background: var(--color-on-shell);
+  color: var(--color-shell);
+}
+
+.tab .badge {
+  position: absolute;
+  top: calc(var(--space-1) * -1);
+  inset-inline-start: calc(50% + var(--space-1));
+}
+
+/* Laptop sidebar: hidden on phones. */
+
+.sidebar {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .frame {
+    display: grid;
+    grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    height: 100dvh;
+    padding: calc(var(--space-5) + var(--safe-top)) var(--space-3) var(--space-4)
+      calc(var(--space-3) + var(--safe-left));
+    overflow-y: auto;
+    background: var(--color-shell);
+    color: var(--color-on-shell);
+  }
+
+  .tabbar,
+  .headerCapture {
+    display: none;
+  }
+
+  .header {
+    position: static;
+    width: 100%;
+    max-width: var(--width-layout);
+    min-height: 0;
+    margin-inline: auto;
+    padding: var(--space-8) var(--space-8) 0;
+    background: none;
+    color: var(--color-ink);
+  }
+
+  .header:has(.back) {
+    padding-inline-start: var(--space-6);
+  }
+
+  .title {
+    font-size: var(--text-headline);
+    letter-spacing: var(--tracking-display);
+  }
+
+  .back:hover {
+    background: var(--color-surface-2);
+  }
+
+  .back:focus-visible {
+    outline-color: var(--color-accent);
+  }
+
+  .main {
+    padding: var(--space-6) var(--space-8) var(--space-12);
+  }
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  margin-bottom: var(--space-5);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-lg);
+  color: inherit;
+  font-size: var(--text-brand);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-tight);
+  text-decoration: none;
+}
+
+.logo {
+  width: var(--space-8);
+  height: var(--space-8);
+}
+
+.sideCapture {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-control);
+  margin-bottom: var(--space-4);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-shell-fill);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-shell-line);
+  color: var(--color-on-shell);
+  font-weight: var(--weight-semibold);
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.sideCapture:hover {
+  background: var(--color-shell-hover);
+}
+
+.sideCapture:active {
+  transform: scale(var(--scale-small));
+}
+
+.kbd {
+  margin-inline-start: auto;
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-sm);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-shell-line);
+  color: var(--color-on-shell-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-caption);
+}
+
+.sideLinks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sideLink {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-lg);
+  color: var(--color-on-shell-2);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.sideLink:hover {
+  background: var(--color-shell-fill);
+  color: var(--color-on-shell);
+}
+
+.sideLink[data-active] {
+  background: var(--color-shell-hover);
+  color: var(--color-on-shell);
+  font-weight: var(--weight-semibold);
+}
+
+.sideLink .badge {
+  position: absolute;
+  top: 50%;
+  inset-inline-end: var(--space-3);
+  translate: 0 -50%;
+}
+
+.brand:focus-visible,
+.sideCapture:focus-visible,
+.sideLink:focus-visible {
+  outline-color: var(--color-on-shell);
+}
+
+.linkLabel {
+  min-width: 0;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: auto;
+  padding: var(--space-4) var(--space-2) 0;
+  box-shadow: inset 0 var(--border-width) 0 var(--color-shell-line);
+}
+
+.avatar {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: var(--size-chip);
+  height: var(--size-chip);
+  border-radius: var(--radius-full);
+  background: var(--color-shell-hover);
+  font-weight: var(--weight-semibold);
+}
+
+.accountText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountName,
+.accountEmail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.accountName {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.accountEmail {
+  color: var(--color-on-shell-2);
+  font-size: var(--text-caption);
+}
+
+/* Practice: the screen brings its own top bar; nothing else frames it. */
+.focus .main {
+  max-width: var(--width-reading);
+  padding: calc(var(--space-4) + var(--safe-top)) calc(var(--space-4) + var(--safe-right))
+    calc(var(--space-6) + var(--safe-bottom)) calc(var(--space-4) + var(--safe-left));
+}
+
+@media (min-width: 64rem) {
+  .focus {
+    display: block;
+  }
+}

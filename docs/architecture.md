@@ -195,7 +195,8 @@ flowchart TB
 - **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
 - **`platform/` wraps browser APIs** that are not Firebase: speech synthesis, audio recording, the connection state, and device preferences in local storage (`createDevicePrefs`, such as the voice for each accent). Features use it so they stay testable with fakes. `app/` creates one `createOnline()` and one `createDevicePrefs()` and shares them through context; two preference instances in one tab do not see each other's writes.
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
-- **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
+- **`features/`** compose everything. A feature imports another feature only through its `index.ts`, never its files. Shared pieces that know the product live in small features of their own: `context` (the signed-in app's services, `useApp()`), `common` (shared messages), `voice` (the speech-to-text field) and `practice` (session planning, which Today also shows).
+- **`app/`** is the shell: the router, the frame (header, tab bar, sidebar), the sign-in gate, the update and connection banners, and the services every screen shares. It creates them once per signed-in account and provides them with `AppContext`.
 
 `app/` may import every layer. The rules are enforced in CI by `scripts/check-layers.mjs` (`pnpm check:layers`), which also keeps `domain/` pure: no `Date.now()`, argument-less `new Date()`, `Math.random()` or browser globals. It is a script because the allowed imports depend on the importing file's layer, which Biome's import restrictions cannot express without one override per layer.
 
@@ -209,13 +210,17 @@ flowchart TB
 | `/practice` | Session runner and summary (`?topic=` filter), with Practise more |
 | `/library`, `/library/:id` | Search, filters, item detail and editing |
 | `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
-| `/signin` | Google sign-in; a not-allowlisted account sees a clear message |
 
-Routes other than Today are code-split.
+Sign-in is not a route but a gate in front of every route: signed out, any address shows the sign-in screen, and an account that is not allowed shows a clear message. After sign-in the learner stays on the address they opened.
+
+**Loading.** The first paint needs no Firebase: the entry chunk holds the router, the frame and the loading state. The gate, which loads Firebase, and every screen are separate chunks loaded on demand, so the first route stays within its budget (§9).
+
+**Theme.** The chosen theme is stored in Settings and mirrored to local storage (`orbit.theme`). A short script in `index.html` reads the mirror before the first paint, so a dark theme never flashes light.
 
 ### State
 
-- **Server state:** Firestore listeners exposed as Solid signals. They keep the phone and the laptop in step.
+- **Server state:** Firestore listeners exposed as Solid signals. They keep the phone and the laptop in step. The lists every screen needs (settings, topics, the Inbox, due and new cards) open once after sign-in and stay open, so moving between screens reads nothing again.
+- **Time:** one clock signal ticks each minute and when the tab becomes visible, so due counts follow the time of day without a reload.
 - **UI state:** local signals. Session-runner state is a store inside its route.
 - No global client store: Firestore and the URL are the shared state.
 

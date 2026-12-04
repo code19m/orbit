@@ -78,7 +78,7 @@ export function ListRowButton(props: ListRowButtonProps) {
 }
 
 /** A count bubble, for example unread drafts on the Inbox tab. */
-export function Badge(props: { count: number; label: string; class?: string }) {
+export function Badge(props: { count: number; label: string; class?: string | undefined }) {
   return (
     <Show when={props.count > 0}>
       <span class={[styles.badge, props.class]} aria-hidden="true">

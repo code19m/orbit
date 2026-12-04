@@ -41,7 +41,8 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 ## 3. Sign in
 
 - The app name, one line on what Orbit does ("Keep what you learn. Capture it, check the card, practise a few minutes at a time."), and **Continue with Google**.
-- While signing in, the button is busy. A closed popup does nothing. A failure shows "Could not sign in. Check your connection and try again."
+- While signing in, the button is busy. A closed popup does nothing. A network failure shows "Could not sign in. Check your connection and try again."; any other failure shows "Could not sign in. Try again in a moment."
+- Offline, the button is disabled with "No connection. Signing in needs the internet."
 - **No access:** "This account does not have access to this copy of Orbit." with the account's email and **Use another account**. Orbit is allowlisted (ADR 0009); there is no request-access flow.
 
 ## 4. Today (`/`)
@@ -52,9 +53,9 @@ The place to start a session and to capture.
    - Topic filter: a chip row with **All topics** (default) and each topic that has cards. Choosing a topic changes the numbers below at once.
    - The size: "16 cards · about 10 min" (learning-model.md §7). New cards are counted in: "12 to review, 4 new".
    - **Start** (primary). Keyboard: Enter or S.
-   - Nothing due and no new cards in the filter: "Nothing is due." and **Practise ahead** (secondary), which builds a session from cards that are not due yet. With no cards at all: "No cards yet. Capture something to learn, then approve its card in the Inbox."
+   - Nothing due and no new cards in the filter: "Nothing is due." and **Practise ahead** (secondary), which builds a session from cards that are not due yet. Practise ahead shows only when some cards in the filter are not due yet. Otherwise, with no cards at all: "No cards yet." and "Capture something to learn, then approve its card in the Inbox."; with a topic chosen: "No cards in this topic yet."
 2. **Quick capture:** a text field "Add a word, phrase or question", with the microphone, and **Save**. Enter saves. A one-line hint below: "The AI drafts a card for you. Check it in the Inbox when you have time."
-3. **Inbox row:** "3 cards ready to check" → Inbox. Hidden when the Inbox is empty. Drafts still being written are counted separately: "2 being written".
+3. **Inbox row:** "3 cards ready to check" → Inbox; "Inbox" when no card is ready yet. Hidden when the Inbox is empty. Drafts still being written are counted separately: "2 being written".
 
 No streaks, no history chart, no "you studied N days".
 

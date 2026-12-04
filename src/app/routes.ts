@@ -1,0 +1,13 @@
+import { defineRoutes } from '@solidjs/router';
+import { lazy } from 'solid-js';
+import { NotFound } from './states';
+
+/**
+ * The screens (architecture.md §4, Routes). Each one is its own chunk, loaded when it is
+ * first opened. Sign-in is not a route: the app shows it in place of any screen while
+ * signed out, so the address (a shared link, `/capture?…`) still works after signing in.
+ */
+export const routes = defineRoutes([
+  { path: '/', component: lazy(() => import('~/features/today'), { export: 'Today' }) },
+  { path: '*404', component: NotFound },
+]);

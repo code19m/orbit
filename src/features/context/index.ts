@@ -1,0 +1,60 @@
+import { type Accessor, createContext, useContext } from 'solid-js';
+import type { AiClient } from '~/ai/client';
+import type { Account } from '~/data/auth';
+import type { Card, Item, Topic } from '~/data/schemas';
+import type { UserStore } from '~/data/store';
+import type { Exercise } from '~/domain/model';
+import type { Schedulers } from '~/domain/scheduler';
+import type { Settings } from '~/domain/settings';
+import type { DevicePrefs } from '~/platform';
+
+/**
+ * What every screen of the signed-in app shares. `app/` creates it once per signed-in account
+ * and provides it with {@link AppContext}; features read it with {@link useApp}.
+ *
+ * The lists are Firestore listeners that stay open for the whole visit, so moving between
+ * screens reads nothing again (architecture.md §3, reads). Reading one before its first
+ * snapshot suspends the nearest `<Loading>`.
+ */
+export interface AppServices {
+  /** The signed-in Google account; its name and photo can change. */
+  account: Accessor<Account>;
+  store: UserStore;
+  /** The device clock. */
+  now: () => Date;
+  /** The time, updated every minute, for what changes as time passes (due cards). */
+  clock: Accessor<Date>;
+  /** False while the browser reports no connection: writes and AI calls wait (ADR 0008). */
+  online: Accessor<boolean>;
+  prefs: DevicePrefs;
+  /** Gemini, or the deterministic fake in tests (`VITE_AI=fake`). */
+  ai: AiClient;
+  settings: Accessor<Settings>;
+  /** Topics by name. */
+  topics: Accessor<Topic[]>;
+  /** Inbox items, newest first. */
+  inbox: Accessor<Item[]>;
+  practice: PracticeData;
+  signOut: () => Promise<void>;
+}
+
+/** What session planning reads (learning-model.md §7). */
+export interface PracticeData {
+  /** Practised cards due by the end of today, soonest first. */
+  due: Accessor<Card[]>;
+  /** The first page of new cards, in approval order. */
+  fresh: Accessor<Card[]>;
+  /** Seconds one card of an exercise takes, from the learner's recent reviews. */
+  estimate: Accessor<(exercise: Exercise) => number>;
+  /** Reads the recent reviews again, after a session added some. */
+  refreshEstimate: () => void;
+  /** Ready to answer retrievability; schedulers for each memory target. */
+  schedulers: Accessor<Schedulers>;
+}
+
+export const AppContext = createContext<AppServices>();
+
+/** The signed-in app's shared services. Throws outside the signed-in app. */
+export function useApp(): AppServices {
+  return useContext(AppContext);
+}

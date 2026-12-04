@@ -1,0 +1,165 @@
+import { useLocation } from '@solidjs/router';
+import type { JSX } from '@solidjs/web';
+import { type Accessor, createMemo, For, Loading, Show } from 'solid-js';
+import type { Account } from '~/data/auth';
+import { Logo } from '~/features/auth/Logo';
+import { Badge, Icon, IconButton, type IconName } from '~/ui';
+import styles from './Frame.module.css';
+
+interface Section {
+  href: string;
+  label: string;
+  icon: IconName;
+}
+
+/** The four destinations, in the tab bar on phones and the sidebar on laptops (screens.md §2). */
+const SECTIONS: readonly Section[] = [
+  { href: '/', label: 'Today', icon: 'home' },
+  { href: '/inbox', label: 'Inbox', icon: 'inbox' },
+  { href: '/library', label: 'Library', icon: 'library' },
+  { href: '/settings', label: 'Settings', icon: 'settings' },
+];
+
+/** The title and back link for a path. Detail screens go back to their list. */
+export function placeOf(pathname: string): { title: string; back: string | null } {
+  const [, first = '', second] = pathname.split('/');
+  const section = SECTIONS.find((candidate) => candidate.href === `/${first}`);
+  if (first === 'capture') return { title: 'Capture', back: null };
+  if (!section) return { title: 'Orbit', back: null };
+  return { title: section.label, back: second ? section.href : null };
+}
+
+export interface FrameProps {
+  /** Items ready to check, for the Inbox badge. It may wait for data; the frame does not. */
+  inboxCount?: Accessor<number> | undefined;
+  account?: Account | undefined;
+  /** Opens the capture sheet; the Capture buttons are hidden without it. */
+  onCapture?: (() => void) | undefined;
+  /** Notices under the header, such as "No connection". */
+  banners?: JSX.Element | undefined;
+  children: JSX.Element;
+}
+
+/**
+ * The app's frame: a navy header and tab bar on phones, a navy sidebar on laptops, with the
+ * content between them. The page title is the header's heading; on laptops it sits above the
+ * content instead.
+ */
+export function Frame(props: FrameProps) {
+  const location = useLocation();
+  const place = createMemo(() => placeOf(location.pathname));
+  // Practice is a focus screen: no header, tab bar or sidebar (screens.md §2).
+  const focus = () => location.pathname === '/practice';
+
+  const inboxLabel = (count: number) =>
+    count === 1 ? '1 card ready to check' : `${count} cards ready to check`;
+
+  const links = (variant: 'tab' | 'side') => (
+    <ul class={variant === 'tab' ? styles.tabs : styles.sideLinks}>
+      <For each={SECTIONS}>
+        {(section) => (
+          <li>
+            <a href={section.href} class={variant === 'tab' ? styles.tab : styles.sideLink}>
+              <span class={styles.linkIcon}>
+                <Icon name={section.icon} />
+                <Show when={section.href === '/inbox' && props.inboxCount}>
+                  {(count) => (
+                    <Loading>
+                      <Badge count={count()()} label={inboxLabel(count()())} class={styles.badge} />
+                    </Loading>
+                  )}
+                </Show>
+              </span>
+              <span class={styles.linkLabel}>{section.label}</span>
+            </a>
+          </li>
+        )}
+      </For>
+    </ul>
+  );
+
+  return (
+    <div class={[styles.frame, focus() && styles.focus]}>
+      <a class={styles.skip} href="#main">
+        Skip to content
+      </a>
+      <Show when={!focus()}>
+        <nav class={styles.sidebar} aria-label="Main">
+          <a class={styles.brand} href="/">
+            <Logo class={styles.logo} />
+            <span>Orbit</span>
+          </a>
+          <Show when={props.onCapture}>
+            {(capture) => (
+              <button type="button" class={styles.sideCapture} onClick={() => capture()()}>
+                <Icon name="plus" />
+                <span class={styles.linkLabel}>Capture</span>
+                <kbd class={styles.kbd} aria-label="Command K">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
+          </Show>
+          {links('side')}
+          <Show when={props.account}>
+            {(account) => (
+              <div class={styles.account}>
+                <span class={styles.avatar} aria-hidden="true">
+                  {initial(account())}
+                </span>
+                <span class={styles.accountText}>
+                  <span class={styles.accountName}>{account().name ?? 'Signed in'}</span>
+                  <Show when={account().email}>
+                    {(email) => <span class={styles.accountEmail}>{email()}</span>}
+                  </Show>
+                </span>
+              </div>
+            )}
+          </Show>
+        </nav>
+      </Show>
+
+      <div class={styles.column}>
+        <Show when={!focus()}>
+          <header class={styles.header}>
+            <Show when={place().back}>
+              {(href) => (
+                <a class={styles.back} href={href()} aria-label={`Back to ${place().title}`}>
+                  <Icon name="arrow-left" />
+                </a>
+              )}
+            </Show>
+            <h1 class={styles.title}>{place().title}</h1>
+            <Show when={props.onCapture}>
+              {(capture) => (
+                <IconButton
+                  icon="plus"
+                  label="Capture"
+                  variant="shell"
+                  class={styles.headerCapture}
+                  onClick={() => capture()()}
+                />
+              )}
+            </Show>
+          </header>
+        </Show>
+        {props.banners}
+        <main id="main" class={styles.main} tabindex={-1}>
+          {props.children}
+        </main>
+      </div>
+
+      <Show when={!focus()}>
+        <nav class={styles.tabbar} aria-label="Main">
+          {links('tab')}
+        </nav>
+      </Show>
+    </div>
+  );
+}
+
+function initial(account: Account): string {
+  // By code point, so a name that starts with an emoji or a rare script is not split.
+  const [first] = (account.name ?? account.email ?? '').trim();
+  return first?.toUpperCase() ?? '·';
+}

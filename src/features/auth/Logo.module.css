@@ -1,0 +1,20 @@
+/* The app icon's shapes in the accent colours, so the mark stands out in both themes. */
+.logo {
+  width: var(--size-touch);
+  height: var(--size-touch);
+  flex-shrink: 0;
+}
+
+.tile {
+  fill: var(--color-accent);
+}
+
+.orbit {
+  fill: none;
+  stroke: var(--color-accent-soft);
+  stroke-width: 22;
+}
+
+.body {
+  fill: var(--color-on-accent);
+}

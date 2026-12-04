@@ -26,13 +26,12 @@
   transform: rotate(180deg);
 }
 
-/* Kobalte sets --kb-collapsible-content-height; the height animates both ways (symmetric). */
+/*
+ * Kobalte sets --kb-collapsible-content-height. Kobalte 2 removes the content at once on
+ * close, so only opening animates; this is the one allowed height animation (DESIGN.md).
+ */
 .content {
   overflow: hidden;
-  animation: close var(--duration-fast) var(--ease-smooth-out);
-}
-
-.content[data-expanded] {
   animation: open var(--duration-fast) var(--ease-smooth-out);
 }
 
@@ -51,13 +50,19 @@
   }
 }
 
-@keyframes close {
+@keyframes reveal {
   from {
-    height: var(--kb-collapsible-content-height);
-    opacity: 1;
-  }
-  to {
-    height: 0;
     opacity: 0;
+  }
+}
+
+/* Reduced motion: no growing height and no turning chevron, only a short fade. */
+@media (prefers-reduced-motion: reduce) {
+  .content {
+    animation-name: reveal;
+  }
+
+  .chevron {
+    transition: none;
   }
 }

@@ -9,12 +9,8 @@
     inset 0 0 0 var(--border-width) var(--color-border);
   transform-origin: var(--kb-menu-content-transform-origin);
   outline: none;
-  /* Menu open 250 ms, close 150 ms. */
+  /* Opens in 250 ms. Kobalte 2 removes the menu at once on close, so closing is instant. */
   animation: menu-in var(--duration-fast) var(--ease-smooth-out);
-}
-
-.content[data-closed] {
-  animation: menu-out var(--duration-quick) var(--ease-smooth-out) forwards;
 }
 
 .item {
@@ -53,12 +49,5 @@
   from {
     opacity: 0;
     transform: scale(var(--scale-medium));
-  }
-}
-
-@keyframes menu-out {
-  to {
-    opacity: 0;
-    transform: scale(var(--scale-tiny));
   }
 }

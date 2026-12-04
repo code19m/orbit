@@ -119,6 +119,7 @@
   --width-layout: 72rem;
   --width-sheet: 35rem;
   --width-menu: 13rem;
+  --width-prose-short: 32ch; /* empty-state sentence */
   --height-dialog-max: 50rem;
 
   /* Motion: the transitions.dev token scale (skills: transitions-dev, transitions-polish).

@@ -50,6 +50,11 @@
   color: var(--color-on-shell-2);
 }
 
+/* The accent ring would vanish on the navy shell. */
+.shell:focus-visible {
+  outline-color: var(--color-on-shell);
+}
+
 .shell:hover:not(:disabled) {
   background: var(--color-shell-hover);
   color: var(--color-on-shell);

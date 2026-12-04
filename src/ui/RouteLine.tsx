@@ -36,10 +36,11 @@ export function RouteLine(props: RouteLineProps) {
     <div class={styles.root} role="img" aria-label={props.label}>
       <span class={styles.track} />
       <span class={styles.fill} style={{ '--progress': progress() }} />
-      <For each={stops()}>
+      {/* Unkeyed: each position keeps its element, so a stop changes class and animates. */}
+      <For each={stops()} keyed={false}>
         {(kind) => (
           <span
-            class={[styles.stop, styles[kind], props.total > SMALL_STOPS_AFTER && styles.small]}
+            class={[styles.stop, styles[kind()], props.total > SMALL_STOPS_AFTER && styles.small]}
           />
         )}
       </For>

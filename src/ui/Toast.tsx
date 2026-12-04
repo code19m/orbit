@@ -22,6 +22,9 @@ export function showToast(options: ToastOptions): number {
       <Toast
         toastId={props.toastId}
         class={styles.toast}
+        // The region ignores the pointer (see ToastRegion); the toast itself takes it.
+        style={{ 'pointer-events': 'auto' }}
+        priority="low"
         duration={options.duration ?? (options.action ? ACTION_DURATION : DEFAULT_DURATION)}
       >
         <Toast.Title class={styles.message}>{options.message}</Toast.Title>
@@ -53,7 +56,15 @@ export function dismissToast(id: number): void {
 export function ToastRegion() {
   return (
     <Portal>
-      <Toast.Region regionId="app" class={styles.region} limit={2} swipeDirection="down">
+      {/* Kobalte sets an inline pointer-events: auto on the region while toasts show; the
+          region spans the screen width, so this keeps clicks beside a toast working. */}
+      <Toast.Region
+        regionId="app"
+        class={styles.region}
+        style={{ 'pointer-events': 'none' }}
+        limit={2}
+        swipeDirection="down"
+      >
         <Toast.List class={styles.list} />
       </Toast.Region>
     </Portal>

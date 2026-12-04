@@ -12,14 +12,19 @@ interface CommonProps {
   /** Stretch to the container width. */
   block?: boolean | undefined;
   icon?: IconName | undefined;
-  /** Shows a busy state and blocks presses, keeping the label for screen readers. */
+  /**
+   * Shows a busy state and ignores presses. The button stays focusable (aria-disabled, not
+   * disabled), so keyboard focus is not lost while work runs.
+   */
   busy?: boolean | undefined;
   class?: string | undefined;
   children: JSX.Element;
 }
 
 export type ButtonProps = CommonProps &
-  Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, keyof CommonProps>;
+  Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, keyof CommonProps | 'onClick'> & {
+    onClick?: JSX.EventHandler<HTMLButtonElement, MouseEvent> | undefined;
+  };
 
 export type ButtonLinkProps = CommonProps &
   Omit<JSX.AnchorHTMLAttributes<HTMLAnchorElement>, keyof CommonProps> & { href: string };
@@ -46,14 +51,33 @@ function Content(props: { icon: IconName | undefined; children: JSX.Element }) {
 
 /** The one button. Primary is navy and 52 px tall; use one primary per screen. */
 export function Button(props: ButtonProps) {
-  const rest = omit(props, 'variant', 'size', 'block', 'icon', 'busy', 'class', 'children', 'type');
+  const rest = omit(
+    props,
+    'variant',
+    'size',
+    'block',
+    'icon',
+    'busy',
+    'class',
+    'children',
+    'type',
+    'onClick',
+  );
   return (
     <button
       {...rest}
       type={props.type ?? 'button'}
       class={classes(props)}
       aria-busy={props.busy ? 'true' : undefined}
-      disabled={props.disabled || props.busy}
+      aria-disabled={props.busy ? 'true' : undefined}
+      onClick={(event) => {
+        if (props.busy) {
+          // Also stops a busy submit button from submitting its form again.
+          event.preventDefault();
+          return;
+        }
+        props.onClick?.(event);
+      }}
     >
       <Content icon={props.icon}>{props.children}</Content>
     </button>

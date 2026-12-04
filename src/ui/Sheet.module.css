@@ -84,6 +84,11 @@
   padding: var(--space-3) var(--space-5) var(--space-5);
 }
 
+/* Without a footer, the body keeps its last line above the home indicator. */
+.body:last-child {
+  padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+}
+
 .footer {
   padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
   border-top: var(--border-width) solid var(--color-border);

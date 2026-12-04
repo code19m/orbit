@@ -35,14 +35,30 @@
   border-radius: var(--radius-full);
   transition:
     background-color var(--duration-fast) var(--ease-smooth-out),
-    box-shadow var(--duration-fast) var(--ease-smooth-out),
-    width var(--duration-fast) var(--ease-smooth-out),
-    height var(--duration-fast) var(--ease-smooth-out);
+    box-shadow var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* The current stop's ring. It grows in with transform and opacity, so no layout moves. */
+.stop::after {
+  content: "";
+  position: absolute;
+  inset: calc((var(--size-stop) - var(--size-stop-current)) / 2);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--space-1) var(--color-accent);
+  opacity: 0;
+  scale: var(--scale-pop);
+  transition:
+    opacity var(--duration-fast) var(--ease-smooth-out),
+    scale var(--duration-fast) var(--ease-smooth-out);
 }
 
 .small {
   width: var(--size-stop-small);
   height: var(--size-stop-small);
+}
+
+.small::after {
+  inset: calc((var(--size-stop-small) - var(--size-stop-current)) / 2);
 }
 
 .passed {
@@ -55,8 +71,10 @@
 }
 
 .current {
-  width: var(--size-stop-current);
-  height: var(--size-stop-current);
   background: var(--color-bg);
-  box-shadow: inset 0 0 0 var(--space-1) var(--color-accent);
+}
+
+.current::after {
+  opacity: 1;
+  scale: 1;
 }

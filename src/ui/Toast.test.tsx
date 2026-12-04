@@ -11,7 +11,9 @@ describe('Toast', () => {
 
     showToast({ message: 'Moved to Library.', action: { label: 'Undo', onAction } });
 
-    expect(await screen.findByText('Moved to Library.')).toBeTruthy();
+    const message = await screen.findByText('Moved to Library.');
+    // Announced politely: it must not interrupt what a screen reader is saying.
+    expect(message.closest('[aria-live]')?.getAttribute('aria-live')).toBe('polite');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onAction).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText('Moved to Library.')).toBeNull());

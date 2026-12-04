@@ -36,7 +36,7 @@
 }
 
 .emptyText {
-  max-width: 32ch;
+  max-width: var(--width-prose-short);
   color: var(--color-ink-2);
   font-size: var(--text-small);
 }

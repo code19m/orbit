@@ -124,7 +124,7 @@ The palette is warm grey stone ("Marble") by day and a soft blue-grey ("Evening"
 **Key Characteristics:**
 
 - One accent colour (navy by day, pale steel by night). No second brand colour.
-- Flat surfaces separated by tone, not by shadow.
+- Quiet surfaces: a tonal step and a faint resting shadow; only floating layers lift.
 - A navy shell (header, tab bar) frames the warm content area.
 - The route line is the signature element.
 - Every animation has a reduced-motion path.
@@ -187,16 +187,16 @@ A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim
 
 ## Elevation & Depth
 
-Flat by default. Containers sit on the page through tone (white card on marble), not shadow.
+Two heights only. Resting containers sit on the page through tone (white card on marble) plus a faint card shadow. Things that float above the page and will go away get a deeper shadow.
 
 ### Shadow Vocabulary
 
-- **Card** (`--shadow-card`): the sliding indicator in a segmented control, where a small lift shows "this one".
-- **Raised** (`--shadow-raised`): sheets, menus and toasts, which float above the page.
+- **Card** (`--shadow-card`): resting surfaces, and the sliding indicator in a segmented control.
+- **Raised** (`--shadow-raised`): sheets, menus and toasts.
 
 ### Named Rules
 
-**The Floating-Only Rule.** A shadow means "this is above the page and will go away". Resting content never has one.
+**The Two Heights Rule.** Use the card shadow for what stays and the raised shadow for what will go away. Never invent a third.
 
 ## Shapes
 
@@ -208,11 +208,11 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 
 ### Buttons
 
-- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners).
+- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area).
 - **Primary:** navy fill, white label. One per screen.
 - **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
 - **Hover / press:** colour shift on hover (150 ms); press scales to 0.98.
-- **Busy:** keeps its label (for screen readers), adds `aria-busy`, blocks presses, and shows a slow shimmer sweep.
+- **Busy:** keeps its label (for screen readers), adds `aria-busy`, ignores presses, and shows a slow shimmer sweep. It uses `aria-disabled`, not `disabled`, so keyboard focus stays on it.
 - Buttons default to `type="button"`, so they never submit a form by accident.
 
 ### Icon buttons
@@ -221,13 +221,13 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 ### Chips
 
-- **Style:** pill, 36 px, white with a hairline.
+- **Style:** pill, 36 px, outlined with a hairline and no fill; an invisible extension gives a 44 px hit area.
 - **Toggle chips** (filters) set `aria-pressed` and turn navy when pressed. **Action chips** (suggestions) have no pressed state.
 - Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways.
 
 ### Surfaces and lists
 
-- **Surface:** white, 16 px corners, 16 px padding, no shadow.
+- **Surface:** white, 16 px corners, 16 px padding, card shadow.
 - **List rows** are full-width links or buttons inside a surface, at least 60 px tall, with an icon, a label, a detail and a chevron.
 - **Badge:** a navy pill count. The number is hidden from screen readers and replaced by a full label ("3 new").
 
@@ -240,7 +240,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 ### Segmented control
 
-Two to four short options with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
+Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
 
 ### Switch
 
@@ -248,15 +248,15 @@ An on/off setting. The whole row, including the label, is the hit area.
 
 ### Sheet
 
-The one modal. On phones it slides up from the bottom (400 ms in, 350 ms out). On wider screens it is a centred dialog that fades and scales in (250 ms) and out (150 ms). Focus moves inside, Tab stays inside, Escape closes, and focus returns to the control that opened it. A sticky footer holds the main action or the chat composer.
+The one modal. On phones it slides up from the bottom (400 ms in, 350 ms out). On wider screens it is a centred dialog that fades and scales in (250 ms) and out (150 ms). Focus moves inside, Tab stays inside, and Escape or a tap outside closes it. On close, focus returns at once to the control that opened it, and the closing sheet ignores input while its exit animation plays. A sticky footer holds the main action or the chat composer.
 
 ### Menu
 
-A dropdown of actions from an icon button. Destructive items are red and come last.
+A dropdown of actions from an icon button. Destructive items are red; put them last. It opens with a short scale and fade and closes at once.
 
 ### Toast
 
-One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely and never take focus. 4 s, or 6 s with an action. At most two at once.
+One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
 
 ### Banner and empty state
 
@@ -269,17 +269,18 @@ The AI-working state. **ShimmerText** sweeps a soft highlight across a status li
 
 ### Route line (signature)
 
-A horizontal metro line for a practice session. Each card is a stop: passed stops are filled navy, the current stop is a larger ring, the stops ahead are hollow. The navy line fills behind them as you go. Above 16 stops the dots become smaller. Screen readers get one summary label ("Card 8 of 11") instead of the dots.
+A horizontal metro line for a practice session. Each card is a stop: passed stops are filled navy, the current stop has a navy ring that grows in, the stops ahead are hollow. The navy line fills behind them as you go. Above 16 stops the dots become smaller. Screen readers get one summary label ("Card 8 of 11") instead of the dots.
 
 ## Motion
 
 Motion tokens follow the transitions.dev scale (see the `transitions-dev` and `transitions-polish` skills).
 
-- **Opens take the longer token, closes the shorter one.** Menus and dialogs open in 250 ms and close in 150 ms; panels open in 400 ms and close in 350 ms.
+- **Opens take the longer token, closes the shorter one.** The desktop dialog opens in 250 ms and closes in 150 ms; the phone sheet opens in 400 ms and closes in 350 ms.
+- **Some things close at once.** Kobalte 2 removes menus, toasts and disclosure content as soon as they close, so they animate only in. Only the sheet keeps its content for an exit animation.
 - **Surfaces use `--ease-smooth-out`.** Bounce is for small entrances only (a badge appearing), never for a close.
 - **Hover-in is 150 ms**; press feedback is a 0.98 scale.
 - **Stagger** lists by 40 ms per item, for the first few items only.
-- **Reduced motion:** the tokens themselves change (distances, scales and blur become 0, durations at most 150 ms), so state changes become short fades. Shimmers stop. Components must use the tokens for this to work.
+- **Reduced motion:** the tokens themselves change (distances, scales and blur become 0, durations at most 150 ms), so state changes become short fades. Shimmers stop, and the disclosure fades instead of growing. Components must use the tokens for this to work.
 
 ## Do's and Don'ts
 

@@ -6,7 +6,6 @@
   display: flex;
   justify-content: center;
   padding: 0 var(--space-4);
-  pointer-events: none;
 }
 
 .list {
@@ -29,12 +28,8 @@
   background: var(--color-shell);
   color: var(--color-on-shell);
   box-shadow: var(--shadow-raised);
-  pointer-events: auto;
+  /* Kobalte 2 removes a closed toast at once, so there is no exit animation. */
   animation: toast-in var(--duration-slow) var(--ease-smooth-out);
-}
-
-.toast[data-closed] {
-  animation: toast-out var(--duration-medium) var(--ease-smooth-out) forwards;
 }
 
 .toast[data-swipe="move"] {
@@ -44,10 +39,6 @@
 .toast[data-swipe="cancel"] {
   transform: translateY(0);
   transition: transform var(--duration-fast) var(--ease-smooth-out);
-}
-
-.toast[data-swipe="end"] {
-  animation: swipe-out var(--duration-quick) var(--ease-smooth-out) forwards;
 }
 
 .message {
@@ -85,22 +76,5 @@
   from {
     opacity: 0;
     transform: translateY(var(--distance-base));
-  }
-}
-
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translateY(var(--distance-base));
-  }
-}
-
-@keyframes swipe-out {
-  from {
-    transform: translateY(var(--kb-toast-swipe-end-y));
-  }
-  to {
-    opacity: 0;
-    transform: translateY(100%);
   }
 }

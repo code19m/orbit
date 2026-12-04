@@ -57,6 +57,8 @@ export default defineConfig({
     alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   build: {
+    // Keep licence comments (/*! ... */): the icon set's ISC and MIT notices must ship.
+    rolldownOptions: { output: { comments: { legal: true } } },
     target: 'es2023',
     sourcemap: true,
     // Read by scripts/check-budget.mjs. Hosting ignores dot-folders, so it is never deployed.

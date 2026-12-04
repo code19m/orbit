@@ -34,7 +34,7 @@ An **item** is one thing the learner wants to remember. Its **kind** decides wha
 | `grammar` | *Third conditional*, *since vs for* | The rule in plain words, the pattern, examples, typical mistakes, how the learner's languages express the same idea, and 6–8 practice prompts with answers and short explanations |
 | `question` | *Why is a model API considered stateless?* | A 1–2 sentence summary answer, 3–6 key points, an optional example (code allowed), and, if the question asks several things, a proposal to split it |
 
-The kind is detected by the AI on the first draft. The learner can change it, and changing it re-drafts the card.
+The kind is detected by the AI on the first draft. The learner can change it in the Inbox, and changing it drafts the card again.
 
 ## 3. One card, one fact
 
@@ -157,7 +157,7 @@ The exercise for a card depends on its current stability S:
 ## 9. Translation languages
 
 - Translation languages are a **setting**: an ordered list of 0–3 languages, default `["uz", "ru"]`. Nothing is hard-coded.
-- The draft prompt receives the current list. Each card stores its equivalents **keyed by language code**, so changing the setting never breaks existing cards; *Re-draft* adds the new language to a card.
+- The draft prompt receives the current list. Each card stores its equivalents **keyed by language code**, so changing the setting never breaks existing cards. New drafts use the new list; *Draft again* in the Inbox applies it to an item there. An approved card keeps its equivalents, and the learner can add one by editing the card.
 - The prompt asks for the **closest equivalent**, not a list of loose synonyms, plus **one line on where it differs**. Example: *regard as* ≈ *hisoblamoq* / *считать*, but *with regard to* ≈ *…ga nisbatan* / *относительно*.
 - Definitions stay in simple English, so practice keeps the learner inside English. Translations anchor the meaning precisely.
 

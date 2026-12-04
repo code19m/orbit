@@ -1,5 +1,5 @@
 import { type Accessor, createSignal, getOwner, onCleanup } from 'solid-js';
-import type { Accent } from './speech';
+import type { Accent } from '~/domain/settings';
 
 /** Every Orbit key in local storage starts with this. Bump the version when a stored shape changes. */
 export const PREFS_PREFIX = 'orbit:v1:';
@@ -36,7 +36,8 @@ const NO_CHOICES: VoiceChoices = { us: undefined, uk: undefined };
  *
  * Storage can be disabled, full or hold bad data; reads then fall back to defaults and a failed
  * write keeps the choice for this session. Changes from other tabs arrive through the `storage`
- * event. Two instances in the same tab do not see each other's writes, so create one and share it.
+ * event. Two instances in the same tab do not see each other's writes, so `app/` creates one and
+ * shares it through context.
  */
 export function createDevicePrefs(win: PrefsWindow = window): DevicePrefs {
   let current = readVoices(win);

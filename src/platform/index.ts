@@ -23,7 +23,6 @@ export {
 } from './recorder';
 export {
   ACCENT_LANG,
-  type Accent,
   chooseVoice,
   createVoices,
   isSpeechSupported,
@@ -31,6 +30,7 @@ export {
   SpeechError,
   type SpeechHost,
   speak,
+  stopSpeaking,
   type Utterance,
   type VoiceSource,
   type VoicesByAccent,

@@ -1,5 +1,6 @@
-// A .tsx test so it runs in the dom project, which loads Solid's reactive browser build.
-// The node project loads Solid's server build, where signals do not react.
+// A .tsx test so it runs in the dom project, which loads Solid's browser build, as the app does:
+// a signal write shows after flush(). The node project loads Solid's server build, where a signal
+// read shows a write at once and only memos and effects do not update.
 import { createRoot, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { FakeEventSource } from '~/test/fake-events';

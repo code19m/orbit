@@ -1,9 +1,19 @@
-// A .tsx test so it runs in the dom project, which loads Solid's reactive browser build.
-// The node project loads Solid's server build, where signals do not react.
+// A .tsx test so it runs in the dom project, which loads Solid's browser build, as the app does:
+// a signal write shows after flush(). The node project loads Solid's server build, where a signal
+// read shows a write at once and only memos and effects do not update.
+// jsdom has no speech synthesis, like a browser without it.
 import { createRoot, flush } from 'solid-js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeEventSource } from '~/test/fake-events';
-import { chooseVoice, createVoices, SpeechError, speak } from './speech';
+import {
+  chooseVoice,
+  createVoices,
+  isSpeechSupported,
+  SpeechError,
+  type SpeechHost,
+  speak,
+  stopSpeaking,
+} from './speech';
 
 function voice(voiceURI: string, lang: string, localService = true): SpeechSynthesisVoice {
   return { voiceURI, name: voiceURI, lang, localService, default: false };
@@ -93,7 +103,11 @@ describe('createVoices', () => {
       voice('us-lower', 'en-us'),
       voice('uk-dash', 'en-GB'),
       voice('uk-variant', 'en-GB-x-rp'),
+      // Firefox for Android names the language with three letters.
+      voice('us-three-letter', 'eng-US-f000'),
+      voice('uk-three-letter', 'eng-GB-m001'),
       voice('english', 'en'),
+      voice('english-three-letter', 'eng'),
       voice('australian', 'en-AU'),
       voice('french', 'fr-FR'),
     ];
@@ -101,8 +115,8 @@ describe('createVoices', () => {
     flush();
 
     const uris = (list: readonly SpeechSynthesisVoice[]) => list.map((v) => v.voiceURI);
-    expect(uris(voices().us)).toEqual(['us-dash', 'us-underscore', 'us-lower']);
-    expect(uris(voices().uk)).toEqual(['uk-dash', 'uk-variant']);
+    expect(uris(voices().us)).toEqual(['us-dash', 'us-underscore', 'us-lower', 'us-three-letter']);
+    expect(uris(voices().uk)).toEqual(['uk-dash', 'uk-variant', 'uk-three-letter']);
   });
 
   it('removes its listener when its owner is disposed', () => {
@@ -118,7 +132,36 @@ describe('createVoices', () => {
   });
 });
 
+describe('without speech synthesis', () => {
+  it('reports no support, lists no voices, stops nothing, and speak() rejects without throwing', async () => {
+    expect('speechSynthesis' in globalThis).toBe(false);
+    expect(isSpeechSupported()).toBe(false);
+    expect(createVoices()()).toEqual({ us: [], uk: [] });
+
+    let spoken: Promise<void> | undefined;
+    expect(() => {
+      spoken = speak('word', { accent: 'us', rate: 1 });
+    }).not.toThrow();
+    await expect(spoken).rejects.toMatchObject({ reason: 'synthesis-unavailable' });
+    expect(() => stopSpeaking()).not.toThrow();
+  });
+
+  it('reports support only when both speechSynthesis and SpeechSynthesisUtterance exist', () => {
+    expect(isSpeechSupported({ speechSynthesis: {}, SpeechSynthesisUtterance: class {} })).toBe(
+      true,
+    );
+    expect(isSpeechSupported({ speechSynthesis: {} })).toBe(false);
+  });
+});
+
 describe('speak', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('cuts off current speech, then speaks in the accent with the saved voice', () => {
     const { synth, host, last } = speechWith([samantha, daniel, googleUk]);
 
@@ -172,5 +215,44 @@ describe('speak', () => {
 
     await expect(spoken).rejects.toBeInstanceOf(SpeechError);
     await expect(spoken).rejects.toMatchObject({ reason: 'not-allowed' });
+  });
+
+  it.each([
+    {
+      what: 'a later speak()',
+      cutOff: (host: SpeechHost) => void speak('two', { accent: 'us', rate: 1 }, host),
+      calls: ['cancel', 'speak one', 'cancel', 'speak two'],
+    },
+    {
+      what: 'stopSpeaking()',
+      cutOff: (host: SpeechHost) => stopSpeaking(host),
+      calls: ['cancel', 'speak one', 'cancel'],
+    },
+  ])(
+    'resolves when $what cuts it off, even if the browser sends no event (Firefox)',
+    async ({ cutOff, calls }) => {
+      const { synth, host } = speechWith([samantha]);
+      const first = speak('one', { accent: 'us', rate: 1 }, host);
+
+      cutOff(host);
+
+      await expect(first).resolves.toBeUndefined();
+      expect(synth.calls).toEqual(calls);
+    },
+  );
+
+  it('resolves after a time limit when the browser never reports the end', async () => {
+    const { host } = speechWith([samantha]);
+    let settled = false;
+    // At half speed, 200 characters take about half a minute to say.
+    void speak('a'.repeat(200), { accent: 'us', rate: 0.5 }, host).then(() => {
+      settled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(settled).toBe(true);
   });
 });

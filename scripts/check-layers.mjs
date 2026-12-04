@@ -42,6 +42,9 @@ const EXCLUSIVE = [
   { pkg: 'firebase', only: 'data' },
 ];
 
+/** Packages wrapped by a single module (ADR 0006: only the scheduler knows ts-fsrs). */
+const SINGLE_FILE = [{ pkg: 'ts-fsrs', file: 'src/domain/scheduler.ts' }];
+
 /** Packages any test file may import, in addition to its layer's packages. */
 const TEST_PACKAGES = [
   'vitest',
@@ -202,6 +205,11 @@ for (const file of walk(SRC)) {
     const exclusive = EXCLUSIVE.find((e) => matchesPackage(spec, e.pkg));
     if (exclusive && exclusive.only !== layer) {
       violations.push(`${rel}: only layer "${exclusive.only}" may import "${spec}"`);
+      continue;
+    }
+    const wrapper = SINGLE_FILE.find((w) => matchesPackage(spec, w.pkg));
+    if (wrapper && wrapper.file !== rel) {
+      violations.push(`${rel}: only ${wrapper.file} may import "${spec}"`);
       continue;
     }
     const allowed =

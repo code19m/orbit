@@ -128,12 +128,13 @@ Two settings shape every session. Most learners never change them.
 2. **Order:** lowest current retrievability first, so the cards closest to being forgotten come first. Ties go to the earliest due date. Stopping early therefore never skips the most urgent cards.
 3. **Siblings:** at most one card per sibling group per session (see §3). Deferred cards are not rescheduled.
 4. **Fill by time:** add due cards while the sum of estimated durations fits the session length.
-   - Estimate per card = the median time of the learner's last 200 reviews of that exercise type.
+   - Stop at the first card that does not fit, so a shorter, less urgent card never replaces a more urgent one. The first card is always added.
+   - Estimate per card = the median time of the learner's last 200 reviews of that exercise type, once there are at least 10.
    - Defaults before enough history exists: recognize 8 s, recall 12 s, fill the gap 20 s, use it 60 s, apply 25 s, answer 30 s.
 5. **New cards** (approved, never practised) fill the time that is left, in approval order, up to the per-session limit.
    - Due cards always come first. When many cards are due, new cards wait, so reviews never pile up.
    - A new card's estimate is doubled to cover its learning steps.
-6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible. Mixing types helps learning (Rohrer & Taylor, 2007).
+6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the urgency order is kept. Mixing types helps learning (Rohrer & Taylor, 2007).
 7. **Relearning inside a session:** a card graded *Forgot* comes back after at least three other cards, following FSRS short-term steps.
 8. **When time runs out:** the current card finishes, then the summary appears. The learner can also stop at any card. Nothing is lost; unfinished cards stay due.
 9. **Nothing to practise in the filter** (no due and no new cards): Orbit offers **Practise ahead**, which reviews the not-yet-due cards with the lowest retrievability. Early reviews are recorded normally; they raise stability less.

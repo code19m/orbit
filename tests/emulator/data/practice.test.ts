@@ -1,16 +1,31 @@
-import { doc, writeBatch } from 'firebase/firestore';
+import { doc, getDocFromServer, writeBatch } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
-import { cardsAhead, dueCardsStream, NEW_CARDS_LIMIT, newCardsStream } from '~/data/cards';
+import { PartialSaveError } from '~/data/batch';
+import {
+  cardsAhead,
+  dueCardsStream,
+  NEW_CARDS_LIMIT,
+  newCardsAfter,
+  newCardsStream,
+} from '~/data/cards';
 import { exportData } from '~/data/export';
 import { approveItem, captureItem, setTopics } from '~/data/items';
 import { recentReviews, recordReview } from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
+import { userRef } from '~/data/store';
 import { deleteTopic, ensureTopic, renameTopic, topicsStream } from '~/data/topics';
 import type { VocabContent } from '~/domain/content';
 import { LIMITS, Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
-import { NOW, card as storedCard, vocabContent } from '../fixtures';
+import {
+  activeItem,
+  NOW,
+  schedule,
+  card as storedCard,
+  topic as storedTopic,
+  vocabContent,
+} from '../fixtures';
 import { nextValue, storedCards, storedItem, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
@@ -18,12 +33,29 @@ const retention = DEFAULT_SETTINGS.retention;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 const ids = (cards: readonly Card[]) => cards.map((card) => card.id);
 
+/** Stores documents under users/alice as earlier valid writes would have, rules off. */
+async function seed(docs: Record<string, Record<string, unknown>>) {
+  await env().withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const batch = writeBatch(db);
+    for (const [path, data] of Object.entries(docs)) {
+      batch.set(doc(db, `users/alice/${path}`), data);
+    }
+    await batch.commit();
+  });
+}
+
+/** A stored field, read from the server. */
+const stored = async (path: string, field: string) =>
+  (await getDocFromServer(doc(store().db, `users/alice/${path}`))).get(field);
+
 async function approvedCard(): Promise<Card> {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
   const approval = {
     approved: { kind: 'vocab' as const, content: vocabContent() as VocabContent },
     level: 'recognize' as const,
     topicIds: [],
+    revision: 0,
   };
   await approveItem(store(), id, approval, retention, schedulers, NOW);
   return (await storedCards(store(), id)).recognize as Card;
@@ -85,22 +117,90 @@ describe('reviews', () => {
   });
 
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {
-    const itemId = (n: number) => `i${String(n).padStart(2, '0')}`;
     const count = NEW_CARDS_LIMIT + 1;
-    await env().withSecurityRulesDisabled(async (ctx) => {
-      const db = ctx.firestore();
-      const batch = writeBatch(db);
-      for (let n = 0; n < count; n++) {
-        const topicIds = n === count - 1 ? ['t1'] : [];
-        const data = { itemId: itemId(n), siblingKey: itemId(n), topicIds, createdAt: later(n) };
-        batch.set(doc(db, `users/alice/cards/${itemId(n)}-recognize`), storedCard(data));
-      }
-      await batch.commit();
-    });
+    // Ids sort opposite to the creation times, so the order can only come from createdAt.
+    const itemId = (n: number) => `i${String(count - n).padStart(2, '0')}`;
+    const docs: Record<string, Record<string, unknown>> = {};
+    for (let n = 0; n < count; n++) {
+      const topicIds = n === count - 1 ? ['t1'] : [];
+      docs[`cards/${itemId(n)}-recognize`] = storedCard({
+        itemId: itemId(n),
+        siblingKey: itemId(n),
+        topicIds,
+        createdAt: later(n),
+      });
+    }
+    await seed(docs);
     const oldest = Array.from({ length: NEW_CARDS_LIMIT }, (_, n) => `${itemId(n)}-recognize`);
     expect(ids(await nextValue(newCardsStream(store())))).toEqual(oldest);
     expect(ids(await nextValue(newCardsStream(store(), 't1')))).toEqual([
       `${itemId(count - 1)}-recognize`,
+    ]);
+  });
+
+  it('reads further pages of new cards in the same order, with a pair approved together', async () => {
+    const newCard = (itemId: string, change: Record<string, unknown>) =>
+      storedCard({ itemId, siblingKey: itemId, ...change });
+    // Ids sort opposite to the creation times; the Master word z has two cards made together.
+    await seed({
+      'cards/z-recall': newCard('z', { template: 'recall', createdAt: later(0) }),
+      'cards/z-recognize': newCard('z', { createdAt: later(0) }),
+      'cards/y-recognize': newCard('y', { topicIds: ['t1'], createdAt: later(1) }),
+      'cards/x-recognize': newCard('x', { createdAt: later(2) }),
+      'cards/w-recognize': newCard('w', { topicIds: ['t1'], createdAt: later(3) }),
+      'cards/v-recognize': newCard('v', { suspended: true, createdAt: later(4) }),
+      'cards/u-recognize': newCard('u', { fsrs: schedule({ state: 2 }), createdAt: later(5) }),
+    });
+    const page = await nextValue(newCardsStream(store()));
+    expect(ids(page)).toEqual([
+      'z-recall',
+      'z-recognize',
+      'y-recognize',
+      'x-recognize',
+      'w-recognize',
+    ]);
+    const [first, second] = page as [Card, Card];
+    expect(ids(await newCardsAfter(store(), first, { limit: 2 }))).toEqual([
+      'z-recognize',
+      'y-recognize',
+    ]);
+    expect(ids(await newCardsAfter(store(), second, { limit: 10 }))).toEqual([
+      'y-recognize',
+      'x-recognize',
+      'w-recognize',
+    ]);
+    expect(ids(await newCardsAfter(store(), first, { topicId: 't1', limit: 10 }))).toEqual([
+      'y-recognize',
+      'w-recognize',
+    ]);
+  });
+
+  it('follows studied cards that are due, in learning, review or relearning, soonest first', async () => {
+    const studied = (itemId: string, state: number, dueAt: Date, change = {}) =>
+      storedCard({
+        itemId,
+        siblingKey: itemId,
+        fsrs: schedule({
+          state,
+          dueAt,
+          reps: 1,
+          scheduleStatus: state === 2 ? 'review' : 'learning',
+        }),
+        ...change,
+      });
+    // Ids sort opposite to the due dates, so the order can only come from fsrs.dueAt.
+    await seed({
+      'cards/z-recognize': studied('z', 1, later(1)),
+      'cards/y-recognize': studied('y', 2, later(2)),
+      'cards/x-recognize': studied('x', 3, later(3)),
+      'cards/w-recognize': studied('w', 2, later(4), { suspended: true }),
+      'cards/v-recognize': studied('v', 2, later(120)),
+      'cards/u-recognize': storedCard({ itemId: 'u', siblingKey: 'u' }),
+    });
+    expect(ids(await nextValue(dueCardsStream(store(), later(60))))).toEqual([
+      'z-recognize',
+      'y-recognize',
+      'x-recognize',
     ]);
   });
 });
@@ -139,6 +239,43 @@ describe('topics', () => {
     expect((await storedCards(store(), card.itemId)).recognize?.topicIds).toEqual(['other']);
     expect(await nextValue(topicsStream(store()), (topics) => topics.length === 0)).toEqual([]);
   });
+
+  it('changes an item and its cards in the same batch, so a failure leaves them in step', async () => {
+    // Eight Master words are 24 writes, two batches. A damaged card in the second batch makes
+    // the rules refuse that batch.
+    const docs: Record<string, Record<string, unknown>> = { 'topics/t': storedTopic() };
+    for (let n = 1; n <= 8; n++) {
+      const itemId = `i${n}`;
+      docs[`items/${itemId}`] = activeItem({
+        siblingKey: itemId,
+        level: 'master',
+        topicIds: ['t'],
+      });
+      for (const template of ['recall', 'recognize']) {
+        const damaged = itemId === 'i8' && template === 'recall' ? { retention: 0.5 } : {};
+        docs[`cards/${itemId}-${template}`] = storedCard({
+          itemId,
+          template,
+          siblingKey: itemId,
+          topicIds: ['t'],
+          ...damaged,
+        });
+      }
+    }
+    await seed(docs);
+
+    await expect(deleteTopic(store(), 't')).rejects.toBeInstanceOf(PartialSaveError);
+    for (let n = 1; n <= 8; n++) {
+      const item = await stored(`items/i${n}`, 'topicIds');
+      const cards = [
+        await stored(`cards/i${n}-recall`, 'topicIds'),
+        await stored(`cards/i${n}-recognize`, 'topicIds'),
+      ];
+      expect(cards, `item i${n}`).toEqual([item, item]);
+    }
+    // The topic stays until every item and card has lost it, so deleting again finishes.
+    expect(await stored('topics/t', 'name')).toBe('LLMs');
+  });
 });
 
 describe('settings and export', () => {
@@ -157,6 +294,14 @@ describe('settings and export', () => {
     expect(
       await nextValue(settingsStream(store()), (settings) => settings.theme === 'dark'),
     ).toMatchObject({ session: { minutes: 10, newCards: 5 } });
+  });
+
+  it('writes nothing for a change that names no field', async () => {
+    await updateSettings(store(), { theme: 'dark' }, NOW);
+    await updateSettings(store(), { session: {} }, later(1));
+    const user = (await getDocFromServer(userRef(store()))).data();
+    expect(user?.settings).toEqual({ theme: 'dark' });
+    expect(user?.updatedAt.toDate()).toEqual(NOW);
   });
 
   it('exports everything the learner stored', async () => {

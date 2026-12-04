@@ -26,7 +26,8 @@ async function changeDraft(
     const item = readDoc(await tx.get(ref), parseItem);
     if (item?.status !== 'inbox' || !allowed(item.draft)) return null;
     const draft = change(item.draft);
-    tx.update(ref, { draft, updatedAt: now });
+    // The topics as read: a damaged id is dropped, so the rules accept the write.
+    tx.update(ref, { draft, topicIds: item.topicIds, updatedAt: now });
     return { ...item, draft, updatedAt: now };
   });
 }

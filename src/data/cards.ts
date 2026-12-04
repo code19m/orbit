@@ -1,4 +1,13 @@
-import { getDocs, limit, orderBy, query, where } from 'firebase/firestore';
+import {
+  documentId,
+  getDocs,
+  limit,
+  orderBy,
+  type QueryConstraint,
+  query,
+  startAfter,
+  where,
+} from 'firebase/firestore';
 import { NEW_CARD_LIMITS } from '~/domain/settings';
 import { readDoc } from './convert';
 import { queryStream, type Source } from './live';
@@ -19,6 +28,8 @@ const STUDIED_STATES = [1, 2, 3];
 /**
  * Cards that were practised before and are due before `horizon`, soonest first. New cards are
  * left out: they are due at once, so an unstudied backlog would be read again on every start.
+ * The horizon is fixed when the listener starts, so practice starts a new one when the day
+ * changes.
  */
 export function dueCardsStream(store: UserStore, horizon: Date): Source<Card[]> {
   return queryStream(
@@ -34,31 +45,62 @@ export function dueCardsStream(store: UserStore, horizon: Date): Source<Card[]> 
 }
 
 /**
- * How many new cards practice follows, oldest first. A session takes at most 20 new cards
- * (the highest "New cards per session" setting) and at most one card per sibling group, and a
- * Master word's two new cards are siblings, so 40 cover a full session; 10 more leave room
- * for cards whose sibling was practised earlier in the sitting. A card leaves this list once
- * it is reviewed, so "Practise more" sees the next ones.
+ * How many new cards practice follows: the first page of new cards, oldest first. A session
+ * takes at most 20 new cards (the highest "New cards per session" setting) and at most one
+ * card per sibling group, and a Master word's two new cards are siblings, so 40 usually cover
+ * a full session, and 10 more leave room for cards whose sibling was practised earlier in the
+ * sitting. Big sibling groups ("Learn this too") can still fill the page with few groups, so
+ * when the page is full and the session plan is short, practice reads further pages with
+ * {@link newCardsAfter}. A card leaves the page once it is reviewed.
  */
 export const NEW_CARDS_LIMIT = 2 * Math.max(...NEW_CARD_LIMITS) + 10;
 
 /**
- * The next new cards in approval order, at most {@link NEW_CARDS_LIMIT}. With `topicId`, only
- * that topic's, so a topic session still finds its new cards behind a large backlog.
+ * New cards that are not suspended, oldest first, optionally of one topic. Cards approved
+ * together have the same creation time; the id orders them, so a page can start after any card.
+ */
+function newCards(topicId: string | undefined): QueryConstraint[] {
+  const topic = topicId === undefined ? [] : [where('topicIds', 'array-contains', topicId)];
+  return [
+    where('suspended', '==', false),
+    where('fsrs.state', '==', NEW_STATE),
+    ...topic,
+    orderBy('createdAt'),
+    orderBy(documentId()),
+  ];
+}
+
+/**
+ * The first page of new cards in approval order, at most {@link NEW_CARDS_LIMIT}. With
+ * `topicId`, only that topic's, so a topic session still finds its new cards behind a large
+ * backlog.
  */
 export function newCardsStream(store: UserStore, topicId?: string): Source<Card[]> {
-  const topic = topicId === undefined ? [] : [where('topicIds', 'array-contains', topicId)];
   return queryStream(
-    query(
-      cardsRef(store),
-      where('suspended', '==', false),
-      where('fsrs.state', '==', NEW_STATE),
-      ...topic,
-      orderBy('createdAt'),
-      limit(NEW_CARDS_LIMIT),
-    ),
+    query(cardsRef(store), ...newCards(topicId), limit(NEW_CARDS_LIMIT)),
     parseCard,
   );
+}
+
+/**
+ * The next new cards after `after`, in the order and with the filters of
+ * {@link newCardsStream}. Read once, not followed: practice calls it when the first page is
+ * full and does not fill the session.
+ */
+export async function newCardsAfter(
+  store: UserStore,
+  after: Card,
+  options: { topicId?: string | undefined; limit: number },
+): Promise<Card[]> {
+  const snapshot = await getDocs(
+    query(
+      cardsRef(store),
+      ...newCards(options.topicId),
+      startAfter(after.createdAt, after.id),
+      limit(options.limit),
+    ),
+  );
+  return snapshot.docs.flatMap((doc) => readDoc(doc, parseCard) ?? []);
 }
 
 /** How many not-yet-due cards "Practise ahead" considers, soonest due first. */

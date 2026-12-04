@@ -109,6 +109,8 @@ service cloud.firestore {
         && item.createdAt is timestamp
         && item.updatedAt is timestamp
         && optionalTime(item.approvedAt)
+        // An Inbox item was never approved.
+        && (item.status != 'inbox' || item.approvedAt == null)
         // An active item has everything practice needs.
         && (item.status != 'active'
             || (item.kind != null && item.content is map && item.level != null
@@ -116,11 +118,11 @@ service cloud.firestore {
     }
 
     // Approval happens once and creates the cards: after it, the approval time and the kind
-    // stay as they are, and the item never returns to the Inbox.
+    // stay as they are. An Inbox item has no approval time (validItem), so an approved item
+    // never returns to the Inbox.
     function keepsApproval() {
       return resource.data.approvedAt == null
         || (unchanged('approvedAt')
-            && request.resource.data.status != 'inbox'
             && unchanged('kind'));
     }
 

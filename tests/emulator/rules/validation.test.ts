@@ -45,6 +45,7 @@ describe('items', () => {
 
   it.each([
     ['an approved item', activeItem()],
+    ['an Inbox item with an approval time', inboxItem({ approvedAt: NOW })],
     ['an unknown field', { ...inboxItem(), extra: true }],
     ['a missing field', (({ lang: _, ...rest }) => rest)(inboxItem())],
     ['empty text', inboxItem({ text: '' })],

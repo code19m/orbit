@@ -11,6 +11,7 @@ import {
   captureMany,
   captureRelated,
   changeLevel,
+  DraftChangedError,
   discardItem,
   editCapture,
   itemStream,
@@ -27,7 +28,7 @@ import { itemsRef } from '~/data/store';
 import type { GrammarContent, VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
-import { activeItem, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
+import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
 import { nextValue, storedCards, storedItem, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
@@ -38,6 +39,7 @@ const approved = (level: 'recognize' | 'master' = 'master', topicIds: string[] =
   approved: { kind: 'vocab' as const, content: vocabContent() as VocabContent },
   level,
   topicIds,
+  revision: 0,
 });
 
 async function capturedAndApproved(level: 'recognize' | 'master' = 'master') {
@@ -89,13 +91,24 @@ describe('capture', () => {
   it('keeps the batches saved before a refused one, and says how many', async () => {
     const entries = Array.from({ length: WRITES_PER_BATCH + 5 }, (_, i) => i);
     const refused = WRITES_PER_BATCH + 2;
-    const save = writeInBatches(store(), entries, (batch, i) => {
-      const data = i === refused ? inboxItem({ text: '' }) : inboxItem({ siblingKey: `i${i}` });
-      batch.set(doc(itemsRef(store()), `i${i}`), data);
-    });
+    const save = writeInBatches(
+      store(),
+      entries.map((i) => [i]),
+      (batch, i) => {
+        const data = i === refused ? inboxItem({ text: '' }) : inboxItem({ siblingKey: `i${i}` });
+        batch.set(doc(itemsRef(store()), `i${i}`), data);
+      },
+    );
     await expect(save).rejects.toThrow(PartialSaveError);
     await expect(save).rejects.toMatchObject({ saved: WRITES_PER_BATCH, total: entries.length });
     expect((await getDocsFromServer(itemsRef(store()))).size).toBe(WRITES_PER_BATCH);
+  });
+
+  it('reports the cause itself when the first batch is refused and nothing was saved', async () => {
+    const save = writeInBatches(store(), [[0], [1]], (batch, i) => {
+      batch.set(doc(itemsRef(store()), `i${i}`), inboxItem({ text: '' }));
+    });
+    await expect(save).rejects.toMatchObject({ code: 'permission-denied' });
   });
 
   it('puts related terms in the parent’s sibling group', async () => {
@@ -216,7 +229,7 @@ describe('approval and level', () => {
     await approveItem(
       store(),
       id,
-      { approved: { kind: 'vocab', content }, level: 'recognize', topicIds: [] },
+      { approved: { kind: 'vocab', content }, level: 'recognize', topicIds: [], revision: 0 },
       retention,
       schedulers,
       NOW,
@@ -224,6 +237,19 @@ describe('approval and level', () => {
     const stored = (await item(id)).content as VocabContent;
     expect(stored.term).toBe('regard');
     expect('register' in stored).toBe(false);
+  });
+
+  it('refuses to approve a draft that was restarted after the learner saw it', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const seen = (await item(id)).draft.revision;
+    // Meanwhile the capture is edited on the other device, so the draft starts again.
+    await editCapture(store(), id, { text: 'regardless' }, later(1));
+    const approval = { ...approved('recognize'), revision: seen };
+    await expect(
+      approveItem(store(), id, approval, retention, schedulers, later(2)),
+    ).rejects.toEqual(new DraftChangedError());
+    expect(await item(id)).toMatchObject({ status: 'inbox', content: null, approvedAt: null });
+    expect(await cardsOf(id)).toEqual({});
   });
 
   it('approves only once, so a second device cannot reset the cards', async () => {
@@ -255,6 +281,17 @@ describe('approval and level', () => {
     expect((await item(id)).topicIds).toEqual(['t1', 't2']);
     expect(cards.recognize?.topicIds).toEqual(['t1', 't2']);
     expect(cards.recall?.topicIds).toEqual(['t1', 't2']);
+  });
+
+  it('sets topics on an archived item’s cards too, which stay suspended', async () => {
+    const id = await capturedAndApproved('master');
+    await archiveItem(store(), id, retention, schedulers, later(1));
+    await setTopics(store(), id, ['t1'], retention, schedulers, later(2));
+    const cards = Object.values(await cardsOf(id));
+    expect(cards.map((card) => [card.topicIds, card.suspended])).toEqual([
+      [['t1'], true],
+      [['t1'], true],
+    ]);
   });
 
   it('replaces approved content, but only with content of the item’s kind', async () => {
@@ -327,14 +364,33 @@ describe('reading stored items', () => {
     expect(await item('old')).toMatchObject({ status: 'active', kind: 'vocab', content: null });
   });
 
-  it('shows an item with a damaged topic id, without that id', async () => {
+  it('shows an item and a card with damaged topic ids, without those ids', async () => {
+    const damaged = ['', 7, null, 't1'];
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/alice/items/old'), inboxItem({ topicIds: damaged }));
+      await setDoc(
+        doc(ctx.firestore(), 'users/alice/cards/old-recognize'),
+        card({ itemId: 'old', topicIds: damaged }),
+      );
+    });
+    expect((await item('old')).topicIds).toEqual(['t1']);
+    expect((await cardsOf('old')).recognize?.topicIds).toEqual(['t1']);
+  });
+
+  it.each([
+    ['drafting it again', (id: string) => redraft(store(), id, later(1))],
+    ['claiming its draft', (id: string) => claimDraft(store(), id, 'phone', later(1))],
+  ])('drops a damaged topic id when %s, so the rules accept the write', async (_, change) => {
     await env().withSecurityRulesDisabled(async (ctx) => {
       await setDoc(
         doc(ctx.firestore(), 'users/alice/items/old'),
         inboxItem({ topicIds: ['', 't1'] }),
       );
     });
-    expect((await item('old')).topicIds).toEqual(['t1']);
+    await change('old');
+    const raw = (await getDocFromServer(doc(store().db, 'users/alice/items/old'))).data();
+    expect(raw?.topicIds).toEqual(['t1']);
+    expect(raw?.updatedAt.toDate()).toEqual(later(1));
   });
 
   it('reads stored timestamps as dates', async () => {

@@ -1,5 +1,6 @@
 import {
   arrayRemove,
+  type DocumentReference,
   deleteDoc,
   doc,
   getDocs,
@@ -52,8 +53,9 @@ export async function renameTopic(store: UserStore, topicId: string, name: strin
 
 /**
  * Deletes a topic and removes it from every item and card. Tagged documents are changed in
- * batches (batch.ts), because the rules' access calls limit a batch, and the topic itself
- * goes last, so an interrupted delete can simply be repeated.
+ * batches (batch.ts), because the rules' access calls limit a batch. An item and its cards
+ * (at most two) are always in the same batch, so they never disagree about the topic. The
+ * topic itself goes last, so an interrupted delete can simply be repeated.
  */
 export async function deleteTopic(store: UserStore, topicId: string): Promise<void> {
   const tagged = where('topicIds', 'array-contains', topicId);
@@ -61,8 +63,16 @@ export async function deleteTopic(store: UserStore, topicId: string): Promise<vo
     getDocs(query(itemsRef(store), tagged)),
     getDocs(query(cardsRef(store), tagged)),
   ]);
-  const refs = [...items.docs, ...cards.docs].map((snapshot) => snapshot.ref);
-  await writeInBatches(store, refs, (batch, ref) =>
+  const byItem = new Map<string, DocumentReference[]>();
+  const add = (itemId: string, ref: DocumentReference) => {
+    byItem.set(itemId, [...(byItem.get(itemId) ?? []), ref]);
+  };
+  for (const item of items.docs) add(item.id, item.ref);
+  for (const card of cards.docs) {
+    const itemId: unknown = card.get('itemId');
+    add(typeof itemId === 'string' ? itemId : card.id, card.ref);
+  }
+  await writeInBatches(store, [...byItem.values()], (batch, ref) =>
     batch.update(ref, { topicIds: arrayRemove(topicId) }),
   );
   await deleteDoc(topicRef(store, topicId));

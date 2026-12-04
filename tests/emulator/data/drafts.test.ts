@@ -78,6 +78,7 @@ describe('draft storage', () => {
       approved: { kind: 'vocab' as const, content: proposal.content },
       level: 'recognize' as const,
       topicIds: [],
+      revision: 0,
     };
     await approveItem(store(), id, approval, DEFAULT_SETTINGS.retention, schedulers, NOW);
     expect(await claimDraft(store(), id, 'phone', NOW)).toBeNull();

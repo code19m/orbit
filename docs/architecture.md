@@ -79,7 +79,7 @@ Approval happens once. After it, the rules keep `approvedAt` and `kind` as they 
 | `text` | string ≤ 2,000 | As captured, trimmed. A voice capture stores the checked transcript |
 | `source` | `"text" \| "voice" \| "share"` | How it was captured |
 | `context` | `{ sentence?, source? }` | Optional; `source` is a URL or title |
-| `topicIds` | string[] ≤ 10 | No repeats and no empty ids. A damaged id is dropped when read, so the item still shows |
+| `topicIds` | string[] ≤ 10 | No repeats and no empty ids. A damaged id is dropped when read, so the item still shows, and every change writes the cleaned list back |
 | `status` | `"inbox" \| "active" \| "archived"` | |
 | `draft` | `Draft` | See below. "Draft again" exists only in the Inbox; after approval the draft is kept as a record of how the card was made |
 | `content` | `VocabContent \| GrammarContent \| QuestionContent` | The approved card content. A stored content that no longer passes its schema reads as null: the Inbox offers "Draft again", and an approved item shows a plain notice |
@@ -96,7 +96,7 @@ Approval happens once. After it, the rules keep `approvedAt` and `kind` as they 
 - `leaseUntil`: when a `generating` claim expires.
 - `retryAt`: when a `failed` draft may be tried again automatically; null when no automatic attempt is left.
 - `attempts` and `error`: retry bookkeeping.
-- `revision`: goes up by one each time the draft is restarted (edit, kind change, Draft again, Retry), so a restarted draft never looks like an earlier state, such as a new item's. Drafts stored without it read as 0.
+- `revision`: goes up by one each time the draft is restarted (edit, kind change, Draft again, Retry), so a restarted draft never looks like an earlier state, such as a new item's. Approval names the revision the learner saw, and is refused when the stored one differs.
 - `proposal`: the AI output, validated against the kind schema.
 - `model`, `promptVersion`, `generatedAt`: provenance of the proposal.
 
@@ -159,17 +159,18 @@ The topic filter runs on the client over the due cards, so it needs no index of 
 
 **Read budget.** The Spark plan allows 50,000 document reads a day, and a listener reads every matching document when it starts. So practice follows two small queries, not the whole library:
 
-- studied cards due before a horizon (the end of the day), soonest first;
-- the oldest new cards, at most `NEW_CARDS_LIMIT` (50). A session takes at most 20 new cards and one card per sibling group, and a Master word's two cards are siblings, so 40 cover a full session; 10 more leave room for cards whose sibling was practised earlier in the sitting. A card leaves the list once it is reviewed, so "Practise more" sees the next ones.
+- studied cards due before a horizon (the end of the day), soonest first. The horizon is fixed when the listener starts, so practice starts a new listener when the day changes;
+- the first page of new cards, oldest first, at most `NEW_CARDS_LIMIT` (50). A session takes at most 20 new cards and one card per sibling group, and a Master word's two cards are siblings, so 40 usually cover a full session; 10 more leave room for cards whose sibling was practised earlier in the sitting. Big sibling groups ("Learn this too") can fill the page with few groups, so when the page is full and the session plan is still short, practice reads further pages once with `newCardsAfter`. A card leaves the page once it is reviewed.
 
 New cards are due at once, so without this split an unstudied backlog would be read again on every app start. "Practise ahead" reads at most 200 cards once. Features keep the Library's item listener and the recent-reviews read alive for the app session, instead of reading them again on every visit to a screen.
 
-**First values.** A list listener's first snapshot can come from the local cache, which holds only the documents other listeners follow, so it can be an incomplete list. `queryStream` (`data/live.ts`) therefore waits for the server's first answer, and after that passes on a snapshot only when documents changed, not for metadata-only changes.
+**First values.** A list listener's first snapshot can come from the local cache, which holds only the documents other listeners follow, so it can be an incomplete list. `queryStream` (`data/live.ts`) therefore waits for the server's first answer, and after that passes on a snapshot only when documents changed, not for metadata-only changes. A listener started without a connection sends nothing until the connection returns, as an online-only app expects ([ADR 0008](decisions/0008-online-only.md)).
 
 **Large writes.** Firestore allows 20 document access calls (`exists()`, `get()`, `getAfter()`) in the rules of one batched write or transaction, and counts each write's calls separately, even when they read the same document. Over the limit, the whole batch is refused. Every write to an item or card makes one call, the allowlist check, so a batch of 200 new items would be refused. The emulator does not enforce this limit, so the emulator tests cannot catch it.
 
 - Writes that can grow (Paste many, Learn this too, deleting a topic) go in batches of `WRITES_PER_BATCH` = (20 − 5) / 1 = 15 writes (`data/batch.ts`): the limit, less a margin of 5 calls, divided by the calls per write. A change to the rules that adds an access call must update this count.
-- Each batch is all or nothing. The items of Paste many are independent, so when a later batch fails, the earlier ones stay saved and a `PartialSaveError` tells the app how many lines were saved. Deleting a topic removes the topic document last, so repeating an interrupted delete finishes it.
+- Each batch is all or nothing. The items of Paste many are independent, so when a later batch fails, the earlier ones stay saved and a `PartialSaveError` tells the app how many lines were saved. When the first batch fails, nothing was saved and the original error is passed on.
+- Deleting a topic changes each item together with its cards in one batch, so they never disagree about the topic, and removes the topic document last, so repeating an interrupted delete finishes it.
 - Transactions stay far below the limit: approval reads and writes one item and at most two cards.
 - Current Firestore documentation lists no limit on the number of writes in a batch; the access calls are the binding limit.
 - **Check once on a real project**, because the emulator cannot: a Paste many of 200 lines saves every line, and approving, archiving and restoring a Master word work.

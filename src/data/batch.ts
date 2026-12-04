@@ -15,7 +15,7 @@ const ACCESS_CALLS_PER_REQUEST = 20;
  * Access calls the rules make for one write of an item or card: one `exists()` for the
  * allowlist entry, in `allowed()` in firestore.rules. Change it when the rules change.
  */
-const ACCESS_CALLS_PER_WRITE = 1;
+export const ACCESS_CALLS_PER_WRITE = 1;
 
 /** Calls kept unused, in case Firestore counts more than the documentation says. */
 const ACCESS_CALL_MARGIN = 5;
@@ -40,23 +40,45 @@ export class PartialSaveError extends Error {
   }
 }
 
+/** Puts whole groups into batches of at most {@link WRITES_PER_BATCH} entries. */
+function pack<T>(groups: readonly (readonly T[])[]): T[][] {
+  const batches: T[][] = [];
+  let current: T[] = [];
+  for (const group of groups) {
+    if (group.length > WRITES_PER_BATCH) throw new Error('A group does not fit in one batch.');
+    if (current.length + group.length > WRITES_PER_BATCH) {
+      batches.push(current);
+      current = [];
+    }
+    current.push(...group);
+  }
+  if (current.length > 0) batches.push(current);
+  return batches;
+}
+
 /**
- * Writes the entries in order, in batches of {@link WRITES_PER_BATCH}. Each batch is all or
- * nothing; when one fails, the later ones are not tried and a {@link PartialSaveError} says
- * how many entries the earlier batches stored.
+ * Writes the groups' entries in order, in batches of at most {@link WRITES_PER_BATCH}. A group
+ * is never split, so its writes succeed or fail together; each batch is all or nothing. When a
+ * batch fails, the later ones are not tried. If an earlier batch was saved, a
+ * {@link PartialSaveError} says how many entries were stored; if nothing was saved, the
+ * original error is thrown, so the caller sees its cause (for example permission-denied).
  */
 export async function writeInBatches<T>(
   store: UserStore,
-  entries: readonly T[],
+  groups: readonly (readonly T[])[],
   write: (batch: WriteBatch, entry: T) => void,
 ): Promise<void> {
-  for (let start = 0; start < entries.length; start += WRITES_PER_BATCH) {
+  const total = groups.reduce((sum, group) => sum + group.length, 0);
+  let saved = 0;
+  for (const entries of pack(groups)) {
     const batch = writeBatch(store.db);
-    for (const entry of entries.slice(start, start + WRITES_PER_BATCH)) write(batch, entry);
+    for (const entry of entries) write(batch, entry);
     try {
       await batch.commit();
     } catch (error) {
-      throw new PartialSaveError(start, entries.length, { cause: error });
+      if (saved === 0) throw error;
+      throw new PartialSaveError(saved, total, { cause: error });
     }
+    saved += entries.length;
   }
 }

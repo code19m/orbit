@@ -16,6 +16,10 @@ export type Source<T> = (next: (value: T) => void, error: (error: unknown) => vo
  * incomplete list that looks complete. After that, a snapshot is passed on only when
  * documents changed, not for metadata-only changes (a write confirmed, the cache state), so a
  * new list always means new data. The draft worker relies on that.
+ *
+ * A listener started without a connection therefore sends nothing until the connection
+ * returns. That is intended: Orbit is online only (ADR 0008), and an empty or partial list
+ * from the cache would look like real data.
  */
 export function queryStream<T>(
   query: Query,

@@ -127,14 +127,15 @@ async function captureAll(
     const ref = doc(itemsRef(store));
     return { ref, data: newItem(capture, { id: ref.id, ...group(ref.id) }, now) };
   });
-  await writeInBatches(store, items, (batch, item) => batch.set(item.ref, item.data));
+  const groups = items.map((item) => [item]);
+  await writeInBatches(store, groups, (batch, item) => batch.set(item.ref, item.data));
   return items.map((item) => item.ref.id);
 }
 
 /**
  * "Paste many": one item per text, in order. The texts are saved in batches (batch.ts). When
- * one fails, the earlier ones stay saved and a `PartialSaveError` says how many; the items
- * are independent, so the rest can simply be saved again.
+ * a later batch fails, the earlier ones stay saved and a `PartialSaveError` says how many; the
+ * items are independent, so the rest can simply be saved again.
  */
 export function captureMany(
   store: UserStore,
@@ -164,6 +165,17 @@ export function captureRelated(
 const NOT_IN_INBOX = 'The item is no longer in the Inbox.';
 const OTHER_KIND = 'The item has a different kind now.';
 
+/**
+ * The learner approved a draft that is no longer the stored one: the capture was edited, its
+ * kind changed or it was drafted again, on this or another device.
+ */
+export class DraftChangedError extends Error {
+  constructor() {
+    super('This item changed on another device. Check the new draft.');
+    this.name = 'DraftChangedError';
+  }
+}
+
 /** Reads an item inside a transaction; fails when it was deleted meanwhile or is damaged. */
 async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> {
   const snapshot = await tx.get(ref);
@@ -187,7 +199,8 @@ function changeItem<T>(
 
 /**
  * Changes an item that is still in the Inbox. Fails when another device approved or
- * discarded it first.
+ * discarded it first. Writes back the topics as read, which drops a damaged topic id the
+ * rules would otherwise refuse.
  */
 function changeInboxItem(
   store: UserStore,
@@ -197,7 +210,7 @@ function changeInboxItem(
 ): Promise<void> {
   return changeItem(store, itemId, (tx, ref, item) => {
     if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
-    tx.update(ref, { ...fields(item), updatedAt: now });
+    tx.update(ref, { topicIds: item.topicIds, ...fields(item), updatedAt: now });
   });
 }
 
@@ -273,7 +286,7 @@ export async function updateContent(
   const content = v.parse(CONTENT_SCHEMAS[approved.kind], approved.content);
   await changeItem(store, itemId, (tx, ref, item) => {
     if (item.kind !== approved.kind) throw new Error(OTHER_KIND);
-    tx.update(ref, { content, updatedAt: now });
+    tx.update(ref, { content, topicIds: item.topicIds, updatedAt: now });
   });
 }
 
@@ -359,11 +372,14 @@ export interface Approval {
   approved: KindContent;
   level: Level;
   topicIds: readonly string[];
+  /** The `draft.revision` the learner saw, so an edit made meanwhile is not approved unseen. */
+  revision: number;
 }
 
 /**
  * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
- * once as new cards. Fails if another device approved or discarded it first.
+ * once as new cards. Fails if another device approved or discarded it first, and throws
+ * {@link DraftChangedError} if its draft was restarted since the learner saw it.
  */
 export async function approveItem(
   store: UserStore,
@@ -379,6 +395,7 @@ export async function approveItem(
   const target = retentionFor(approval.level, retention);
   await changeItem(store, itemId, async (tx, ref, item) => {
     if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    if (item.draft.revision !== approval.revision) throw new DraftChangedError();
     const approved: CardOwner = {
       id: item.id,
       kind,
@@ -480,7 +497,7 @@ export async function restoreItem(
   await changeItem(store, itemId, async (tx, ref, item) => {
     if (item.status !== 'archived') return;
     if (item.approvedAt === null) {
-      tx.update(ref, { status: 'inbox', updatedAt: now });
+      tx.update(ref, { status: 'inbox', topicIds: item.topicIds, updatedAt: now });
       return;
     }
     await changeApproved(tx, store, ref, item, { active: true }, { retention, schedulers, now });

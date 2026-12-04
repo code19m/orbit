@@ -24,7 +24,7 @@ The options, as of December 2026:
 
 **Voice input**
 
-- Every text field has a microphone button. It records a clip of at most 60 seconds with `MediaRecorder`. Chrome produces Opus in WebM, and Safari produces AAC in MP4.
+- Every text field has a microphone button. It records a clip of at most 60 seconds with `MediaRecorder`. Chrome, Firefox and Safari 18.4 or later produce Opus in WebM; Safari 14.1 to 18.3 produces AAC in MP4.
 - The `ai/` layer sends the clip inline to `AI_MODEL` (the Flash-Lite-class model) as a `transcribe` operation. The prompt asks for a verbatim transcript without filler words. Each language stays as spoken: Uzbek in Latin script, Russian in Cyrillic, English as English.
 - The transcript goes into the field for the learner to check and edit. Nothing is saved until the learner saves it.
 - **Errors:** if transcription fails, the clip stays in memory and Retry sends it again. Clips are never stored.

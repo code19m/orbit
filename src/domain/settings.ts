@@ -13,6 +13,13 @@ export const NEW_CARD_LIMITS = [0, 5, 10, 20] as const;
 /** Lowest and highest memory target the scheduler accepts from Settings. */
 export const RETENTION_RANGE = { min: 0.7, max: 0.97 } as const;
 
+/** The two English accents Orbit pronounces (ADR 0012). */
+export const ACCENTS = ['us', 'uk'] as const;
+export type Accent = (typeof ACCENTS)[number];
+
+/** Slowest and fastest speech rate, where 1 is normal speed. Outside it, words stop being clear. */
+export const SPEECH_RATE_RANGE = { min: 0.5, max: 1.5 } as const;
+
 const retention = (fallback: number) =>
   v.fallback(
     v.pipe(v.number(), v.minValue(RETENTION_RANGE.min), v.maxValue(RETENTION_RANGE.max)),
@@ -43,8 +50,11 @@ const SettingsSchema = v.object({
     }),
     () => ({ minutes: 10 as const, newCards: 10 as const }),
   ),
-  accent: v.fallback(v.picklist(['us', 'uk']), 'us'),
-  speechRate: v.fallback(v.pipe(v.number(), v.minValue(0.5), v.maxValue(1.5)), 1),
+  accent: v.fallback(v.picklist(ACCENTS), 'us'),
+  speechRate: v.fallback(
+    v.pipe(v.number(), v.minValue(SPEECH_RATE_RANGE.min), v.maxValue(SPEECH_RATE_RANGE.max)),
+    1,
+  ),
   theme: v.fallback(v.picklist(['system', 'light', 'dark']), 'system'),
 });
 

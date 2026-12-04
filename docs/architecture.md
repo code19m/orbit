@@ -159,14 +159,14 @@ flowchart TB
   ui["ui/ · design-system components"] --> styles["styles/ · tokens, motion"]
   data["data/ · Firebase, repositories"] --> platform & domain
   ai["ai/ · prompts, schemas, worker"] --> domain
-  platform["platform/ · speech, recording, connectivity"] --> domain
+  platform["platform/ · speech, recording, connectivity, device prefs"] --> domain
   domain["domain/ · pure TypeScript, no I/O"]
 ```
 
 - **`domain/` imports nothing** from other layers, the DOM or Firebase. It owns the types, the FSRS adapter, the session builder, exercise selection, answer matching and draft validation. Time and randomness are injected. Target: 100% branch coverage.
 - **`data/` is the only layer that imports `firebase/*`.** Repositories expose typed reads (Solid signals fed by `onSnapshot`; Solid 2 has no `createResource`) and intent-named writes (`approveItem`, `recordReview`). A write that changes several documents is one batched write, or a transaction when it must read first, so it is all or nothing.
 - **`ai/` is the only layer that imports `firebase/ai`.** It is reached through an `AiClient` interface, so tests and end-to-end runs use a deterministic fake.
-- **`platform/` wraps browser APIs** that are not Firebase: speech synthesis, audio recording and the connection state. Features use it so they stay testable with fakes.
+- **`platform/` wraps browser APIs** that are not Firebase: speech synthesis, audio recording, the connection state, and device preferences in local storage (`createDevicePrefs`, such as the voice for each accent). Features use it so they stay testable with fakes. `app/` creates one `createOnline()` and one `createDevicePrefs()` and shares them through context; two preference instances in one tab do not see each other's writes.
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
 - **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
 
@@ -252,7 +252,7 @@ Routes other than Today are code-split.
 |---|---|---|
 | Share from any app (Android) | Web Share Target, GET, in the manifest | Quick add |
 | Pronunciation | `speechSynthesis`, one voice per accent (`en-US`, `en-GB`) | A missing accent's play button is hidden; Settings explains how to add a voice |
-| Voice input | `MediaRecorder` (Opus in WebM, or AAC in MP4 on Safari), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. If transcription fails, the clip stays in memory and Retry sends it again |
+| Voice input | `MediaRecorder` (Opus in WebM; AAC in MP4 on Safari 14.1 to 18.3), clips ≤ 60 s, sent to the `transcribe` operation | No microphone button when recording is not supported. If transcription fails, the clip stays in memory and Retry sends it again |
 | Desktop shortcuts | ⌘/Ctrl-K capture, Space reveal, `1`/`2` grade, Esc close | |
 | Install | Web app manifest, maskable icons | Works in a browser tab |
 

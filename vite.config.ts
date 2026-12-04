@@ -59,6 +59,8 @@ export default defineConfig({
   build: {
     target: 'es2023',
     sourcemap: true,
+    // Read by scripts/check-budget.mjs. Hosting ignores dot-folders, so it is never deployed.
+    manifest: true,
   },
   test: {
     coverage: {

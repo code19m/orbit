@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Checks the performance budget in docs/architecture.md §9: the JavaScript the first route
-// loads (entry script plus its modulepreloads) must stay at or under 150 KB gzipped.
+// loads must stay at or under 150 KB gzipped. "First route" means the HTML entry chunk plus
+// every chunk it imports statically (lazy routes are dynamic imports and are not counted).
+// It reads Vite's build manifest (build.manifest in vite.config.ts) rather than parsing HTML.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,32 +10,35 @@ import { gzipSync } from 'node:zlib';
 
 const BUDGET_KB = 150;
 const DIST = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'dist');
-const indexPath = join(DIST, 'index.html');
+const manifestPath = join(DIST, '.vite', 'manifest.json');
 
-if (!existsSync(indexPath)) {
-  console.error('dist/index.html not found. Run `pnpm build` first.');
+if (!existsSync(manifestPath)) {
+  console.error('dist/.vite/manifest.json not found. Run `pnpm build` first.');
   process.exit(1);
 }
 
-const html = readFileSync(indexPath, 'utf8');
-const files = new Set();
-// Attribute order is not fixed, so each tag is matched first and its attributes read after.
-for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) {
-  if (/\btype="module"/.test(tag)) files.add(tag.match(/\bsrc="([^"]+)"/)?.[1]);
-}
-for (const [tag] of html.matchAll(/<link\b[^>]*>/g)) {
-  if (/\brel="modulepreload"/.test(tag)) files.add(tag.match(/\bhref="([^"]+)"/)?.[1]);
-}
-files.delete(undefined);
-if (files.size === 0) {
-  console.error('No entry script found in dist/index.html, so nothing was measured.');
+/** @type {Record<string, { file: string; isEntry?: boolean; imports?: string[] }>} */
+const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+const entries = Object.keys(manifest).filter((key) => manifest[key].isEntry);
+if (entries.length === 0) {
+  console.error('The build manifest has no entry chunk, so nothing was measured.');
   process.exit(1);
 }
+
+const seen = new Set();
+const visit = (key) => {
+  if (seen.has(key) || !manifest[key]) return;
+  seen.add(key);
+  for (const child of manifest[key].imports ?? []) visit(child);
+};
+for (const entry of entries) visit(entry);
 
 let total = 0;
 const rows = [];
-for (const file of files) {
-  const bytes = gzipSync(readFileSync(join(DIST, file.replace(/^\//, ''))), { level: 9 }).length;
+for (const key of seen) {
+  const file = manifest[key].file;
+  if (!file.endsWith('.js')) continue;
+  const bytes = gzipSync(readFileSync(join(DIST, file)), { level: 9 }).length;
   total += bytes;
   rows.push(`  ${(bytes / 1024).toFixed(1).padStart(7)} KB  ${file}`);
 }

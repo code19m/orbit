@@ -20,7 +20,11 @@ export function ShimmerText(props: ShimmerTextProps) {
 }
 
 /** A placeholder block for content that is loading. Decorative. */
-export function Skeleton(props: { width?: string; height?: string; class?: string }) {
+export function Skeleton(props: {
+  width?: string | undefined;
+  height?: string | undefined;
+  class?: string | undefined;
+}) {
   return (
     <span
       class={[styles.skeleton, props.class]}

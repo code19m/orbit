@@ -33,7 +33,8 @@ const RULES = {
     layers: ['styles'],
     packages: ['@fontsource/noto-sans', '@fontsource-variable/golos-text'],
   },
-  test: { layers: ['test'], packages: ['solid-js', '@solidjs/web', 'vitest'] },
+  // Shared test helpers; fixtures take the shapes of domain and data types.
+  test: { layers: ['test', 'domain', 'data'], packages: ['solid-js', '@solidjs/web', 'vitest'] },
 };
 
 /** Only this layer may import the package, whatever RULES say elsewhere. Most specific first. */

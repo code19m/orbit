@@ -1,0 +1,74 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--width-reading);
+}
+
+.session {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-5);
+}
+
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  transition: opacity var(--duration-quick) var(--ease-smooth-out);
+}
+
+.summary[aria-busy="true"] {
+  opacity: var(--opacity-disabled);
+}
+
+.size {
+  font-size: var(--text-headline);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-display);
+  font-variant-numeric: tabular-nums;
+}
+
+.title {
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+}
+
+.mix {
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.start {
+  margin-top: var(--space-4);
+}
+
+.capture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.heading {
+  font-size: var(--text-title);
+  letter-spacing: var(--tracking-tight);
+}
+
+.captureForm {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.captureField {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Lines up with the 48 px field next to it. */
+.save {
+  min-height: var(--size-control);
+}

@@ -11,5 +11,5 @@ export { Sheet } from './Sheet';
 export { ShimmerText, Skeleton } from './Shimmer';
 export { Badge, ListRowButton, ListRowLink, Surface } from './Surface';
 export { Switch } from './Switch';
-export { TextField } from './TextField';
+export { TextField, type TextFieldProps } from './TextField';
 export { dismissToast, showToast, ToastRegion } from './Toast';

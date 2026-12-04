@@ -1,0 +1,47 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.status,
+.failed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-chip);
+  font-size: var(--text-small);
+}
+
+.status {
+  color: var(--color-ink-2);
+}
+
+.failed {
+  justify-content: space-between;
+  color: var(--color-danger);
+}
+
+.dot {
+  width: var(--size-dot);
+  height: var(--size-dot);
+  border-radius: var(--radius-full);
+  background: var(--color-danger);
+  animation: pulse calc(var(--duration-shimmer) * 0.75) var(--ease-in-out) infinite;
+}
+
+.time {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}

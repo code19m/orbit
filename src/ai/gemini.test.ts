@@ -53,6 +53,14 @@ describe('toAiError', () => {
       'failed',
     ],
     [
+      'App Check offline',
+      new AIError(
+        AIErrorCode.ERROR,
+        'Error fetching from https://example.com: AppCheck: Fetch network request failed (appCheck/fetch-network-error)',
+      ),
+      'network',
+    ],
+    [
       'a safety stop',
       new AIError(AIErrorCode.RESPONSE_ERROR, 'x', { response: response('SAFETY') }),
       'blocked',

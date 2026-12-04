@@ -21,8 +21,11 @@ export interface DraftJob {
 
 /** The storage steps, each one transaction in `data/drafts.ts`. */
 export interface DraftStore {
-  /** Claims the item; null when it cannot be claimed now. */
-  claim(itemId: string, claimId: string, now: Date): Promise<unknown>;
+  /**
+   * Claims the item. Returns it as the claim transaction read it, so the draft uses the stored
+   * text even when the local copy is behind; null when it cannot be claimed now.
+   */
+  claim(itemId: string, claimId: string, now: Date): Promise<DraftJob | null>;
   /** Stores the proposal; false when the claim was lost. */
   complete(
     itemId: string,
@@ -68,10 +71,11 @@ export interface DraftWorker {
 /**
  * Pauses before an item whose stored state has not changed is tried again: after a refused
  * claim, a finished attempt or a storage error. Each repeat with the same state waits longer.
- * A refused claim usually means the local copy is behind (a local write the server has not
- * seen yet, or another device's claim on its way), and the next snapshot changes the state.
+ * A refused claim usually means the local copy is ahead of the server (a capture or an edit
+ * still on its way), so the first pause is short.
  */
-export const RETRY_AFTER_MS = [10_000, 60_000, 300_000] as const;
+export const RETRY_AFTER_MS = [2_000, 10_000, 60_000, 300_000] as const;
+const LONGEST_PAUSE_MS = RETRY_AFTER_MS[RETRY_AFTER_MS.length - 1] ?? 300_000;
 
 /** The longest single timer. Longer waits are checked again; timers overflow after 24.8 days. */
 const MAX_TIMER_MS = 3_600_000;
@@ -82,12 +86,21 @@ const oldestFirst = (a: DraftJob, b: DraftJob) =>
 /** The stored draft state, as one comparable value. It changes whenever the server's does. */
 const signature = (draft: Draft) =>
   [
+    draft.revision,
     draft.state,
     draft.attempts,
     draft.claimId,
     draft.retryAt?.getTime(),
     draft.leaseUntil?.getTime(),
   ].join('|');
+
+/**
+ * True when `draft` comes after `claimed`: the draft was restarted since, or claimed again. A
+ * snapshot from before the claim is never newer, so a late snapshot cannot cancel a good run.
+ */
+const newer = (draft: Draft, claimed: Draft) =>
+  draft.revision > claimed.revision ||
+  (draft.revision === claimed.revision && draft.attempts > claimed.attempts);
 
 /** When a draft that cannot be claimed now becomes claimable, if ever. */
 function claimableAt(draft: Draft): Date | null {
@@ -101,8 +114,8 @@ interface Run {
   claimId: string;
   /** The draft state the run started from. */
   from: string;
-  /** True once a snapshot showed this run's claim. */
-  seen: boolean;
+  /** The draft as this run's claim stored it; null until the claim returns. */
+  claimed: Draft | null;
 }
 
 interface Hold {
@@ -124,11 +137,13 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
   /** Items to leave alone until their stored state changes or the pause ends. */
   const holds = new Map<string, Hold>();
 
+  const latest = (id: string) => jobs.find((job) => job.id === id);
+
   function hold(job: DraftJob): void {
     const from = signature(job.draft);
     const previous = holds.get(job.id);
     const repeats = previous?.from === from ? previous.repeats + 1 : 0;
-    const pause = RETRY_AFTER_MS[Math.min(repeats, RETRY_AFTER_MS.length - 1)] ?? 0;
+    const pause = RETRY_AFTER_MS[repeats] ?? LONGEST_PAUSE_MS;
     holds.set(job.id, { from, repeats, until: now().getTime() + pause });
   }
 
@@ -137,25 +152,42 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
     return current !== undefined && current.from === signature(job.draft) && ms < current.until;
   }
 
-  async function run(job: DraftJob, { controller, claimId }: Run): Promise<void> {
+  /** Cancels a run whose result would be thrown away: its item left, restarted or moved on. */
+  function cancelIfLost(id: string, current: Run): void {
+    const job = latest(id);
+    const lost =
+      job === undefined ||
+      (current.claimed !== null &&
+        job.draft.claimId !== current.claimId &&
+        newer(job.draft, current.claimed));
+    if (lost) current.controller.abort();
+  }
+
+  async function run(id: string, current: Run): Promise<void> {
+    const { controller, claimId } = current;
     // Read first: a context that is not ready must not cost an attempt.
     const { topics, ...learner } = options.context();
-    const claimed = await store.claim(job.id, claimId, now());
+    const claimed = await store.claim(id, claimId, now());
     if (claimed === null || controller.signal.aborted) return;
+    current.claimed = claimed.draft;
+    // A snapshot that arrived while the claim was in flight may already show it was lost.
+    cancelIfLost(id, current);
+    if (controller.signal.aborted) return;
     try {
+      const { text, context, kind } = claimed;
       const proposal = await ai.draft(
-        { ...learner, topics, text: job.text, context: job.context, kind: job.kind },
+        { ...learner, topics, text, context, kind },
         // Aborted without a reason, so the SDK reports a plain AbortError.
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
       const provenance = { model: ai.model, promptVersion: ai.promptVersion };
-      await store.complete(job.id, claimId, proposal, provenance, now());
+      await store.complete(id, claimId, proposal, provenance, now());
     } catch (error) {
       // A cancelled draft writes nothing; its lease runs out and it counts as an attempt.
       if (controller.signal.aborted) return;
       const reason = error instanceof AiError ? error.reason : 'failed';
-      await store.fail(job.id, claimId, reason, now());
+      await store.fail(id, claimId, reason, now());
     }
   }
 
@@ -164,15 +196,23 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
       controller: new AbortController(),
       claimId: options.newId(),
       from: signature(job.draft),
-      seen: false,
+      claimed: null,
     };
     running.set(job.id, current);
-    run(job, current)
+    run(job.id, current)
       .catch(report)
       .finally(() => {
         running.delete(job.id);
-        // A cancelled run's item changed or left, so its new state may be tried at once.
-        if (!current.controller.signal.aborted) hold(job);
+        // Wait for the item's new state only while the snapshot still shows the old one. A
+        // cancelled run's item changed or left, so its new state may be tried at once.
+        const shown = latest(job.id);
+        if (
+          !current.controller.signal.aborted &&
+          shown &&
+          signature(shown.draft) === current.from
+        ) {
+          hold(shown);
+        }
         pump();
       });
   }
@@ -208,20 +248,12 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
     update(next) {
       if (stopped) return;
       jobs = next;
-      const byId = new Map(next.map((job) => [job.id, job]));
-      for (const id of holds.keys()) if (!byId.has(id)) holds.delete(id);
-      for (const [id, current] of running) {
-        const job = byId.get(id);
-        if (job?.draft.claimId === current.claimId) {
-          current.seen = true;
-          continue;
-        }
-        // Gone from the Inbox, or no longer this run's claim (restarted by an edit, or taken
-        // over by another device): the result would be thrown away. A snapshot still showing
-        // the state from before the claim is only late.
-        const lost = job === undefined || current.seen || signature(job.draft) !== current.from;
-        if (lost) current.controller.abort();
+      // A hold lasts only while the stored state it was set for is still the one shown.
+      for (const [id, current] of holds) {
+        const job = latest(id);
+        if (!job || signature(job.draft) !== current.from) holds.delete(id);
       }
+      for (const [id, current] of running) cancelIfLost(id, current);
       pump();
     },
     stop() {

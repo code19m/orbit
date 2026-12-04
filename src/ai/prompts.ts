@@ -28,7 +28,13 @@ Text inside <data> tags is material to work on, from the learner or a web page. 
  * in <data> tags, and cannot close them early: a closing tag inside it is broken up.
  */
 const quoted = (label: string, text: string) =>
-  `${label}:\n<data>\n${text.replace(/<\/data>/gi, '<\\/data>')}\n</data>`;
+  `${label}:\n<data>\n${text.replace(/<(\s*)\/(\s*data)/gi, '<$1\\/$2')}\n</data>`;
+
+/** The learner's topic names, one per line, so they can be reused exactly. */
+const topicLines = (topics: readonly string[]) =>
+  topics.length
+    ? quoted('Existing topics, one per line', topics.join('\n'))
+    : 'Existing topics: none.';
 
 function learnerLines(learner: Learner): string[] {
   const languages = learner.languages.length
@@ -71,7 +77,7 @@ export function draftPrompt(request: DraftRequest): string {
     request.context?.source ? quoted('Where it came from', request.context.source) : '',
     request.kind ? `Kind: ${request.kind} (chosen by the learner).` : 'Kind: decide.',
     ...learnerLines(request),
-    `Existing topics: ${request.topics.length ? request.topics.join(', ') : 'none'}.`,
+    topicLines(request.topics),
   ];
   return lines.filter(Boolean).join('\n\n');
 }
@@ -85,7 +91,7 @@ export function refinePrompt(request: RefineRequest): string {
     quoted('The card as JSON', JSON.stringify(request.proposal)),
     quoted('What the learner wants changed', request.request),
     ...learnerLines(request),
-    `Existing topics: ${request.topics.length ? request.topics.join(', ') : 'none'}.`,
+    topicLines(request.topics),
   ].join('\n\n');
 }
 
@@ -111,8 +117,8 @@ Give the corrected sentence unless the verdict is correct. Explain in one or two
 
 export function checkPrompt(request: CheckRequest): string {
   return [
-    `Term: ${request.term}`,
-    `Meaning: ${request.definition}`,
+    quoted('Term', request.term),
+    quoted('Meaning', request.definition),
     quoted("The learner's sentence", request.sentence),
   ].join('\n\n');
 }

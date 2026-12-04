@@ -65,10 +65,13 @@ export function toAiError(error: unknown, signal?: AbortSignal): unknown {
         );
       // The SDK wraps a fetch that never reached the server (offline, DNS) as a plain error,
       // with a message like "AI: Error fetching from <url>: Failed to fetch (AI/error)". An App
-      // Check failure is wrapped the same way, with App Check's message in it.
+      // Check failure is wrapped the same way, with App Check's message in it; only its own
+      // network error means the connection.
       case AIErrorCode.ERROR: {
+        const appCheck = /app-?check/i.test(error.message);
         const network =
-          error.message.includes('Error fetching from') && !/app-?check/i.test(error.message);
+          error.message.includes('Error fetching from') &&
+          (!appCheck || error.message.includes('fetch-network-error'));
         return new AiError(network ? 'network' : 'failed', { cause: error });
       }
       default:

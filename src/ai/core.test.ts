@@ -13,6 +13,7 @@ import {
   ASK_SYSTEM,
   CHECK_SYSTEM,
   DRAFT_SYSTEM,
+  PROMPT_VERSION,
   REFINE_SYSTEM,
   TRANSCRIBE_SYSTEM,
 } from './prompts';
@@ -60,6 +61,12 @@ const failure = (promise: Promise<unknown>) =>
   );
 
 describe('createAiClient', () => {
+  it('reports the model and prompt version that every proposal stores', () => {
+    const client = createAiClient(() => Promise.reject(new AiError('failed')), 'test-model');
+
+    expect([client.model, client.promptVersion]).toEqual(['test-model', PROMPT_VERSION]);
+  });
+
   it('turns the content under the kind name into a proposal', async () => {
     const { client, requests } = model({
       kind: 'vocab',

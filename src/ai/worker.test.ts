@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Draft, LEASE_MS, NEW_DRAFT } from '~/domain/draft';
+import { claim, type Draft, LEASE_MS, NEW_DRAFT, restart } from '~/domain/draft';
 import { type AiClient, AiError, type DraftRequest } from './client';
 import { createFakeClient } from './fake';
 import {
@@ -11,7 +11,7 @@ import {
 } from './worker';
 
 const START = new Date('2026-06-01T09:00:00Z');
-const [FIRST_PAUSE, SECOND_PAUSE] = RETRY_AFTER_MS;
+const [FIRST_PAUSE = 0, SECOND_PAUSE = 0] = RETRY_AFTER_MS;
 
 let ids = 0;
 function job(id: string, minute: number, draft: Partial<Draft> = {}): DraftJob {
@@ -25,25 +25,7 @@ function job(id: string, minute: number, draft: Partial<Draft> = {}): DraftJob {
   };
 }
 
-/** A store that grants every claim unless told otherwise, and records each call. */
-function store(claim: (itemId: string) => Promise<unknown> = async () => ({})) {
-  const calls: string[] = [];
-  const fake: DraftStore = {
-    claim: vi.fn(async (itemId: string) => {
-      calls.push(`claim ${itemId}`);
-      return claim(itemId);
-    }),
-    complete: vi.fn(async (itemId: string) => {
-      calls.push(`complete ${itemId}`);
-      return true;
-    }),
-    fail: vi.fn(async (itemId: string, _claimId: string, error: string) => {
-      calls.push(`fail ${itemId} ${error}`);
-      return true;
-    }),
-  };
-  return { fake, calls };
-}
+const later = (ms: number) => new Date(START.getTime() + ms);
 
 /**
  * An AI whose drafts finish only when the test says so. By default a draft rejects when it is
@@ -52,14 +34,14 @@ function store(claim: (itemId: string) => Promise<unknown> = async () => ({})) {
 function controlledAi(ignoreAbort = false) {
   const pending = new Map<string, { resolve: () => void; reject: (error: unknown) => void }>();
   const requests: DraftRequest[] = [];
-  const signals = new Map<string, AbortSignal>();
+  const signals: AbortSignal[] = [];
   const real = createFakeClient();
   const ai: AiClient = {
     ...real,
     draft: (request, options) =>
       new Promise((resolve, reject) => {
         requests.push(request);
-        if (options?.signal) signals.set(request.text, options.signal);
+        if (options?.signal) signals.push(options.signal);
         if (!ignoreAbort) {
           options?.signal?.addEventListener('abort', () =>
             reject(new DOMException('Aborted', 'AbortError')),
@@ -72,19 +54,37 @@ function controlledAi(ignoreAbort = false) {
 }
 
 interface SetupOptions {
-  claim?: (itemId: string) => Promise<unknown>;
+  /** Decides each claim; by default every claim is granted on the item the test last showed. */
+  claim?: (itemId: string, stored: DraftJob | undefined) => Promise<DraftJob | null>;
   online?: () => boolean;
   context?: () => DraftContext;
   ignoreAbort?: boolean;
 }
 
 function setup(options: SetupOptions = {}) {
-  const { fake, calls } = store(options.claim);
+  const calls: string[] = [];
+  const shown = new Map<string, DraftJob>();
+  const grant = async (_itemId: string, stored: DraftJob | undefined) =>
+    stored ? { ...stored, draft: claim(stored.draft, `claim-${ids}`, new Date()) } : null;
+  const store: DraftStore = {
+    claim: vi.fn(async (itemId: string) => {
+      calls.push(`claim ${itemId}`);
+      return (options.claim ?? grant)(itemId, shown.get(itemId));
+    }),
+    complete: vi.fn(async (itemId: string) => {
+      calls.push(`complete ${itemId}`);
+      return true;
+    }),
+    fail: vi.fn(async (itemId: string, _claimId: string, error: string) => {
+      calls.push(`fail ${itemId} ${error}`);
+      return true;
+    }),
+  };
   const control = controlledAi(options.ignoreAbort);
   const errors: unknown[] = [];
   const timers: number[] = [];
   const worker = createDraftWorker({
-    store: fake,
+    store,
     ai: control.ai,
     context:
       options.context ?? (() => ({ languages: ['uz'], aboutMe: 'A developer', topics: ['Work'] })),
@@ -98,11 +98,15 @@ function setup(options: SetupOptions = {}) {
     ...(options.online ? { online: options.online } : {}),
     onError: (error) => errors.push(error),
   });
-  return { worker, store: fake, calls, errors, timers, ...control };
+  /** Delivers a snapshot of the Inbox, as the listener would. */
+  const show = (jobs: DraftJob[]) => {
+    for (const each of jobs) shown.set(each.id, each);
+    worker.update(jobs);
+  };
+  return { worker, show, store, calls, errors, timers, ...control };
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
-const later = (ms: number) => new Date(START.getTime() + ms);
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -114,9 +118,9 @@ afterEach(() => {
 
 describe('createDraftWorker', () => {
   it('drafts the oldest items first, two at a time', async () => {
-    const { worker, calls, pending } = setup();
+    const { show, calls, pending } = setup();
 
-    worker.update([job('c', 3), job('a', 1), job('b', 2)]);
+    show([job('c', 3), job('a', 1), job('b', 2)]);
     await settle();
     expect(calls).toEqual(['claim a', 'claim b']);
 
@@ -126,9 +130,9 @@ describe('createDraftWorker', () => {
   });
 
   it('drafts with the learner context and stores the result under its own claim', async () => {
-    const { worker, store, requests, pending, ai } = setup();
+    const { show, store, requests, pending, ai } = setup();
 
-    worker.update([{ ...job('a', 1), kind: 'vocab', context: { sentence: 'In context.' } }]);
+    show([{ ...job('a', 1), kind: 'vocab', context: { sentence: 'In context.' } }]);
     await settle();
     pending.get('text a')?.resolve();
     await settle();
@@ -151,10 +155,22 @@ describe('createDraftWorker', () => {
     );
   });
 
-  it('records why an attempt failed, under its own claim', async () => {
-    const { worker, store, calls, pending } = setup();
+  it('drafts the text the claim read, when the local copy is behind', async () => {
+    const edited = { ...job('a', 1), text: 'the edited text' };
+    const { show, requests } = setup({
+      claim: async () => ({ ...edited, draft: claim(restart(edited.draft), 'x', START) }),
+    });
 
-    worker.update([job('a', 1), job('b', 2)]);
+    show([job('a', 1)]);
+    await settle();
+
+    expect(requests[0]?.text).toBe('the edited text');
+  });
+
+  it('records why an attempt failed, under its own claim', async () => {
+    const { show, store, calls, pending } = setup();
+
+    show([job('a', 1), job('b', 2)]);
     await settle();
     pending.get('text a')?.reject(new AiError('quota'));
     pending.get('text b')?.reject(new Error('Something odd'));
@@ -166,63 +182,148 @@ describe('createDraftWorker', () => {
     expect(vi.mocked(store.fail).mock.calls[0]?.[1]).toBe(claimId);
   });
 
-  it('tries a refused claim again after a pause, as the server may not have the capture yet', async () => {
+  it('tries a refused claim again after a short pause, as the capture may still be on its way', async () => {
     let refuse = true;
-    const { worker, calls, requests } = setup({ claim: async () => (refuse ? null : {}) });
+    const { show, calls, requests } = setup({
+      claim: async (_, stored) =>
+        refuse || !stored ? null : { ...stored, draft: claim(stored.draft, 'x', START) },
+    });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     expect(requests).toEqual([]);
 
     refuse = false;
-    worker.update([job('a', 1)]);
     await vi.advanceTimersByTimeAsync(FIRST_PAUSE - 1);
     expect(calls).toEqual(['claim a']);
     await vi.advanceTimersByTimeAsync(1);
     expect(calls).toEqual(['claim a', 'claim a']);
   });
 
-  it('waits longer each time the same state is refused again', async () => {
-    const { worker, calls } = setup({ claim: async () => null });
+  it('waits longer each time the same state is refused again, up to the longest pause', async () => {
+    const { show, calls } = setup({ claim: async () => null });
+    const claimsAfter = async (ms: number) => {
+      await vi.advanceTimersByTimeAsync(ms);
+      return calls.length;
+    };
 
-    worker.update([job('a', 1)]);
-    await vi.advanceTimersByTimeAsync(FIRST_PAUSE);
-    expect(calls).toHaveLength(2);
+    show([job('a', 1)]);
+    await settle();
+    expect(await claimsAfter(FIRST_PAUSE)).toBe(2);
+    expect(await claimsAfter(SECOND_PAUSE - 1)).toBe(2);
+    expect(await claimsAfter(1)).toBe(3);
 
-    await vi.advanceTimersByTimeAsync(SECOND_PAUSE - 1);
-    expect(calls).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(calls).toHaveLength(3);
+    const longest = RETRY_AFTER_MS[RETRY_AFTER_MS.length - 1] ?? 0;
+    for (const pause of RETRY_AFTER_MS.slice(2)) await vi.advanceTimersByTimeAsync(pause);
+    const before = calls.length;
+    expect(await claimsAfter(longest - 1)).toBe(before);
+    expect(await claimsAfter(1)).toBe(before + 1);
   });
 
-  it('tries at once when a snapshot shows the stored draft changed', async () => {
-    const { worker, calls } = setup({ claim: async () => null });
+  it.each([
+    ['revision', { revision: 1 }],
+    ['state', { state: 'pending' }],
+    ['attempts', { attempts: 2 }],
+    ['claim', { claimId: 'other' }],
+    ['retry time', { retryAt: later(-1) }],
+    ['lease', { leaseUntil: START }],
+  ] as const)('tries a held item at once when its stored %s changes', async (_, change) => {
+    const { show, calls } = setup({ claim: async () => null });
+    const held: Partial<Draft> = { state: 'failed', attempts: 1, retryAt: START };
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1, held)]);
     await settle();
-    worker.update([job('a', 1, { state: 'failed', attempts: 1, retryAt: START })]);
+    show([job('a', 1, { ...held, ...change } as Partial<Draft>)]);
     await settle();
 
     expect(calls).toEqual(['claim a', 'claim a']);
   });
 
   it('does not draft a finished item again while its snapshot is on its way', async () => {
-    const { worker, calls, pending } = setup();
+    const { show, calls, pending } = setup();
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     pending.get('text a')?.resolve();
     await settle();
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
 
     expect(calls).toEqual(['claim a', 'complete a']);
   });
 
-  it('skips drafts that are done, waiting for a retry, or held by another device', async () => {
-    const { worker, calls } = setup();
+  it('drafts again at once when the learner asks right after a draft finished', async () => {
+    const { show, calls, pending } = setup();
 
-    worker.update([
+    show([job('a', 1)]);
+    await settle();
+    pending.get('text a')?.resolve();
+    await settle();
+    show([job('a', 1, { state: 'ready', attempts: 1 })]);
+    show([job('a', 1, restart({ ...NEW_DRAFT, state: 'ready', attempts: 1 }))]);
+    await settle();
+
+    expect(calls).toEqual(['claim a', 'complete a', 'claim a']);
+  });
+
+  it('sets no wake-up for a pause whose stored state has already moved on', async () => {
+    const { show, timers } = setup({ claim: async () => null });
+
+    show([job('a', 1)]);
+    await settle();
+    const before = timers.length;
+    show([job('a', 1, { state: 'ready', attempts: 1 })]);
+    await settle();
+
+    expect(timers).toHaveLength(before);
+  });
+
+  it('does not draft the old text when an edit lands while the claim is in flight', async () => {
+    let grant: (value: DraftJob) => void = () => {};
+    const { show, requests } = setup({
+      claim: (_, stored) =>
+        requests.length === 0 && stored?.draft.revision === 0
+          ? new Promise((resolve) => {
+              grant = resolve;
+            })
+          : Promise.resolve(stored ? { ...stored, draft: claim(stored.draft, 'x', START) } : null),
+    });
+
+    show([job('a', 1)]);
+    await settle();
+    const edited = { ...job('a', 1, { revision: 1 }), text: 'text a2' };
+    show([edited]);
+    // The claim read the item just before the edit.
+    grant({ ...job('a', 1), draft: claim(NEW_DRAFT, `claim-${ids}`, START) });
+    await settle();
+
+    expect(requests.map((request) => request.text)).toEqual(['text a2']);
+  });
+
+  it('tries a restarted item at once when its earlier claim was refused in flight', async () => {
+    let refuse: (value: null) => void = () => {};
+    const { show, calls } = setup({
+      claim: (_, stored) =>
+        stored?.draft.revision === 0
+          ? new Promise((resolve) => {
+              refuse = resolve;
+            })
+          : Promise.resolve(stored ? { ...stored, draft: claim(stored.draft, 'x', START) } : null),
+    });
+
+    show([job('a', 1)]);
+    await settle();
+    show([job('a', 1, { revision: 1 })]);
+    refuse(null);
+    await settle();
+
+    expect(calls).toEqual(['claim a', 'claim a']);
+  });
+
+  it('skips drafts that are done, waiting for a retry, or held by another device', async () => {
+    const { show, calls } = setup();
+
+    show([
       job('ready', 1, { state: 'ready' }),
       job('waiting', 2, { state: 'failed', attempts: 1, retryAt: later(30_000) }),
       job('held', 3, { state: 'generating', attempts: 1, leaseUntil: later(30_000) }),
@@ -234,9 +335,9 @@ describe('createDraftWorker', () => {
   });
 
   it('wakes up when a retry is due', async () => {
-    const { worker, calls } = setup();
+    const { show, calls } = setup();
 
-    worker.update([job('a', 1, { state: 'failed', attempts: 1, retryAt: later(30_000) })]);
+    show([job('a', 1, { state: 'failed', attempts: 1, retryAt: later(30_000) })]);
     await vi.advanceTimersByTimeAsync(29_999);
     expect(calls).toEqual([]);
 
@@ -245,19 +346,18 @@ describe('createDraftWorker', () => {
   });
 
   it('takes over a draft when the other device lets its lease run out', async () => {
-    const { worker, calls } = setup();
+    const { show, calls } = setup();
 
-    worker.update([job('a', 1, { state: 'generating', attempts: 1, leaseUntil: later(LEASE_MS) })]);
+    show([job('a', 1, { state: 'generating', attempts: 1, leaseUntil: later(LEASE_MS) })]);
     await vi.advanceTimersByTimeAsync(LEASE_MS);
 
     expect(calls).toEqual(['claim a']);
   });
 
   it('never sets a timer longer than an hour, so a far-off retry cannot overflow it', async () => {
-    const { worker, timers } = setup();
-    const farOff = later(40 * 24 * 3_600_000);
+    const { show, timers } = setup();
 
-    worker.update([job('a', 1, { state: 'failed', attempts: 1, retryAt: farOff })]);
+    show([job('a', 1, { state: 'failed', attempts: 1, retryAt: later(40 * 24 * 3_600_000) })]);
     await vi.advanceTimersByTimeAsync(10);
 
     expect(timers).toEqual([3_600_000]);
@@ -265,51 +365,63 @@ describe('createDraftWorker', () => {
 
   it('starts nothing while offline', async () => {
     let online = false;
-    const { worker, calls } = setup({ online: () => online });
+    const { show, calls } = setup({ online: () => online });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     expect(calls).toEqual([]);
 
     online = true;
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     expect(calls).toEqual(['claim a']);
   });
 
   it('cancels the draft of an item that left the Inbox, and stores nothing', async () => {
-    const { worker, calls, signals } = setup();
+    const { show, calls, signals } = setup();
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
-    worker.update([]);
+    show([]);
     await settle();
 
-    expect(signals.get('text a')?.aborted).toBe(true);
+    expect(signals[0]?.aborted).toBe(true);
     expect(calls).toEqual(['claim a']);
   });
 
   it('cancels a draft the learner restarted with an edit, then drafts the new text', async () => {
-    const { worker, calls, signals } = setup();
+    const { show, calls, signals, requests } = setup();
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
-    // First the claim's own snapshot, then the learner's edit.
-    const claimId = `claim-${ids}`;
-    const claimed = { state: 'generating', attempts: 1, claimId, leaseUntil: later(LEASE_MS) };
-    worker.update([job('a', 1, claimed as Partial<Draft>)]);
-    await settle();
-    expect(signals.get('text a')?.aborted).toBe(false);
-
-    worker.update([{ ...job('a', 1), text: 'text a2' }]);
+    show([{ ...job('a', 1, { revision: 1 }), text: 'text a2' }]);
     await settle();
 
-    expect(signals.get('text a')?.aborted).toBe(true);
+    expect(signals[0]?.aborted).toBe(true);
     expect(calls).toEqual(['claim a', 'claim a']);
+    expect(requests.map((request) => request.text)).toEqual(['text a', 'text a2']);
   });
 
-  it('keeps drafting while snapshots still show the state from before its claim', async () => {
-    const { worker, signals } = setup();
+  it('cancels a draft another device took over', async () => {
+    const { show, signals } = setup();
+
+    show([job('a', 1)]);
+    await settle();
+    show([
+      job('a', 1, {
+        state: 'generating',
+        attempts: 2,
+        claimId: 'other',
+        leaseUntil: later(LEASE_MS),
+      }),
+    ]);
+    await settle();
+
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('keeps drafting while snapshots still show states from before its claim', async () => {
+    const { show, calls, signals } = setup();
     const expired: Partial<Draft> = {
       state: 'generating',
       attempts: 1,
@@ -317,18 +429,19 @@ describe('createDraftWorker', () => {
       leaseUntil: START,
     };
 
-    worker.update([job('a', 1, expired)]);
+    show([job('a', 1, expired)]);
     await settle();
-    worker.update([job('a', 1, expired), job('b', 2, { state: 'ready' })]);
+    show([job('a', 1, { state: 'failed', attempts: 1, retryAt: START })]);
     await settle();
 
-    expect(signals.get('text a')?.aborted).toBe(false);
+    expect(signals[0]?.aborted).toBe(false);
+    expect(calls).toEqual(['claim a']);
   });
 
   it('stores nothing when it is stopped while the reply is already in flight', async () => {
-    const { worker, calls, pending } = setup({ ignoreAbort: true });
+    const { worker, show, calls, pending } = setup({ ignoreAbort: true });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     worker.stop();
     pending.get('text a')?.resolve();
@@ -338,18 +451,18 @@ describe('createDraftWorker', () => {
   });
 
   it('does not ask the AI when it is stopped while the claim is in flight', async () => {
-    let grant: (value: unknown) => void = () => {};
-    const { worker, requests } = setup({
+    let grant: (value: DraftJob) => void = () => {};
+    const { worker, show, requests } = setup({
       claim: () =>
         new Promise((resolve) => {
           grant = resolve;
         }),
     });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     worker.stop();
-    grant({});
+    grant(job('a', 1));
     await settle();
 
     expect(requests).toEqual([]);
@@ -357,14 +470,14 @@ describe('createDraftWorker', () => {
 
   it('does not claim while the learner context cannot be read', async () => {
     let ready = false;
-    const { worker, calls, errors } = setup({
+    const { show, calls, errors } = setup({
       context: () => {
         if (!ready) throw new Error('Settings are loading.');
         return { languages: [], aboutMe: '', topics: [] };
       },
     });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     expect(calls).toEqual([]);
     expect(errors).toHaveLength(1);
@@ -376,15 +489,15 @@ describe('createDraftWorker', () => {
 
   it('reports a storage error and tries the item again later', async () => {
     let attempt = 0;
-    const { worker, calls, errors } = setup({
-      claim: async () => {
+    const { show, calls, errors } = setup({
+      claim: async (_, stored) => {
         attempt += 1;
         if (attempt === 1) throw new Error('unavailable');
-        return {};
+        return stored ? { ...stored, draft: claim(stored.draft, 'x', START) } : null;
       },
     });
 
-    worker.update([job('a', 1)]);
+    show([job('a', 1)]);
     await settle();
     expect(errors).toHaveLength(1);
 
@@ -393,19 +506,16 @@ describe('createDraftWorker', () => {
   });
 
   it('stops: cancels running drafts and timers, and writes nothing more', async () => {
-    const { worker, calls, signals } = setup();
+    const { worker, show, calls, signals } = setup();
 
-    worker.update([
-      job('a', 1),
-      job('b', 2, { state: 'failed', attempts: 1, retryAt: later(30_000) }),
-    ]);
+    show([job('a', 1), job('b', 2, { state: 'failed', attempts: 1, retryAt: later(30_000) })]);
     await settle();
     worker.stop();
     await vi.advanceTimersByTimeAsync(60_000);
-    worker.update([job('c', 3)]);
+    show([job('c', 3)]);
     await settle();
 
-    expect(signals.get('text a')?.aborted).toBe(true);
+    expect(signals[0]?.aborted).toBe(true);
     expect(calls).toEqual(['claim a']);
   });
 });

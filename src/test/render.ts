@@ -1,6 +1,5 @@
 import type { JSX } from '@solidjs/web';
 import { render } from '@solidjs/web';
-import { flush } from 'solid-js';
 import { onTestFinished } from 'vitest';
 
 /**
@@ -12,7 +11,6 @@ export function renderTest(component: () => JSX.Element) {
   const container = document.createElement('div');
   document.body.append(container);
   const dispose = render(component, container);
-  flush();
   onTestFinished(() => {
     dispose();
     container.remove();

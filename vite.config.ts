@@ -15,7 +15,6 @@ export default defineConfig({
       // The app shows its own "new version" banner, so an update never reloads mid-session.
       registerType: 'prompt',
       injectRegister: false,
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
         name: 'Orbit',
@@ -73,7 +72,6 @@ export default defineConfig({
     },
     projects: [
       {
-        extends: true,
         test: {
           name: 'unit',
           environment: 'node',
@@ -81,7 +79,6 @@ export default defineConfig({
         },
       },
       {
-        extends: true,
         test: {
           name: 'dom',
           environment: 'jsdom',
@@ -90,7 +87,6 @@ export default defineConfig({
         },
       },
       {
-        extends: true,
         test: {
           name: 'rules',
           environment: 'node',

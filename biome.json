@@ -37,8 +37,7 @@
     "rules": {
       "preset": "recommended",
       "complexity": {
-        "noForEach": "error",
-        "useLiteralKeys": "off"
+        "noForEach": "error"
       },
       "correctness": {
         "noUnusedImports": "error",

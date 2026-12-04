@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 4173;
-const CI = Boolean(process.env['CI']);
+const CI = Boolean(process.env.CI);
 
 export default defineConfig({
   testDir: 'tests/e2e',

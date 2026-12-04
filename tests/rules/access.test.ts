@@ -13,6 +13,16 @@ describe('access rules (ADR 0009)', () => {
     await assertSucceeds(getDoc(doc(db, 'users/alice')));
   });
 
+  it("covers every subcollection of the user's tree", async () => {
+    await allowlist(env(), 'alice');
+    const alice = env().authenticatedContext('alice').firestore();
+    await assertSucceeds(setDoc(doc(alice, 'users/alice/items/i1'), { text: 'regardless' }));
+    await assertSucceeds(getDoc(doc(alice, 'users/alice/items/i1')));
+    const mallory = env().authenticatedContext('mallory').firestore();
+    await assertFails(getDoc(doc(mallory, 'users/alice/items/i1')));
+    await assertFails(setDoc(doc(mallory, 'users/mallory/items/i1'), { text: 'x' }));
+  });
+
   it('blocks a signed-in user who is not on the allowlist', async () => {
     const db = env().authenticatedContext('mallory').firestore();
     await assertFails(setDoc(doc(db, 'users/mallory'), { theme: 'system' }));

@@ -155,7 +155,7 @@ flowchart TB
   app["app/ · shell, routes, providers"] --> features
   features["features/ · capture, inbox, practice, library, settings, auth"] --> ui & data & ai & platform & domain
   ui["ui/ · design-system components"] --> styles["styles/ · tokens, motion"]
-  data["data/ · Firebase, repositories"] --> domain
+  data["data/ · Firebase, repositories"] --> platform & domain
   ai["ai/ · prompts, schemas, worker"] --> domain
   platform["platform/ · speech, recording, connectivity"] --> domain
   domain["domain/ · pure TypeScript, no I/O"]
@@ -168,7 +168,7 @@ flowchart TB
 - **`ui/` knows nothing about the product.** It holds components built on Kobalte primitives and styled with tokens ([ADR 0010](decisions/0010-css-tokens-kobalte.md)).
 - **`features/`** compose everything. One feature never imports another feature's internals; shared logic moves down a layer.
 
-The rule is enforced in CI by `scripts/check-layers.mjs` (`pnpm check:layers`). It is a script because the allowed imports depend on the importing file's layer, which Biome's import restrictions cannot express without one override per layer.
+`app/` may import every layer. The rules are enforced in CI by `scripts/check-layers.mjs` (`pnpm check:layers`), which also keeps `domain/` pure: no `Date.now()`, argument-less `new Date()`, `Math.random()` or browser globals. It is a script because the allowed imports depend on the importing file's layer, which Biome's import restrictions cannot express without one override per layer.
 
 ### Routes
 

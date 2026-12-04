@@ -17,10 +17,18 @@ if (!existsSync(indexPath)) {
 
 const html = readFileSync(indexPath, 'utf8');
 const files = new Set();
-for (const match of html.matchAll(/<script[^>]+type="module"[^>]+src="([^"]+)"/g))
-  files.add(match[1]);
-for (const match of html.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/g))
-  files.add(match[1]);
+// Attribute order is not fixed, so each tag is matched first and its attributes read after.
+for (const [tag] of html.matchAll(/<script\b[^>]*>/g)) {
+  if (/\btype="module"/.test(tag)) files.add(tag.match(/\bsrc="([^"]+)"/)?.[1]);
+}
+for (const [tag] of html.matchAll(/<link\b[^>]*>/g)) {
+  if (/\brel="modulepreload"/.test(tag)) files.add(tag.match(/\bhref="([^"]+)"/)?.[1]);
+}
+files.delete(undefined);
+if (files.size === 0) {
+  console.error('No entry script found in dist/index.html, so nothing was measured.');
+  process.exit(1);
+}
 
 let total = 0;
 const rows = [];

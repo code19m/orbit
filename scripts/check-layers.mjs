@@ -1,48 +1,48 @@
 #!/usr/bin/env node
-// Enforces the layer rules in docs/architecture.md §4 ("Layers and dependency rule").
-// Every import in src/ is checked against the layer it lives in. Exit code 1 on any violation.
+// Enforces the layer rules in docs/architecture.md §4 ("Layers and dependency rule"):
+// 1. every import in src/ is checked against the layer it lives in, and
+// 2. domain/ stays pure: no clock, randomness or browser globals (they are injected).
+// Exit code 1 on any violation.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = join(ROOT, 'src');
+const SOURCE_FILE = /\.(?:[mc]?[jt]sx?)$/;
 
 /**
- * Per layer: which src layers it may import, and which packages.
- * A package entry matches the package itself and its subpaths ("firebase" matches "firebase/app").
+ * Per layer: the src layers it may import, and the packages it may import.
+ * A package entry matches the package and its subpaths ("firebase" matches "firebase/app").
  */
 const RULES = {
   domain: { layers: ['domain'], packages: ['ts-fsrs', 'valibot'] },
   platform: { layers: ['platform', 'domain'], packages: ['solid-js'] },
-  data: { layers: ['data', 'domain', 'platform'], packages: ['firebase', 'solid-js', 'valibot'] },
+  data: { layers: ['data', 'platform', 'domain'], packages: ['firebase', 'solid-js', 'valibot'] },
   ai: { layers: ['ai', 'domain'], packages: ['firebase/ai', 'valibot'] },
   ui: { layers: ['ui', 'styles'], packages: ['solid-js', '@solidjs/web', '@kobalte/core'] },
   features: {
-    layers: ['features', 'ui', 'data', 'ai', 'domain', 'platform', 'styles'],
+    layers: ['features', 'ui', 'data', 'ai', 'platform', 'domain'],
     packages: ['solid-js', '@solidjs/web', '@solidjs/router'],
   },
   app: {
-    layers: ['app', 'features', 'ui', 'data', 'ai', 'domain', 'platform', 'styles'],
-    packages: [
-      'solid-js',
-      '@solidjs/web',
-      '@solidjs/router',
-      'virtual:pwa-register',
-      '@fontsource',
-    ],
+    layers: ['app', 'features', 'ui', 'data', 'ai', 'platform', 'domain', 'styles'],
+    packages: ['solid-js', '@solidjs/web', '@solidjs/router', 'virtual:pwa-register'],
   },
-  styles: { layers: ['styles'], packages: ['@fontsource'] },
+  styles: {
+    layers: ['styles'],
+    packages: ['@fontsource/noto-sans', '@fontsource-variable/golos-text'],
+  },
   test: { layers: ['test'], packages: ['solid-js', '@solidjs/web', 'vitest'] },
 };
 
-/** Only these layers may import these packages, whatever RULES say elsewhere. */
+/** Only this layer may import the package, whatever RULES say elsewhere. Most specific first. */
 const EXCLUSIVE = [
   { pkg: 'firebase/ai', only: 'ai' },
   { pkg: 'firebase', only: 'data' },
 ];
 
-/** Packages any test file may import. */
+/** Packages any test file may import, in addition to its layer's packages. */
 const TEST_PACKAGES = [
   'vitest',
   '@testing-library/dom',
@@ -51,24 +51,87 @@ const TEST_PACKAGES = [
   '@solidjs/web',
 ];
 
-const IMPORT_RE =
-  /(?:^|[\s;])(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\s+from\s+)?['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
+/** domain/ must receive time, randomness and the outside world as arguments. */
+const DOMAIN_FORBIDDEN = [
+  { re: /\bDate\.now\s*\(/, why: 'reads the clock; take `now` as an argument' },
+  { re: /\bnew\s+Date\s*\(\s*\)/, why: 'reads the clock; take `now` as an argument' },
+  { re: /\bMath\.random\s*\(/, why: 'uses randomness; take a random source as an argument' },
+  {
+    re: /\bcrypto\.(?:randomUUID|getRandomValues)\s*\(/,
+    why: 'uses randomness; take ids as arguments',
+  },
+  { re: /\bperformance\.now\s*\(/, why: 'reads the clock' },
+  {
+    re: /\b(?:window|document|navigator|localStorage|sessionStorage|location|fetch|setTimeout|setInterval)\b/,
+    why: 'uses a browser or I/O global',
+  },
+];
 
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return walk(path);
-    return /\.(ts|tsx|css)$/.test(name) && !name.endsWith('.d.ts') ? [path] : [];
+    return SOURCE_FILE.test(name) && !name.endsWith('.d.ts') ? [path] : [];
   });
+}
+
+/** Removes comments but keeps strings, so `'https://x'` survives and `/* x *\/` inside calls goes. */
+function stripComments(source) {
+  let out = '';
+  let i = 0;
+  let quote = null;
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (quote) {
+      out += c;
+      if (c === '\\') {
+        out += next ?? '';
+        i += 2;
+        continue;
+      }
+      if (c === quote) quote = null;
+      i += 1;
+    } else if (c === '"' || c === "'" || c === '`') {
+      quote = c;
+      out += c;
+      i += 1;
+    } else if (c === '/' && next === '/') {
+      while (i < source.length && source[i] !== '\n') i += 1;
+    } else if (c === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? source.length : end + 2;
+      out += ' ';
+    } else {
+      out += c;
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** Every module specifier in a file. Non-literal dynamic imports are reported as violations. */
+function findImports(code) {
+  const specs = [];
+  const problems = [];
+  const STATIC = /\b(?:import|export)\b(?:[\s\w{},*$]*?\bfrom\b)?\s*(['"])([^'"\n]+)\1/g;
+  for (const match of code.matchAll(STATIC)) specs.push(match[2]);
+  for (const match of code.matchAll(/\bimport\s*\(\s*([^)]*?)\s*\)/g)) {
+    const literal = match[1].match(/^(['"])([^'"`]+)\1$/);
+    if (literal) specs.push(literal[2]);
+    else problems.push(`dynamic import with a non-literal specifier: import(${match[1]})`);
+  }
+  if (/\bimport\.meta\.glob\b/.test(code)) problems.push('import.meta.glob is not allowed');
+  return { specs, problems };
 }
 
 function layerOf(file) {
   const [first] = relative(SRC, file).split(sep);
-  return first?.includes('.') ? 'app' : first; // files directly in src/ (main.tsx) belong to app
+  return first && SOURCE_FILE.test(first) ? 'app' : first; // files directly in src/ belong to app
 }
 
 function matchesPackage(spec, pkg) {
-  return spec === pkg || spec.startsWith(`${pkg}/`) || spec.startsWith(`${pkg}-`);
+  return spec === pkg || spec.startsWith(`${pkg}/`);
 }
 
 function resolveTarget(file, spec) {
@@ -80,30 +143,36 @@ function resolveTarget(file, spec) {
 const violations = [];
 
 for (const file of walk(SRC)) {
+  const rel = relative(ROOT, file);
   const layer = layerOf(file);
   const rule = RULES[layer];
-  const rel = relative(ROOT, file);
   if (!rule) {
     violations.push(
       `${rel}: unknown layer "${layer}". Add it to scripts/check-layers.mjs and docs/architecture.md.`,
     );
     continue;
   }
-  const isTest = /\.test\.tsx?$/.test(file);
-  const source = readFileSync(file, 'utf8');
-  if (file.endsWith('.css')) continue;
+  const isTest = /\.test\.[jt]sx?$/.test(file);
+  const code = stripComments(readFileSync(file, 'utf8'));
+  const { specs, problems } = findImports(code);
+  for (const problem of problems) violations.push(`${rel}: ${problem}`);
 
-  for (const match of source.matchAll(IMPORT_RE)) {
-    const spec = match[1] ?? match[2];
-    if (!spec || spec.startsWith('node:')) {
-      if (spec?.startsWith('node:') && !isTest)
-        violations.push(`${rel}: imports "${spec}" in app code`);
+  if (layer === 'domain' && !isTest) {
+    for (const { re, why } of DOMAIN_FORBIDDEN) {
+      const hit = code.match(re);
+      if (hit) violations.push(`${rel}: domain ${why} ("${hit[0].trim()}")`);
+    }
+  }
+
+  for (const spec of specs) {
+    if (spec.startsWith('node:')) {
+      if (!isTest) violations.push(`${rel}: imports "${spec}" in app code`);
       continue;
     }
     const target = resolveTarget(file, spec);
 
     if (target) {
-      if (!target.startsWith(SRC)) {
+      if (!target.startsWith(SRC + sep)) {
         violations.push(`${rel}: imports "${spec}" from outside src/`);
         continue;
       }
@@ -117,21 +186,19 @@ for (const file of walk(SRC)) {
       }
       // One feature never imports another feature's internals: only its index.
       if (layer === 'features' && targetLayer === 'features') {
-        const [, ownFeature] = relative(SRC, file).split(sep);
+        const ownFeature = relative(SRC, file).split(sep)[1];
         const parts = relative(SRC, target).split(sep);
-        const otherFeature = parts[1];
         const isIndex =
           parts.length === 2 || (parts.length === 3 && /^index(\.tsx?)?$/.test(parts[2] ?? ''));
-        if (otherFeature !== ownFeature && !isIndex) {
+        if (parts[1] !== ownFeature && !isIndex) {
           violations.push(
-            `${rel}: imports internals of feature "${otherFeature}" ("${spec}"); use its index.ts`,
+            `${rel}: imports internals of feature "${parts[1]}" ("${spec}"); use its index.ts`,
           );
         }
       }
       continue;
     }
 
-    // Package import.
     const exclusive = EXCLUSIVE.find((e) => matchesPackage(spec, e.pkg));
     if (exclusive && exclusive.only !== layer) {
       violations.push(`${rel}: only layer "${exclusive.only}" may import "${spec}"`);

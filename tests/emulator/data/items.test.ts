@@ -417,29 +417,50 @@ describe('split', () => {
       later(1),
     );
     const newer = await captureItem(store(), { text: 'put off', source: 'text' }, later(2));
+    // An Inbox item rarely has topics yet; when it does, its parts keep them.
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `users/alice/items/${question}`), { topicIds: ['t1'] });
+    });
 
     const ids = await splitItem(store(), question, PARTS, 0, later(3));
 
     expect(await storedItem(store(), question)).toBeNull();
     const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 5);
     expect(inbox.map((entry) => entry.id)).toEqual([newer, ...ids, older]);
-    const [head] = ids as [string];
     expect(inbox.slice(1, 4)).toEqual(
-      PARTS.map((text, index) =>
+      PARTS.map((text) =>
         expect.objectContaining({
           kind: 'question',
           text,
           source: 'voice',
           context,
+          topicIds: ['t1'],
           status: 'inbox',
           draft: expect.objectContaining({ state: 'pending', revision: 0 }),
-          // Siblings: practice never shows two parts in one session.
-          parentId: index === 0 ? null : head,
-          siblingKey: head,
+          // Siblings, in the question's group: practice never shows two parts in one session.
+          parentId: null,
+          siblingKey: question,
           updatedAt: later(3),
         }),
       ),
     );
+  });
+
+  it('keeps a part split again in the group of the parts it came from', async () => {
+    const question = await captureItem(
+      store(),
+      { text: 'Explain LLM serving', source: 'text' },
+      NOW,
+    );
+    const [first] = await splitItem(store(), question, PARTS, 0, later(1));
+    const again = await splitItem(
+      store(),
+      first as string,
+      ['What is a GPU?', 'What is vLLM?'],
+      0,
+      later(2),
+    );
+    for (const id of again) expect((await item(id)).siblingKey).toBe(question);
   });
 
   it('keeps the parts in the sibling group the question belonged to', async () => {

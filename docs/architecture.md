@@ -85,8 +85,8 @@ Approval happens once. After it, the rules keep `approvedAt` and `kind` as they 
 | `content` | `VocabContent \| GrammarContent \| QuestionContent` | The approved card content. A stored content that no longer passes its schema reads as null: the Inbox offers "Draft again", and an approved item shows a plain notice |
 | `contentVersion` | integer | The shape version of `content`, 1 in v1, so a later version can migrate old content |
 | `level` | `"recognize" \| "master"` | Set at approval |
-| `parentId` | string? | Set when created through "learn this too", and on the parts of a split question after the first, which heads their sibling group (a part of a question that already had a parent keeps that parent) |
-| `siblingKey` | string | `parentId ?? id`; groups siblings for burying |
+| `parentId` | string? | Set when created through "learn this too". The parts of a split question keep the question's |
+| `siblingKey` | string | `parentId ?? id` at capture; groups siblings for burying. The parts of a split question keep the question's, which may name the question they replaced |
 | `createdAt`, `updatedAt`, `approvedAt` | timestamp | `createdAt` never changes; `approvedAt` is null until approval |
 
 **Draft** (`item.draft`):

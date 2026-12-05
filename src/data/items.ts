@@ -366,8 +366,10 @@ export function discardItem(store: UserStore, itemId: string, now: Date): Promis
  * Split: replaces an Inbox question that asks several things with one Inbox question per
  * part, each drafted on its own, in one transaction, so the Inbox never holds both or neither.
  * The parts keep the capture's source, context and topics, and take its place in the Inbox,
- * in order. They are siblings (learning-model.md §3): the first heads the group, unless the
- * question already belonged to one. `revision` is the draft the learner saw, as for approval.
+ * in order. They also take its place in its sibling group (learning-model.md §3), so they are
+ * siblings of each other and of any item the question was a sibling of; the group's key may
+ * name the question, which no longer exists. `revision` is the draft the learner saw, as for
+ * approval.
  * Returns the parts' ids, in order. Throws {@link NotInInboxError} and
  * {@link DraftChangedError} as approval does, and {@link CaptureError} for a part that is
  * empty or too long.
@@ -382,7 +384,6 @@ export async function splitItem(
   if (parts.length < 2) throw new Error('A split needs at least two parts.');
   const texts = parts.map(checkedText);
   const refs = texts.map(() => doc(itemsRef(store)));
-  const head = (refs[0] as DocumentReference).id;
   await changeInInbox(store, itemId, (tx, ref, item) => {
     if (item.draft.revision !== revision) throw new DraftChangedError();
     refs.forEach((partRef, index) => {
@@ -392,10 +393,7 @@ export async function splitItem(
         context: item.context,
         kind: 'question',
       };
-      const group =
-        item.parentId === null
-          ? { parentId: index === 0 ? null : head, siblingKey: head }
-          : { parentId: item.parentId, siblingKey: item.siblingKey };
+      const group = { parentId: item.parentId, siblingKey: item.siblingKey };
       tx.set(partRef, {
         ...newItem(capture, { id: partRef.id, ...group }, now),
         topicIds: item.topicIds,

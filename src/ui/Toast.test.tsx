@@ -20,6 +20,18 @@ describe('Toast', () => {
     await waitFor(() => expect(screen.queryByText('Moved to Library.')).toBeNull());
   });
 
+  it('makes each toast a status of its own, outside any list', async () => {
+    renderTest(() => <ToastRegion />);
+
+    showToast({ message: 'Saved.' });
+    showToast({ message: 'Item discarded.' });
+
+    expect(await screen.findByRole('status', { name: 'Saved.' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Item discarded.' })).toBeTruthy();
+    // A list may hold only list items: a status inside one breaks the list (axe: list).
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
   it('takes its toasts with it when the region goes, so a later region starts empty', async () => {
     const [shown, setShown] = createSignal(true);
     renderTest(() => (

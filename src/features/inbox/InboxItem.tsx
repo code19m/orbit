@@ -3,7 +3,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  createUniqueId,
   Loading,
   Match,
   resolve,
@@ -21,37 +20,29 @@ import {
   restoreItem,
   setKind,
 } from '~/data/items';
-import type { Item, KindContent } from '~/data/schemas';
+import type { Item } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
+import { type CardContent, checkContent, sameContent } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
-import { CardView, KIND_LABELS } from '~/features/card';
+import { KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import {
-  Button,
-  ButtonLink,
-  EmptyState,
-  Icon,
-  type MenuItem,
-  ShimmerText,
-  Skeleton,
-  Surface,
-  showToast,
-} from '~/ui';
+import { ButtonLink, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { ActionBar, DecideChoices, type TopicChoice } from './Decide';
+import { CardSkeleton, CHANGED, DraftSection } from './Draft';
 import { type DraftView, draftView, knownKind } from './draft-view';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */
 const HANDLED = 'This item was handled on another device.';
-const CHANGED = 'This item changed on another device. Check the new draft.';
 const MISSING = 'This item is no longer in the Inbox.';
 const READY = 'The card is ready.';
 const DISCARDED = 'Item discarded.';
 /** Undo runs once the toast is gone: a discarded item can still be restored. */
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
+const FIX_CARD = 'Fix the card first.';
 
 type Action = 'approve' | 'discard' | 'edit' | 'restart';
 
@@ -69,7 +60,7 @@ export function InboxItem() {
 }
 
 /** The content to approve, with the kind it was drafted for. */
-function contentOf(proposal: Proposal): KindContent {
+function contentOf(proposal: Proposal): CardContent {
   switch (proposal.kind) {
     case 'vocab':
       return { kind: 'vocab', content: proposal.content };
@@ -126,6 +117,25 @@ function ItemScreen(props: { id: string }) {
     return draft.state === 'ready' ? draft.proposal : undefined;
   };
 
+  // The card as the learner edited it (screens.md §6, edit in place); null while it is the
+  // AI's draft as it is. Edits stay on this screen and are saved with Approve.
+  const [edits, setEdits] = createSignal<CardContent | null>(null, { ownedWrite: true });
+  const [editingCard, setEditingCard] = createSignal(false, { ownedWrite: true });
+  const draftCard = createMemo(() => {
+    const ready = proposal();
+    return ready ? contentOf(ready) : undefined;
+  });
+  const card = () => edits() ?? draftCard();
+  const cardCheck = createMemo(() => {
+    const shownCard = card();
+    return shownCard ? checkContent(shownCard) : undefined;
+  });
+  const edited = () => {
+    const mine = edits();
+    const theirs = draftCard();
+    return mine !== null && theirs !== undefined && !sameContent(mine, theirs);
+  };
+
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
   const level = (): Level => levelChoice() ?? proposal()?.level ?? 'recognize';
@@ -150,9 +160,12 @@ function ItemScreen(props: { id: string }) {
     () => current()?.draft.revision,
     (revision, previous) => {
       if (revision === undefined || previous === undefined || revision === previous) return;
-      // A new draft brings new suggestions: choices made for the old one no longer apply.
+      // A new draft brings new suggestions: choices and edits made for the old one no longer
+      // apply.
       setLevelChoice(null);
       setTopicChoice(null);
+      setEdits(null);
+      setEditingCard(false);
       if (ownRestart) ownRestart = false;
       else noteChangedElsewhere();
     },
@@ -253,7 +266,7 @@ function ItemScreen(props: { id: string }) {
   };
 
   const approvable = () =>
-    presence() === 'open' && proposal() !== undefined && app.online() && editing() === null;
+    presence() === 'open' && cardCheck()?.ok === true && app.online() && editing() === null;
 
   /** Moves on once this item left the Inbox. Back then skips the item, which is gone. */
   const leave = (before: readonly Item[], doneId: string) =>
@@ -261,11 +274,12 @@ function ItemScreen(props: { id: string }) {
 
   const approve = async () => {
     const item = current();
-    const ready = proposal();
-    if (!idle() || !approvable() || item === undefined || ready === undefined) return;
+    const check = cardCheck();
+    if (!idle() || !approvable() || item === undefined || !check?.ok) return;
     const before = app.inbox();
     const approval: Approval = {
-      approved: contentOf(ready),
+      // The card as the learner sees it, with their edits, tidied (domain/edit.ts).
+      approved: check.card,
       level: level(),
       ...chosenTopics(),
       // The revision on screen: approval is refused if the stored draft has moved on since.
@@ -365,7 +379,11 @@ function ItemScreen(props: { id: string }) {
 
   const hint = () => {
     if (!app.online()) return needsConnection('Approving');
-    return editing() === null ? undefined : FINISH_EDIT;
+    if (editing() !== null) return FINISH_EDIT;
+    const check = cardCheck();
+    // The first thing to fix, as its field says it.
+    const issue = check?.ok === false ? check.issues[0] : undefined;
+    return issue ? `${FIX_CARD} ${issue.message}` : undefined;
   };
 
   return (
@@ -400,6 +418,15 @@ function ItemScreen(props: { id: string }) {
               />
               <DraftSection
                 view={view()}
+                card={card()}
+                editing={editingCard()}
+                edited={edited()}
+                valid={cardCheck()?.ok === true}
+                locked={working() !== null}
+                changed={new Set()}
+                onEdit={() => setEditingCard(true)}
+                onDone={() => setEditingCard(false)}
+                onChange={setEdits}
                 changedElsewhere={changedElsewhere()}
                 retrying={working() === 'restart'}
                 online={app.online()}
@@ -454,87 +481,6 @@ function Gone(props: { title: string }) {
         </ButtonLink>
       }
     />
-  );
-}
-
-function DraftSection(props: {
-  view: DraftView;
-  changedElsewhere: boolean;
-  retrying: boolean;
-  online: boolean;
-  onRetry: () => void;
-}) {
-  const headingId = createUniqueId();
-  const ready = () => (props.view.state === 'ready' ? props.view.proposal : undefined);
-  const failed = () =>
-    props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
-  return (
-    <section class={styles.draft} aria-labelledby={headingId}>
-      <h2 id={headingId} class={styles.label}>
-        Draft
-      </h2>
-      <Show when={props.changedElsewhere}>
-        <p class={styles.notice}>
-          <Icon name="refresh" size="small" />
-          {CHANGED}
-        </p>
-      </Show>
-      <Switch>
-        <Match when={ready()}>
-          {(proposal) => (
-            <Surface class={styles.card}>
-              <CardView {...contentOf(proposal())} headingLevel={3} />
-            </Surface>
-          )}
-        </Match>
-        <Match when={failed()}>
-          {(failure) => (
-            <Surface class={styles.failed}>
-              <p class={styles.failedTitle}>
-                {failure().state === 'waiting' ? 'Waiting to retry' : 'Could not write the card'}
-              </p>
-              <p class={styles.reason}>{failure().reason}</p>
-              <div class={styles.retry}>
-                <Button
-                  size="small"
-                  variant="secondary"
-                  icon="refresh"
-                  busy={props.retrying}
-                  disabled={!props.online}
-                  onClick={() => props.onRetry()}
-                >
-                  Try again
-                </Button>
-                <Show when={!props.online}>
-                  <span class={styles.hint}>{needsConnection('Drafting')}</span>
-                </Show>
-              </div>
-            </Surface>
-          )}
-        </Match>
-        <Match when={props.view.state === 'writing'}>
-          <Surface class={styles.card}>
-            <div class={styles.writing} aria-busy="true">
-              <ShimmerText>Writing the card</ShimmerText>
-              <CardSkeleton />
-            </div>
-          </Surface>
-        </Match>
-      </Switch>
-    </section>
-  );
-}
-
-/** Bars in the shape of a card: title, pronunciation, meaning, examples. */
-function CardSkeleton() {
-  return (
-    <div class={styles.skeleton}>
-      <Skeleton width="55%" height="var(--text-headline)" />
-      <Skeleton width="40%" />
-      <Skeleton width="90%" class={styles.gapAbove} />
-      <Skeleton width="75%" />
-      <Skeleton width="60%" />
-    </div>
   );
 }
 

@@ -704,3 +704,81 @@ describe('Inbox item: changes', () => {
     ).toBeTruthy();
   });
 });
+
+describe('Inbox item: editing the card', () => {
+  /** The card's own term field: related words have a "Word or phrase" field too. */
+  const termField = () =>
+    screen.getAllByRole('textbox', { name: 'Word or phrase' })[0] as HTMLInputElement;
+
+  it('edits the card in place, and Approve saves the card as edited', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    // The learner starts in the first field.
+    await vi.waitFor(() => expect(document.activeElement).toBe(termField()));
+    expect(screen.getByText('Your changes are saved when you approve.')).toBeTruthy();
+    await user.type(termField(), ' ');
+    await user.type(screen.getByRole('textbox', { name: 'Example 1' }), ' Always.');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    // The card reads as edited; focus is back on Edit card.
+    const example = 'She keeps meticulous notes of every experiment. Always.';
+    expect(screen.getByText(example)).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit card' })),
+    );
+    expect(screen.getByText('Your changes are saved when you approve.')).toBeTruthy();
+
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        // Tidied: the space typed after the term is not kept.
+        approved: { kind: 'vocab', content: { ...VOCAB, examples: [example] } },
+        revision: 3,
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('blocks Approve while the card needs a change, and says what to fix', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.clear(termField());
+
+    expect(termField().getAttribute('aria-invalid')).toBe('true');
+    const approve = (await approveButton()) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(screen.getByText('Fix the card first. Write the word or phrase.')).toBeTruthy();
+    expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+
+    // Done keeps the fields open and goes to the field to fix.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(termField());
+
+    await user.type(termField(), 'meticulous');
+    expect(approve.disabled).toBe(false);
+    pressKey('Enter', { ctrlKey: true }, termField());
+    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalled());
+  });
+
+  it('drops the edits when a new draft arrives', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.type(termField(), 'ly');
+
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
+  });
+});

@@ -99,7 +99,9 @@ The item is processed on one screen, top to bottom:
    - **Grammar:** title, rule, pattern, examples, mistakes, translations, practice prompts.
    - Practice sentences (vocab gaps) and practice prompts sit behind a disclosure with their count, so the answers are not in view while the learner reads the card.
    - **Question:** question, summary answer, key points, example (code in a code block). If the AI proposes a split: "This asks several things. Learn them as separate questions?" with the parts and **Split**.
-   - Every field can be edited in place. Edits are validated as they are typed (domain/content.ts) and saved when the learner approves.
+   - **Edit card** opens the card's fields in its place: the same parts in the same order, each a text field with the microphone, and each list with Add, Move up, Move down and Remove (DESIGN.md, List editor). Practice sentences and prompts stay behind their disclosure, which opens by itself while something in it needs a change. Each translation language of the learner has a field, so a missing one can be written in.
+   - Edits are checked as they are typed (domain/edit.ts, within the limits of domain/content.ts). A field that needs a change says so under it ("Write the word or phrase."), and a row left blank is left out. While the card needs a change, **Approve** waits and its hint gives the first reason: "Fix the card first. Write the word or phrase."
+   - **Done** shows the card again, or, while it needs a change, goes to the first field to fix. Edits stay on this screen and are saved when the learner approves; while there are any, the draft says "Your changes are saved when you approve." A new draft (after editing the capture, Change kind, Draft again, or a change from another device) replaces them, like the level and topics.
 3. **Ask the AI:** a composer at the bottom ("Ask about this card, or ask for a change"). Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised draft; changed parts are highlighted until the next edit).
 4. **Decide**, below the draft:
    - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
@@ -227,6 +229,8 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Changed elsewhere | "This item changed on another device. Check the new draft." |
 | Not in the Inbox | "This item is no longer in the Inbox." |
 | Edit still open | "Save or cancel the edit first." |
+| Card needs a change | "Fix the card first." and the first field's message, such as "Write the word or phrase." |
+| Card edited | "Your changes are saved when you approve." |
 | Item discarded | "Item discarded." with **Undo** |
 | Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
 | Pronunciation failed | "Could not play the word. Try again." |

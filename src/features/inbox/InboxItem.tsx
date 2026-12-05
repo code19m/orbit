@@ -25,7 +25,7 @@ import {
   setKind,
   splitItem,
 } from '~/data/items';
-import type { Item } from '~/data/schemas';
+import type { Item, Topic } from '~/data/schemas';
 import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
@@ -75,6 +75,20 @@ export function InboxItem() {
 
 /** A word family member's term as a key, so the same word marked twice counts once. */
 const termKey = (term: string) => term.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The learner's topics by {@link topicKey}. Two can share a key, such as "O‘zbek" and "O'zbek"
+ * made before apostrophes matched: the first counts, as the topics repository picks it
+ * (data/topics.ts).
+ */
+function topicsByKey(topics: readonly Topic[]): Map<string, Topic> {
+  const byKey = new Map<string, Topic>();
+  for (const topic of topics) {
+    const key = topicKey(topic.name);
+    if (!byKey.has(key)) byKey.set(key, topic);
+  }
+  return byKey;
+}
 
 /**
  * Where to go after this item: the item below it in the list as it was when the learner
@@ -281,9 +295,9 @@ function ItemScreen(props: { id: string }) {
     };
     // Suggested and new ones first: they start pressed. Then the learner's other topics. A
     // name that matches one of theirs (domain/topics.ts) shows as theirs.
-    const theirs = new Map(app.topics().map((topic) => [topicKey(topic.name), topic.name]));
+    const theirs = topicsByKey(app.topics());
     for (const name of [...(proposal()?.topics ?? []), ...newTopics()]) {
-      add(theirs.get(topicKey(name)) ?? name);
+      add(theirs.get(topicKey(name))?.name ?? name);
     }
     for (const topic of app.topics()) add(topic.name);
     return [...byKey.values()];
@@ -318,12 +332,12 @@ function ItemScreen(props: { id: string }) {
    */
   const chosenTopics = (): Pick<Approval, 'topicIds' | 'newTopics'> => {
     const known = app.topics();
-    const ids = new Map(known.map((topic) => [topicKey(topic.name), topic.id]));
+    const theirs = topicsByKey(known);
     const topicIds: string[] = [];
     const names: string[] = [];
     for (const topic of topicChoices()) {
       if (!selected().has(topic.key)) continue;
-      const id = ids.get(topic.key);
+      const id = theirs.get(topic.key)?.id;
       if (id === undefined) names.push(topic.name);
       else topicIds.push(id);
     }

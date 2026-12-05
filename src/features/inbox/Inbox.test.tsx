@@ -442,6 +442,33 @@ describe('Inbox item: approving', () => {
     );
   });
 
+  it('picks the first of the learner’s topics that share a name', async () => {
+    const topics = [
+      ...TOPICS,
+      { id: 't-first', name: 'Travel', createdAt: NOW },
+      { id: 't-second', name: 'travel', createdAt: NOW },
+    ];
+    const proposal: Proposal = { ...PROPOSAL, topics: ['TRAVEL'] };
+    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a', topics });
+    await approveButton();
+    // One chip, named as the first, as the topics repository finds it (data/topics.ts).
+    expect(screen.getAllByRole('button', { name: /^travel$/i })).toHaveLength(1);
+    expect(pressed('Travel')).toBe('true');
+    await userEvent.click(await approveButton());
+
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        topicIds: ['t-first'],
+        newTopics: { names: [], known: topics },
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
   it('opens the next item after approving, then the list after the last one', async () => {
     const { history, snapshot } = setup({
       inbox: [ready('a'), ready('b'), ready('c')],

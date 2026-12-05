@@ -64,7 +64,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Exercises that grow with memory strength: recognize, recall, fill the gap, use it in a sentence (AI-checked), apply a rule, answer a question.
   - Two-button grading: *Forgot* and *Remembered*.
 - Library: search, filter by kind, topic, level and state; edit or archive.
-- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, session length and new cards per session, default accent and voices, theme.
+- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, session length and new cards per session, default accent and voices, theme, and renaming or deleting topics.
 - Export of all data as JSON.
 
 **Constraints**

@@ -3,10 +3,10 @@ import {
   type DocumentReference,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDocs,
   orderBy,
   query,
-  setDoc,
   type Transaction,
   updateDoc,
   where,
@@ -38,26 +38,8 @@ function findTopic(topics: readonly Topic[], name: string): Topic | undefined {
 }
 
 /**
- * Finds a topic by name, as {@link findTopic} does, or creates it. The AI suggests names; this
- * keeps "LLMs" and "llms" from becoming two topics.
- */
-export async function ensureTopic(
-  store: UserStore,
-  topics: readonly Topic[],
-  name: string,
-  now: Date,
-): Promise<string> {
-  const clean = topicName(name);
-  const existing = findTopic(topics, clean);
-  if (existing) return existing.id;
-  const ref = doc(topicsRef(store));
-  await setDoc(ref, { name: clean, createdAt: now });
-  return ref.id;
-}
-
-/**
  * Topic ids for names, inside the caller's transaction: a known topic with the same name, as
- * {@link ensureTopic} finds it, or a new topic with an id made on this device. The new topics
+ * {@link findTopic} finds it, or a new topic with an id made on this device. The new topics
  * are written only if the transaction commits. Call it after the transaction's reads. Fails
  * for a blank name.
  */
@@ -80,8 +62,20 @@ export function topicIdsIn(
   });
 }
 
+/**
+ * Gives a topic a new name, tidied and cut as a new topic's name is. Fails for a blank name.
+ * Settings refuses a name another topic has (screens.md §9) before it calls this.
+ */
 export async function renameTopic(store: UserStore, topicId: string, name: string): Promise<void> {
   await updateDoc(topicRef(store, topicId), { name: topicName(name) });
+}
+
+const taggedWith = (topicId: string) => where('topicIds', 'array-contains', topicId);
+
+/** How many items have the topic, counted on the server (one read per 1,000 items). */
+export async function countTopicItems(store: UserStore, topicId: string): Promise<number> {
+  const counted = await getCountFromServer(query(itemsRef(store), taggedWith(topicId)));
+  return counted.data().count;
 }
 
 /**
@@ -89,9 +83,16 @@ export async function renameTopic(store: UserStore, topicId: string, name: strin
  * batches (batch.ts), because the rules' access calls limit a batch. An item and its cards
  * (at most two) are always in the same batch, so they never disagree about the topic. The
  * topic itself goes last, so an interrupted delete can simply be repeated.
+ *
+ * `onProgress` hears how many of the tagged items have lost the topic: once they are known,
+ * then after each batch.
  */
-export async function deleteTopic(store: UserStore, topicId: string): Promise<void> {
-  const tagged = where('topicIds', 'array-contains', topicId);
+export async function deleteTopic(
+  store: UserStore,
+  topicId: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<void> {
+  const tagged = taggedWith(topicId);
   const [items, cards] = await Promise.all([
     getDocs(query(itemsRef(store), tagged)),
     getDocs(query(cardsRef(store), tagged)),
@@ -105,8 +106,13 @@ export async function deleteTopic(store: UserStore, topicId: string): Promise<vo
     const itemId: unknown = card.get('itemId');
     add(typeof itemId === 'string' ? itemId : card.id, card.ref);
   }
-  await writeInBatches(store, [...byItem.values()], (batch, ref) =>
-    batch.update(ref, { topicIds: arrayRemove(topicId) }),
+  const total = byItem.size;
+  onProgress?.(0, total);
+  await writeInBatches(
+    store,
+    [...byItem.values()],
+    (batch, ref) => batch.update(ref, { topicIds: arrayRemove(topicId) }),
+    (done) => onProgress?.(done, total),
   );
   await deleteDoc(topicRef(store, topicId));
 }

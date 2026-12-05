@@ -12,7 +12,8 @@ export type SectionId =
   | 'practice'
   | 'memory'
   | 'pronunciation'
-  | 'appearance';
+  | 'appearance'
+  | 'topics';
 
 export interface Saver {
   /** The settings to show: the stored ones, with the changes still on their way. */
@@ -22,7 +23,10 @@ export interface Saver {
    * learner is told) or the app is offline (the controls say why).
    */
   save(section: SectionId, change: SettingsChange): Promise<boolean>;
-  /** A change kept on this device only, such as a voice: it is already saved. */
+  /**
+   * A change saved without this saver, such as a voice kept on this device or a topic renamed:
+   * it is already saved.
+   */
   savedHere(section: SectionId): void;
   /** The section whose last change is saved, for its quiet "Saved" status. */
   saved: Accessor<SectionId | null>;

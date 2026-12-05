@@ -1,0 +1,259 @@
+import { createEffect, createSignal, createUniqueId, Show, untrack } from 'solid-js';
+import type { Topic } from '~/data/schemas';
+import { countTopicItems, renameTopic } from '~/data/topics';
+import { LIMITS } from '~/domain/model';
+import { tidyTopicName, topicKey } from '~/domain/topics';
+import { needsConnection, SAVE_FAILED } from '~/features/common';
+import { useApp } from '~/features/context';
+import { VoiceTextField } from '~/features/voice';
+import { Button, Sheet, Skeleton, showToast } from '~/ui';
+import styles from './TopicSheets.module.css';
+
+const items = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
+
+/** What deleting does to the topic's items, once they are counted (screens.md §9). */
+function deleteNote(count: number | null): string {
+  if (count === null) return 'Its items lose this topic. Their cards stay.';
+  if (count === 0) return 'No items have this topic.';
+  if (count === 1) return '1 item loses this topic. Its cards stay.';
+  return `${count} items lose this topic. Their cards stay.`;
+}
+
+export interface RenameTopicSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The topic to rename. It stays set after the sheet closes, for the exit animation. */
+  topic: Topic | undefined;
+  /** The new name is stored; the sheet closes. */
+  onRenamed: () => void;
+}
+
+/**
+ * Renames a topic (screens.md §9). A name is tidied as a new topic's name is, and a name that
+ * another topic has, ignoring case, spaces and the kind of apostrophe, is refused: two topics
+ * with one name would read as one in every filter. Merging them is left out on purpose.
+ */
+export function RenameTopicSheet(props: RenameTopicSheetProps) {
+  const app = useApp();
+  const hintId = createUniqueId();
+  const [name, setName] = createSignal('', { ownedWrite: true });
+  // The name of the topic that already has the chosen name.
+  const [taken, setTaken] = createSignal<string | undefined>(undefined, { ownedWrite: true });
+  const [saving, setSaving] = createSignal(false);
+  // Read by the handler: the signal shows a new value only after the next flush.
+  let inFlight = false;
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+
+  // Each opening starts from the topic's stored name.
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return;
+      setName(untrack(() => props.topic?.name ?? ''));
+      setTaken(undefined);
+    },
+  );
+
+  const blank = () => tidyTopicName(name()) === '';
+
+  const save = async (event?: Event) => {
+    event?.preventDefault();
+    const topic = props.topic;
+    if (inFlight || topic === undefined || !app.online()) return;
+    const clean = tidyTopicName(name());
+    if (clean === '') return;
+    if (clean === topic.name) {
+      props.onOpenChange(false);
+      return;
+    }
+    const key = topicKey(clean);
+    const other = app.topics().find((each) => each.id !== topic.id && topicKey(each.name) === key);
+    if (other) {
+      setTaken(other.name);
+      field?.focus();
+      return;
+    }
+    inFlight = true;
+    setSaving(true);
+    try {
+      await renameTopic(app.store, topic.id, clean);
+      props.onRenamed();
+    } catch {
+      showToast({ message: SAVE_FAILED });
+    } finally {
+      inFlight = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title="Rename topic"
+      // Start in the field, not on the Close button.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        field?.focus();
+      }}
+      footer={
+        <div class={styles.footer}>
+          <Button
+            block
+            busy={saving()}
+            disabled={(!app.online() || blank()) && !saving()}
+            aria-describedby={app.online() ? undefined : hintId}
+            onClick={save}
+          >
+            Save
+          </Button>
+          <Show when={!app.online()}>
+            <p id={hintId} class={styles.hint}>
+              {needsConnection('Saving')}
+            </p>
+          </Show>
+        </div>
+      }
+    >
+      <form onSubmit={save}>
+        <VoiceTextField
+          label="Name"
+          value={name()}
+          onChange={(value) => {
+            setName(value);
+            setTaken(undefined);
+          }}
+          error={taken() === undefined ? undefined : `You already have the topic ${taken()}.`}
+          ref={(node) => {
+            field = node;
+          }}
+          maxLength={LIMITS.topicName}
+          enterKeyHint="done"
+        />
+      </form>
+    </Sheet>
+  );
+}
+
+export interface DeleteTopicSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The topic to delete. It stays set after the sheet closes, for the exit animation. */
+  topic: Topic | undefined;
+  /** How many of its items have lost the topic, while the delete runs. */
+  progress: { done: number; total: number } | null;
+  onDelete: () => void;
+}
+
+/**
+ * Asks before a topic is deleted, and says how many items lose it (screens.md §9). The items
+ * are counted when the sheet opens and again after a failed delete, which may have changed
+ * some of them. While the delete runs, the sheet shows how far it is; closing the sheet does
+ * not stop it.
+ */
+export function DeleteTopicSheet(props: DeleteTopicSheetProps) {
+  const app = useApp();
+  const hintId = createUniqueId();
+  // Undefined while counting; null when the count failed.
+  const [count, setCount] = createSignal<number | null | undefined>(undefined, {
+    ownedWrite: true,
+  });
+  const busy = () => props.progress !== null;
+  let cancel: HTMLButtonElement | undefined;
+
+  createEffect(
+    () => (props.open && !busy() ? props.topic?.id : undefined),
+    (topicId) => {
+      if (topicId === undefined) return;
+      let current = true;
+      setCount(undefined);
+      countTopicItems(app.store, topicId).then(
+        (value) => {
+          if (current) setCount(value);
+        },
+        () => {
+          if (current) setCount(null);
+        },
+      );
+      return () => {
+        current = false;
+      };
+    },
+  );
+
+  return (
+    <Sheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={`Delete the topic ${props.topic?.name ?? ''}?`}
+      // Start on Cancel, the choice that changes nothing. While the delete runs there is no
+      // Cancel, and the sheet starts on Close. The focus trap focuses a moment after the sheet
+      // opens: a sheet already closed by then, by a quick delete, takes no focus.
+      onOpenAutoFocus={(event) => {
+        if (props.open && !cancel?.isConnected) return;
+        event.preventDefault();
+        if (props.open) cancel?.focus();
+      }}
+      footer={
+        <div class={styles.footer}>
+          <div class={styles.actions}>
+            <Show when={!busy()}>
+              <Button
+                variant="secondary"
+                size="medium"
+                ref={(node: HTMLButtonElement) => {
+                  cancel = node;
+                }}
+                onClick={() => props.onOpenChange(false)}
+                class={styles.action}
+              >
+                Cancel
+              </Button>
+            </Show>
+            <Button
+              variant="danger"
+              size="medium"
+              icon="trash"
+              busy={busy()}
+              disabled={!app.online() && !busy()}
+              aria-describedby={app.online() ? undefined : hintId}
+              onClick={() => props.onDelete()}
+              class={styles.action}
+            >
+              Delete topic
+            </Button>
+          </div>
+          <Show when={!app.online()}>
+            <p id={hintId} class={styles.hint}>
+              {needsConnection('Deleting')}
+            </p>
+          </Show>
+        </div>
+      }
+    >
+      <div class={styles.body}>
+        {/* Polite: the count arrives a moment after the sheet opens. */}
+        <p class={styles.note} aria-live="polite">
+          <Show
+            when={count() !== undefined || busy()}
+            fallback={
+              <>
+                <Skeleton width="80%" />
+                <span class="visually-hidden">Counting the items</span>
+              </>
+            }
+          >
+            {deleteNote(count() ?? null)}
+          </Show>
+        </p>
+        <Show when={props.progress?.total ? props.progress : undefined}>
+          {(progress) => (
+            <p class={styles.progress} role="status">
+              Removed from {progress().done} of {items(progress().total)}.
+            </p>
+          )}
+        </Show>
+      </div>
+    </Sheet>
+  );
+}

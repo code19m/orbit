@@ -174,7 +174,7 @@ The Library ([ADR 0008](decisions/0008-online-only.md): one page of the library)
 
 - Writes that can grow (Paste many, deleting a topic) go in batches of `WRITES_PER_BATCH` = (20 − 5) / 1 = 15 writes (`data/batch.ts`): the limit, less a margin of 5 calls, divided by the calls per write. A change to the rules that adds an access call must update this count.
 - Each batch is all or nothing. The items of Paste many are independent, so when a later batch fails, the earlier ones stay saved and a `PartialSaveError` tells the app how many lines were saved. When the first batch fails, nothing was saved and the original error is passed on.
-- Deleting a topic changes each item together with its cards in one batch, so they never disagree about the topic, and removes the topic document last, so repeating an interrupted delete finishes it.
+- Deleting a topic changes each item together with its cards in one batch, so they never disagree about the topic, and removes the topic document last, so repeating an interrupted delete finishes it. It reports after each batch how many items have lost the topic, for the progress in Settings. Before it, Settings counts the topic's items with an aggregation query (`countTopicItems`), which costs one read for each 1,000 items instead of one per item.
 - Transactions stay below the limit: approval writes one item, at most two cards and at most 10 new topics, so 13 calls. Its new topics are created in the same transaction, so a refused approval leaves no empty topic behind. A split creates at most 6 questions (`splitItem` refuses more) and deletes the one it replaces, so 7 calls, and the Inbox never holds both or neither. Learn this too creates at most 12 items (a word family's limit), each only if its id is still free, so 12 calls: the ids are made once per approval, and saving again after an error never adds a word twice. A grade writes one card and one review, so 2 calls.
 - Current Firestore documentation lists no limit on the number of writes in a batch; the access calls are the binding limit.
 - **Check once on a real project**, because the emulator cannot: a Paste many of 200 lines saves every line, and approving, archiving and restoring a Master word work.
@@ -213,7 +213,7 @@ flowchart TB
 | `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
 | `/practice` | Session runner and summary (`?topic=` filter, `?ahead=1` for Practise ahead), with Practise more |
 | `/library`, `/library/:id` | Search and filters (kept in the address), item detail: level, topics, archive |
-| `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
+| `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, topics (rename, delete), export, sign out |
 
 Sign-in is not a route but a gate in front of every route: signed out, any address shows the sign-in screen, and an account that is not allowed shows a clear message. After sign-in the learner stays on the address they opened.
 

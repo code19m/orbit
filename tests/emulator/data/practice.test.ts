@@ -29,7 +29,7 @@ import {
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { userRef } from '~/data/store';
-import { deleteTopic, ensureTopic, renameTopic, topicsStream } from '~/data/topics';
+import { countTopicItems, deleteTopic, renameTopic, topicsStream } from '~/data/topics';
 import type { VocabContent } from '~/domain/content';
 import { LIMITS, Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
@@ -408,37 +408,41 @@ describe('items for practice', () => {
 });
 
 describe('topics', () => {
-  it('reuses a topic whatever its case, and keeps names tidy', async () => {
-    const first = await ensureTopic(store(), [], '  Large   language models ', NOW);
-    const topics = await nextValue(topicsStream(store()), (list) => list.length === 1);
-    expect(topics[0]?.name).toBe('Large language models');
-    expect(await ensureTopic(store(), topics, 'large language MODELS', NOW)).toBe(first);
-    await renameTopic(store(), first, 'LLMs');
-    expect(await nextValue(topicsStream(store()), (list) => list[0]?.name === 'LLMs')).toHaveLength(
-      1,
-    );
+  it('renames a topic with a tidy name', async () => {
+    await seed({ 'topics/t': storedTopic() });
+    await renameTopic(store(), 't', '  Large   language models ');
+    expect(await stored('topics/t', 'name')).toBe('Large language models');
   });
 
   it('refuses a blank topic name with a clear reason', async () => {
-    await expect(ensureTopic(store(), [], ' \n ', NOW)).rejects.toThrow('A topic needs a name.');
-    const id = await ensureTopic(store(), [], 'LLMs', NOW);
-    await expect(renameTopic(store(), id, '  ')).rejects.toThrow('A topic needs a name.');
+    await seed({ 'topics/t': storedTopic() });
+    await expect(renameTopic(store(), 't', ' \n ')).rejects.toThrow('A topic needs a name.');
+    expect(await stored('topics/t', 'name')).toBe('LLMs');
   });
 
   it('cuts a long topic name without splitting a character', async () => {
-    const name = `${'a'.repeat(LIMITS.topicName - 1)}🙂`;
-    await ensureTopic(store(), [], name, NOW);
+    await seed({ 'topics/t': storedTopic() });
+    await renameTopic(store(), 't', `${'a'.repeat(LIMITS.topicName - 1)}🙂`);
     const [topic] = await nextValue(topicsStream(store()));
     expect(topic?.name).toBe('a'.repeat(LIMITS.topicName - 1));
   });
 
-  it('deletes a topic from every item and card that has it', async () => {
+  it('deletes a topic from every item and card that has it, and says how far it is', async () => {
     const card = await approvedCard();
-    const topic = await ensureTopic(store(), [], 'LLMs', NOW);
-    await setTopics(store(), card.itemId, [topic, 'other'], retention, schedulers, NOW);
-    await deleteTopic(store(), topic);
+    await seed({ 'topics/t': storedTopic() });
+    await setTopics(store(), card.itemId, ['t', 'other'], retention, schedulers, NOW);
+    expect(await countTopicItems(store(), 't')).toBe(1);
+
+    const progress: [number, number][] = [];
+    await deleteTopic(store(), 't', (done, total) => progress.push([done, total]));
+
+    expect(progress).toEqual([
+      [0, 1],
+      [1, 1],
+    ]);
     expect((await storedItem(store(), card.itemId))?.topicIds).toEqual(['other']);
     expect((await storedCards(store(), card.itemId)).recognize?.topicIds).toEqual(['other']);
+    expect(await countTopicItems(store(), 't')).toBe(0);
     expect(await nextValue(topicsStream(store()), (topics) => topics.length === 0)).toEqual([]);
   });
 
@@ -466,7 +470,16 @@ describe('topics', () => {
     }
     await seed(docs);
 
-    await expect(deleteTopic(store(), 't')).rejects.toBeInstanceOf(PartialSaveError);
+    const progress: [number, number][] = [];
+    await expect(
+      deleteTopic(store(), 't', (done, total) => progress.push([done, total])),
+    ).rejects.toBeInstanceOf(PartialSaveError);
+    // The first batch holds five whole items (15 writes); the second one is refused.
+    expect(progress).toEqual([
+      [0, 8],
+      [5, 8],
+    ]);
+    expect(await countTopicItems(store(), 't')).toBe(3);
     for (let n = 1; n <= 8; n++) {
       const item = await stored(`items/i${n}`, 'topicIds');
       const cards = [

@@ -771,8 +771,22 @@ describe('Library list: Filters, and an empty Library', () => {
     document
       .getElementById(toggle().getAttribute('aria-controls') ?? '')
       ?.hasAttribute('data-open');
-  /** The control the page's CSS hides in an empty Library (Library.module.css). */
-  const inEmptyLibrary = (text: string) => screen.getByText(text).closest(`.${styles.empty}`);
+  /** The marker by which the page's CSS hides the filters (Library.module.css). */
+  const emptyLibrary = () => document.querySelector(`.${styles.empty}`);
+  /** Filters takes up room on the page, as on a phone; `when` decides, as the CSS would. */
+  const shownOnPhone = (when: () => boolean = () => true) =>
+    vi
+      .spyOn(toggle(), 'getClientRects')
+      .mockImplementation(() => (when() ? [new DOMRect()] : []) as unknown as DOMRectList);
+  /** A capture discarded from the Inbox: archived, never approved. */
+  const discarded = (id: string) =>
+    approved(id, 0, {
+      status: 'archived',
+      kind: null,
+      content: null,
+      level: null,
+      approvedAt: null,
+    });
 
   it('opens and closes the filters, and says how many are chosen', async () => {
     const { history } = setup({ items: [approved('regard')] });
@@ -786,23 +800,29 @@ describe('Library list: Filters, and an empty Library', () => {
     expect(filtersOpen()).toBe(true);
     await userEvent.click(chip('Grammar'));
     await userEvent.click(chip('Archived'));
-    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters 2 chosen' }));
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 2 chosen' }));
     expect(history.get()).toBe('/library?kind=grammar&state=archived');
 
     await userEvent.click(toggle());
     expect(filtersOpen()).toBe(false);
   });
 
-  it('starts with the filters open when the address chooses one, not for a search', async () => {
-    const { unmount } = setup({ path: '/library?q=regard', items: [approved('regard')] });
+  it('opens the filters when the address chooses one, not for a search or a deleted topic', async () => {
+    const first = setup({ path: '/library?q=regard', items: [approved('regard')] });
     await list();
     expect(filtersOpen()).toBe(false);
-    unmount();
+    first.unmount();
+
+    const second = setup({ path: '/library?topic=deleted', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(false);
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    second.unmount();
 
     setup({ path: '/library?level=master', items: [approved('regard')] });
     await list();
     expect(filtersOpen()).toBe(true);
-    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters 1 chosen' }));
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 1 chosen' }));
   });
 
   it('opens the filters the address chooses while the topics still load', async () => {
@@ -827,28 +847,69 @@ describe('Library list: Filters, and an empty Library', () => {
 
     // On a phone the field would open the keyboard; Filters is beside it.
     (await searchField()).blur();
-    const shown = Object.assign([new DOMRect()], { item: () => new DOMRect() });
-    vi.spyOn(toggle(), 'getClientRects').mockReturnValue(shown as unknown as DOMRectList);
+    shownOnPhone();
     await userEvent.type(await searchField(), 'zebra');
     await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
     expect(await rowTitles()).toEqual(['regard']);
     expect(document.activeElement).toBe(toggle());
   });
 
-  it('hides the filters in an empty Library, and leads to archived items when only they are left', async () => {
+  it('after Clear filters into an empty Library, focus goes to the field, as Filters hides', async () => {
+    setup({ path: '/library?q=zebra' });
+    await screen.findByRole('button', { name: 'Clear filters' });
+    shownOnPhone(() => emptyLibrary() === null);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    await vi.waitFor(async () => expect(document.activeElement).toBe(await searchField()));
+  });
+
+  it('hides the filters in an empty Library, and leads to archived cards when only they are left', async () => {
     const { unmount } = setup();
     expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
-    expect(inEmptyLibrary('Your Library is empty.')).not.toBeNull();
+    expect(emptyLibrary()).not.toBeNull();
     unmount();
 
     const { history } = setup({ items: [approved('old word', 0, { status: 'archived' })] });
-    expect(await screen.findByText('No active items.')).toBeTruthy();
-    expect(inEmptyLibrary('No active items.')).toBeNull();
+    expect(await findShown('No active items.')).toBeTruthy();
+    expect(screen.getByText('No active items.', { selector: '[role="status"]' })).toBeTruthy();
+    expect(emptyLibrary()).toBeNull();
+    shownOnPhone();
     await userEvent.click(screen.getByRole('button', { name: 'Show archived' }));
 
     expect(await rowTitles()).toEqual(['old word']);
     expect(history.get()).toBe('/library?state=archived');
-    expect(document.activeElement).toBe(await searchField());
+    // On a phone, the filters open to show the one chosen, and focus goes to Filters.
+    expect(filtersOpen()).toBe(true);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('leads to the Inbox when only discarded captures are archived, and keeps the filters for them', async () => {
+    setup({ items: [discarded('dropped')], inbox: [approved('waiting', 0, { status: 'inbox' })] });
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Inbox' })).toBeTruthy();
+    expect(screen.queryByText('No active items.')).toBeNull();
+    // The discarded capture is under Archived, where it can go back to the Inbox.
+    expect(emptyLibrary()).toBeNull();
+  });
+
+  it('shows the active list as usual when the archived items cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+      status === 'archived'
+        ? (_next, fail) => {
+            queueMicrotask(() => fail(new Error('permission-denied')));
+            return () => {};
+          }
+        : follow(() => pageOf(status, count)),
+    );
+    setup();
+
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(screen.queryByText('Could not load the Library.')).toBeNull();
+    // Archived may hold cards: the filters stay, and Archived says what failed when chosen.
+    expect(emptyLibrary()).toBeNull();
+    expect(screen.queryByText('No active items.')).toBeNull();
   });
 });
 
@@ -867,6 +928,13 @@ describe('Library item: Archive and Restore toasts', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
     expect(await screen.findByText('Item archived.')).toBeTruthy();
     await vi.waitFor(() => expect(screen.queryByText('Item restored.')).toBeNull());
+
+    // Also after the learner left the item and came back. (The mocked write stores nothing,
+    // so the item shows as active again.)
+    await userEvent.click(screen.getByRole('link', { name: 'Library' }));
+    await userEvent.click(await screen.findByRole('link', { name: /^regard/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    await vi.waitFor(() => expect(screen.getAllByText('Item archived.')).toHaveLength(1));
     expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
   });
 });

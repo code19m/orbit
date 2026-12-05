@@ -15,6 +15,7 @@ import {
   Switch,
   untrack,
 } from 'solid-js';
+import type { LibraryPage } from '~/data/items';
 import type { Card, Item } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
 import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
@@ -116,13 +117,17 @@ export function Library() {
 
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   let toggle: HTMLButtonElement | undefined;
+  const toggleShown = () => toggle !== undefined && toggle.getClientRects().length > 0;
   /**
    * For a button that leaves with the list it belongs to: the search field, or Filters where it
-   * shows (phones), since focusing the field there would open the keyboard over the list.
+   * shows (phones), since focusing the field there would open the keyboard over the list. An
+   * empty Library hides Filters once the new list settles: focus then goes to the field.
    */
   const focusTop = () => {
-    const target = toggle && toggle.getClientRects().length > 0 ? toggle : field;
-    target?.focus();
+    (toggleShown() ? toggle : field)?.focus();
+    onSettled(() => {
+      if (document.activeElement === toggle && !toggleShown()) field?.focus();
+    });
   };
   const clear = () => {
     typed = '';
@@ -136,9 +141,16 @@ export function Library() {
   };
 
   const chosen = createMemo(() => chosenFilters(filters()));
-  // Phones show the filters behind Filters (screens.md §8), open at first when the address
-  // chooses one. The address alone: the topics may still be loading.
-  const [filtersOpen, setFiltersOpen] = createSignal(untrack(() => chosenFilters(address()) > 0));
+  // Phones show the filters behind Filters (screens.md §8). They open by themselves when a filter
+  // becomes chosen without them, such as from the address or Show archived. An effect, which
+  // waits for the topics: a deleted topic in the address chooses nothing.
+  const [filtersOpen, setFiltersOpen] = createSignal(false, { ownedWrite: true });
+  createEffect(
+    () => chosen() > 0,
+    (any) => {
+      if (any) setFiltersOpen(true);
+    },
+  );
   const filtersId = createUniqueId();
   // An address this screen did not write (a link to the Library, Back) brings its own search.
   createEffect(
@@ -209,6 +221,8 @@ export function Library() {
           class={styles.toggle}
           aria-expanded={filtersOpen() ? 'true' : 'false'}
           aria-controls={filtersId}
+          // "Filters, 2 chosen": browsers put a space before a badge's own spoken label.
+          aria-label={chosen() > 0 ? `Filters, ${chosen()} chosen` : undefined}
           onClick={() => setFiltersOpen((open) => !open)}
         >
           Filters <Badge count={chosen()} label={`${chosen()} chosen`} />
@@ -382,7 +396,19 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
   return (
     <>
       <p class="visually-hidden" role="status">
-        {visible().length === 0 && !short() && filtered() ? NOTHING_MATCHES : ''}
+        <Show when={visible().length === 0 && !short()}>
+          <Show
+            when={filtered()}
+            fallback={
+              // As EmptyLibrary decides, quietly when the archived page cannot be read.
+              <Errored fallback="">
+                <Show when={hasArchivedCards(library.page('archived'))}>{NO_ACTIVE}</Show>
+              </Errored>
+            }
+          >
+            {NOTHING_MATCHES}
+          </Show>
+        </Show>
       </p>
       <Switch>
         <Match when={visible().length === 0 && !short()}>
@@ -473,19 +499,32 @@ function Due(props: { cards: Card[]; now: Date }) {
 }
 
 /**
- * No active item, and no search or filter. With archived items, lead to them. Without, the
- * Library is empty: say where cards come from, lead to the Inbox when it has some, and hide the
- * search's filters, which have nothing to choose from (Library.module.css).
+ * True when the archived page shows that the learner has archived cards: an approved item, a
+ * document that could not be read, or more items than the page holds. Captures discarded from
+ * the Inbox are archived too, but they are not cards.
+ */
+function hasArchivedCards(page: LibraryPage): boolean {
+  const approved = page.items.some((item) => item.approvedAt !== null);
+  return approved || page.read > page.items.length || page.more;
+}
+
+/**
+ * No active item, and no search or filter. With archived cards, lead to them. Without, say
+ * where cards come from and lead to the Inbox when it has some. The archived page is read only
+ * here (and in the status line beside it). A Library with no item at all, not even a discarded
+ * capture, hides the search's filters, which have nothing to choose from (Library.module.css).
+ * When the archived page cannot be read, the active list still shows, and the filters stay:
+ * Archived says what failed when the learner chooses it.
  */
 function EmptyLibrary(props: { onShowArchived: () => void }) {
-  const app = useApp();
   const library = useLibrary();
-  // Read only here: one archived document, even one that could not be read, is an item.
-  const archived = () => library.page('archived').read > 0;
-  const text = 'Approved cards appear here.';
+  const archived = () => library.page('archived');
   return (
-    <Switch>
-      <Match when={archived()}>
+    <Errored fallback={() => <NoCards empty={false} />}>
+      <Show
+        when={hasArchivedCards(archived())}
+        fallback={<NoCards empty={archived().read === 0} />}
+      >
         <EmptyState
           title={NO_ACTIVE}
           action={
@@ -494,27 +533,30 @@ function EmptyLibrary(props: { onShowArchived: () => void }) {
             </Button>
           }
         />
-      </Match>
-      <Match when={true}>
-        <div class={styles.empty}>
-          <Show
-            when={app.inbox().length > 0}
-            fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}
-          >
-            <EmptyState
-              title={EMPTY}
-              action={
-                <ButtonLink href="/inbox" variant="secondary" icon="inbox">
-                  Open Inbox
-                </ButtonLink>
-              }
-            >
-              {text}
-            </EmptyState>
-          </Show>
-        </div>
-      </Match>
-    </Switch>
+      </Show>
+    </Errored>
+  );
+}
+
+/** Say where cards come from, and lead to the Inbox when it has some. */
+function NoCards(props: { empty: boolean }) {
+  const app = useApp();
+  const text = 'Approved cards appear here.';
+  return (
+    <div class={props.empty ? styles.empty : undefined}>
+      <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
+        <EmptyState
+          title={EMPTY}
+          action={
+            <ButtonLink href="/inbox" variant="secondary" icon="inbox">
+              Open Inbox
+            </ButtonLink>
+          }
+        >
+          {text}
+        </EmptyState>
+      </Show>
+    </div>
   );
 }
 

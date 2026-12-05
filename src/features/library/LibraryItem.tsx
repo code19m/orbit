@@ -169,6 +169,7 @@ function useWrites() {
 
 function Approved(props: { item: Item }) {
   const app = useApp();
+  const library = useLibrary();
   const writes = useWrites();
   const hintId = createUniqueId();
 
@@ -246,19 +247,20 @@ function Approved(props: { item: Item }) {
       })
       .catch(() => showToast({ message: archived ? UNDO_ARCHIVE_FAILED : UNDO_RESTORE_FAILED }));
   };
-  /** The toast of the last Archive or Restore, whose Undo the next one makes stale. */
-  let toastId: number | undefined;
   const toggleArchive = async () => {
     if (!app.online()) return;
     const archiving = active.value();
     const itemId = props.item.id;
-    if (toastId !== undefined) dismissToast(toastId);
-    toastId = undefined;
+    // The toast of the last Archive or Restore: its Undo would only repeat this change.
+    const last = library.archiveToast(itemId);
+    if (last !== undefined) dismissToast(last);
+    library.setArchiveToast(itemId, undefined);
     if (!(await active.choose(!archiving))) return;
-    toastId = showToast({
+    const toastId = showToast({
       message: archiving ? ARCHIVED : RESTORED,
       action: { label: 'Undo', onAction: () => undoArchive(itemId, archiving) },
     });
+    library.setArchiveToast(itemId, toastId);
   };
 
   const archiveButton = () => (

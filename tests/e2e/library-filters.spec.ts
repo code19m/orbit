@@ -30,7 +30,7 @@ test.describe('a word and a rule', () => {
     }
     await kinds.getByRole('button', { name: 'Grammar' }).click();
     await expect(libraryRows(page)).toHaveText([/^present perfect tense/]);
-    if (isMobile) await expect(filters).toHaveAccessibleName('Filters 1 chosen');
+    if (isMobile) await expect(filters).toHaveAccessibleName('Filters, 1 chosen');
     await expectAccessible(page);
 
     // Clear filters leaves with the empty list. On a phone, focus on the field would open the

@@ -1,0 +1,155 @@
+import type { Locator, Page } from '@playwright/test';
+import {
+  choose,
+  draftCard,
+  emptyInbox,
+  goTo,
+  inboxList,
+  inboxRow,
+  openInboxItem,
+  quickCapture,
+  toast,
+} from './support/app';
+import { discardElsewhere } from './support/emulator';
+import { expect, expectAccessible, test } from './support/fixtures';
+
+/** The message that takes the place of an item that left the Inbox. */
+const gone = (page: Page, message: string): Locator =>
+  page.getByRole('main').getByRole('paragraph').filter({ hasText: message });
+
+test('an empty Inbox says how to fill it', async ({ signedIn: page }) => {
+  await goTo(page, 'Inbox');
+  await expect(emptyInbox(page)).toBeVisible();
+  await expect(
+    page.getByText('Capture a word or a question, and its card appears here.'),
+  ).toBeVisible();
+  await expectAccessible(page);
+});
+
+test('approving opens the next item, then the list, and Today counts the new cards', async ({
+  signedIn: page,
+}) => {
+  await quickCapture(page, 'serendipity');
+  await quickCapture(page, 'why is the sky blue?');
+
+  await goTo(page, 'Inbox');
+  // Newest first; each row says the kind and the state of its draft.
+  const rows = inboxList(page).getByRole('link');
+  await expect(rows).toHaveText([
+    /why is the sky blue\?\s*Question\s*Ready/,
+    /serendipity\s*Word or phrase\s*Ready/,
+  ]);
+  await expectAccessible(page);
+
+  await inboxRow(page, 'why is the sky blue?').click();
+  await expect(draftCard(page, 'why is the sky blue?')).toBeVisible();
+  await expectAccessible(page);
+
+  // The AI's level is chosen; the learner changes it, and its explanation follows.
+  await expect(page.getByRole('radio', { name: 'Recognize' })).toBeChecked();
+  await choose(page, 'Level', 'Master');
+  await expect(
+    page.getByText('Explain or use it yourself. Reviews come more often.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'New topic' }).click();
+  const newTopic = page.getByRole('dialog', { name: 'New topic' });
+  await newTopic.getByRole('textbox', { name: 'Name' }).fill('Science');
+  await newTopic.getByRole('button', { name: 'Add topic' }).click();
+  await expect(newTopic).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Science', pressed: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Approve' }).click();
+
+  // The item below opens; the new topic is now one of the learner's, not chosen for this one.
+  await expect(draftCard(page, 'serendipity')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Science', pressed: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Approve' }).click();
+
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(emptyInbox(page)).toBeVisible();
+  // Approved items leave the history: Back does not return to them.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/inbox$/);
+
+  await goTo(page, 'Today');
+  await expect(page.getByText(/^2 cards · about \d+ min$/)).toBeVisible();
+  await expect(page.getByText('2 new', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Science' }).click();
+  await expect(page.getByText(/^1 card · about \d+ min$/)).toBeVisible();
+  await expect(page.getByText('1 new', { exact: true })).toBeVisible();
+});
+
+test('Discard opens the list, and Undo brings the item back', async ({ signedIn: page }) => {
+  await quickCapture(page, 'ephemeral');
+  await openInboxItem(page, 'ephemeral');
+
+  await page.getByRole('button', { name: 'More actions' }).click();
+  const discard = page.getByRole('menuitem', { name: 'Discard' });
+  await expect(discard).toBeVisible();
+  // The open menu hides the page from screen readers with aria-hidden while it keeps focus:
+  // Tab cannot leave it, so axe's aria-hidden-focus does not apply here.
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('menu').and(page.locator(':focus-within'))).toBeVisible();
+  await expectAccessible(page, { falsePositives: ['aria-hidden-focus'] });
+  await discard.click();
+
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(emptyInbox(page)).toBeVisible();
+  await toast(page, 'Item discarded.').getByRole('button', { name: 'Undo' }).click();
+  await expect(inboxRow(page, 'ephemeral')).toBeVisible();
+});
+
+test('Draft again writes a new card and says when it is ready', async ({ signedIn: page }) => {
+  await quickCapture(page, 'resilient');
+  await goTo(page, 'Inbox');
+  // Opened once its first draft is ready, so the item has nothing to announce yet.
+  await expect(inboxRow(page, 'resilient')).toContainText('Ready');
+  await inboxRow(page, 'resilient').click();
+  await expect(draftCard(page, 'resilient')).toBeVisible();
+  // While the AI writes, a second status says so; once done, only the announcement is left.
+  const statuses = page.getByRole('main').getByRole('status');
+  await expect(statuses).toHaveText(['']);
+
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Draft again' }).click();
+
+  await expect(statuses).toHaveText(['The card is ready.']);
+  await expect(draftCard(page, 'resilient')).toBeVisible();
+});
+
+test('a draft the AI could not write says why and offers Try again', async ({ signedIn: page }) => {
+  // The fake AI fails every text that contains "[fail]", as a busy AI would.
+  await quickCapture(page, 'stubborn [fail]');
+  await goTo(page, 'Inbox');
+  await expect(inboxRow(page, 'stubborn [fail]')).toContainText('Waiting to retry');
+
+  await inboxRow(page, 'stubborn [fail]').click();
+
+  const draft = page.getByRole('region', { name: 'Draft' });
+  await expect(draft.getByText('Waiting to retry')).toBeVisible();
+  await expect(draft.getByText('The AI is busy. Try again later.')).toBeVisible();
+  await expect(draft.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled();
+});
+
+test('an item handled on another device says so', async ({ signedIn: page, learner }) => {
+  await quickCapture(page, 'serendipity');
+  await openInboxItem(page, 'serendipity');
+  const itemId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+
+  await discardElsewhere(learner, itemId);
+
+  await expect(gone(page, 'This item was handled on another device.')).toBeVisible();
+  await expect(page.getByRole('main').getByRole('status')).toHaveText(
+    'This item was handled on another device.',
+  );
+  await expect(page.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await page.getByRole('main').getByRole('link', { name: 'Back to Inbox' }).click();
+  await expect(emptyInbox(page)).toBeVisible();
+
+  // An old address of the item, opened later.
+  await page.goto(`/inbox/${itemId}`);
+  await expect(gone(page, 'This item is no longer in the Inbox.')).toBeVisible();
+});

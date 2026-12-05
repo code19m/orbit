@@ -1174,11 +1174,6 @@ describe('Library item: Edit', () => {
   };
 
   it('saves the card as tidied and shows it at once; Undo puts back the card it replaced', async () => {
-    const before = { ...STORED, notes: 'Saved on the phone meanwhile.' };
-    vi.mocked(updateContent).mockImplementationOnce(async () => ({
-      kind: 'vocab',
-      content: before,
-    }));
     setup({ path: '/library/regard', items: [regard()] });
     const user = userEvent.setup();
     await openEdit(user);
@@ -1209,19 +1204,91 @@ describe('Library item: Edit', () => {
     change({ items: [regard({ content: { ...STORED, examples: ['Changed elsewhere.'] } })] });
     expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
 
-    // Undo puts back what the save replaced as it was stored then, which another device had
-    // changed after this screen read it.
+    // Undo puts back what the save replaced, as it was stored then.
     vi.mocked(updateContent).mockRejectedValueOnce(new Error('offline'));
     await user.click(within(await toast('Card saved.')).getByRole('button', { name: 'Undo' }));
     expect(vi.mocked(updateContent)).toHaveBeenLastCalledWith(
       STORE,
       'regard',
-      { kind: 'vocab', content: before },
+      { kind: 'vocab', content: STORED },
       NOW,
     );
     expect(
       await screen.findByText('Could not undo. You can edit the card in the Library.'),
     ).toBeTruthy();
+  });
+
+  it('never writes back a card another device changed unless the learner typed, and then says so', async () => {
+    const elsewhere = { ...STORED, examples: ['Changed elsewhere.'] };
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+
+    // Nothing typed: Save closes the fields and writes nothing; the other device's card shows.
+    await openEdit(user);
+    change({ items: [regard({ content: elsewhere })] });
+    await user.click(button('Save'));
+    expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+
+    // Nor does Cancel say that words were dropped.
+    await openEdit(user);
+    change({ items: [regard()] });
+    await user.keyboard('{Escape}');
+    expect(await findShown(EXAMPLE)).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.queryByRole('status', { name: 'Changes discarded.' })).toBeNull();
+
+    // Typed: the save replaces the other device's change (last write wins), and says so;
+    // Undo brings that change back.
+    await openEdit(user);
+    change({ items: [regard({ content: elsewhere })] });
+    await user.type(exampleField(), ' Always.');
+    await user.click(button('Save'));
+    expect(vi.mocked(updateContent)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: { ...STORED, examples: [EDITED] } },
+      NOW,
+    );
+    const said = await toast('Card saved. It replaced changes from another device.');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    expect(vi.mocked(updateContent)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: elsewhere },
+      NOW,
+    );
+  });
+
+  it('keeps the fields waiting for a save that runs on after the learner left and came back', async () => {
+    const saving = deferred();
+    vi.mocked(updateContent).mockImplementationOnce(async () => {
+      await saving.promise;
+      return { kind: 'vocab', content: STORED };
+    });
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+    await user.click(button('Save'));
+
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    await user.click(await screen.findByRole('link', { name: /^regard/ }));
+    expect((await findExampleField()).disabled).toBe(true);
+    expect(button('Save').getAttribute('aria-busy')).toBe('true');
+    expect(button('Cancel').disabled).toBe(true);
+    // A second save, or a Cancel, waits for the first save to end.
+    await user.click(button('Save'));
+    pressKey('Enter', { ctrlKey: true }, button('Save'));
+    pressKey('Escape', {}, button('Save'));
+    flush();
+    expect(exampleField().value).toBe(EDITED);
+    expect(vi.mocked(updateContent)).toHaveBeenCalledTimes(1);
+
+    saving.settle();
+    await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: 'Example 1' })).toBeNull());
+    expect(await toast('Card saved.')).toBeTruthy();
+    expect(vi.mocked(updateContent)).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the fields and the words when saving fails, and focus goes back to them', async () => {
@@ -1343,6 +1410,8 @@ describe('Library item: Edit', () => {
     );
     expect(history.get()).toBe('/library/regard');
     expect((await findExampleField()).value).toBe(EDITED);
+    // The item's screen loaded first; then focus went into the fields, not to the page.
+    await vi.waitFor(() => expect(document.activeElement).toBe(termField()));
   });
 
   it('waits for a connection to edit or to save, and keeps what was typed', async () => {

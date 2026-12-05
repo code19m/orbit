@@ -90,13 +90,32 @@ export interface LibrarySession {
   rows: Accessor<Rows>;
   setRows(rows: Rows): void;
   /**
-   * The open edit of an item's card, as the learner has typed it so far; undefined when its
-   * card is not being edited (screens.md §8, Edit). An edit stays open while the learner is on
-   * other screens, until it is saved or cancelled, and ends with the session at sign-out.
+   * The open edit of an item's card; undefined when its card is not being edited (screens.md
+   * §8, Edit). An edit stays open while the learner is on other screens, until it is saved or
+   * cancelled, and ends with the session at sign-out.
    */
-  edit(itemId: string): CardContent | undefined;
+  edit(itemId: string): OpenEdit | undefined;
   /** Opens or changes the edit of an item's card; null closes it. */
-  setEdit(itemId: string, card: CardContent | null): void;
+  setEdit(itemId: string, edit: OpenEdit | null): void;
+  /**
+   * Asks the item's screen to move focus into the edit's fields when it shows them next, such
+   * as after Undo of Cancel from another screen. {@link takeEditFocus} answers once.
+   */
+  focusEdit(itemId: string): void;
+  takeEditFocus(itemId: string): boolean;
+}
+
+/** An edit of an item's card in the Library. */
+export interface OpenEdit {
+  /** The fields, as the learner has typed them so far. */
+  card: CardContent;
+  /**
+   * The card as stored when the fields opened. Save and Cancel compare the fields to it, not
+   * to the card stored now, which another device may have changed meanwhile.
+   */
+  from: CardContent;
+  /** True while a save of it runs, also when the learner left the screen that started it. */
+  saving: boolean;
 }
 
 /** One listener for the cards of up to {@link ITEMS_PER_CARD_QUERY} items. */
@@ -123,7 +142,9 @@ export function createLibrarySession(store: UserStore): LibrarySession {
   const owner = getOwner();
   const pages = new Map<LibraryStatus, Listing>();
   const [rows, setRows] = createSignal<Rows>({ key: '', count: PAGE_SIZE });
-  const [edits, setEdits] = createSignal<ReadonlyMap<string, CardContent>>(new Map());
+  const [edits, setEdits] = createSignal<ReadonlyMap<string, OpenEdit>>(new Map());
+  // Plain: read once, when the item's screen shows the edit.
+  const focusing = new Set<string>();
   // How many screens keep every status followed as it is.
   let staying = 0;
 
@@ -262,14 +283,16 @@ export function createLibrarySession(store: UserStore): LibrarySession {
     rows,
     setRows,
     edit: (itemId) => edits().get(itemId),
-    setEdit(itemId, card) {
+    setEdit(itemId, edit) {
       setEdits((open) => {
         const next = new Map(open);
-        if (card === null) next.delete(itemId);
-        else next.set(itemId, card);
+        if (edit === null) next.delete(itemId);
+        else next.set(itemId, edit);
         return next;
       });
     },
+    focusEdit: (itemId) => void focusing.add(itemId),
+    takeEditFocus: (itemId) => focusing.delete(itemId),
   };
 }
 

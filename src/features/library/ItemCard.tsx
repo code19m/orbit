@@ -1,18 +1,19 @@
 import { useNavigate } from '@solidjs/router';
-import { createMemo, createUniqueId, flush, Show } from 'solid-js';
+import { createMemo, createUniqueId, flush, onSettled, Show } from 'solid-js';
 import { updateContent } from '~/data/items';
 import type { Item, KindContent } from '~/data/schemas';
-import { type CardContent, checkContent, sameContent } from '~/domain/edit';
+import { checkContent, sameContent } from '~/domain/edit';
 import { CardEditor, CardView, fixCardHint, focusFirstIssue, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { BottomBar, Button, Surface, showToast } from '~/ui';
 import { createChoice } from './choice';
 import styles from './LibraryItem.module.css';
-import { useLibrary } from './session';
+import { type OpenEdit, useLibrary } from './session';
 
 /** Messages from screens.md §11. */
 const SAVED = 'Card saved.';
+const SAVED_OVER = 'Card saved. It replaced changes from another device.';
 const DISCARDED = 'Changes discarded.';
 /** Undo runs once the toast is gone, maybe from another screen: say where to finish by hand. */
 const UNDO_SAVE_FAILED = 'Could not undo. You can edit the card in the Library.';
@@ -31,7 +32,9 @@ export interface ItemCardProps {
  * its place, as in the Inbox (CardEditor), with Save and Cancel in a bar that stays in reach
  * while the fields scroll. The edit lives in the Library session, so it stays open while the
  * learner is on other screens. Save stores the card as checked and tidied (domain/edit.ts) and
- * shows it at once; Undo puts back the card the save replaced.
+ * shows it at once; Undo puts back the card the save replaced. Save and Cancel compare the
+ * fields to the card they opened from, so an edit left as it was never writes back a card that
+ * another device changed meanwhile.
  */
 export function ItemCard(props: ItemCardProps) {
   const app = useApp();
@@ -59,18 +62,23 @@ export function ItemCard(props: ItemCardProps) {
   // Checked as the editor checks it, so the hint names the field that Save goes to.
   const check = createMemo(() => {
     const edited = edits();
-    return edited ? checkContent(edited, app.settings().translationLanguages) : undefined;
+    return edited ? checkContent(edited.card, app.settings().translationLanguages) : undefined;
   });
-  /** Saving the edit would change the card, or the edit still needs a change. */
+  /** A save of the edit runs, maybe started before the learner left this screen and came back. */
+  const saving = () => card.saving() || edits()?.saving === true;
+  /** The fields differ from the card they opened from, or still need a change. */
   const changed = () => {
     const result = check();
-    return result !== undefined && !(result.ok && sameContent(result.card, card.value()));
+    const from = edits()?.from;
+    return result !== undefined && !(result.ok && from && sameContent(result.card, from));
   };
 
-  /** The fields open where the card was, and the learner starts in the first one. */
+  /** The learner starts in the first field. */
+  const focusFirstField = () => fields?.querySelector<HTMLElement>('input, textarea')?.focus();
+  /** The fields open where the card was, with focus in them. */
   const focusFields = () => {
     flush();
-    fields?.querySelector<HTMLElement>('input, textarea')?.focus();
+    focusFirstField();
   };
   /** The fields leave the page: focus goes back to Edit card, not to the page. */
   const close = (itemId: string) => {
@@ -81,19 +89,23 @@ export function ItemCard(props: ItemCardProps) {
 
   const edit = () => {
     if (!app.online()) return;
-    library.setEdit(props.item.id, card.value());
+    const from = card.value();
+    library.setEdit(props.item.id, { card: from, from, saving: false });
     focusFields();
   };
 
-  /** Undo of Cancel: the edit opens again as it was, on its item's screen. */
-  const reopen = (itemId: string, open: CardContent) => {
-    library.setEdit(itemId, open);
+  /**
+   * Undo of Cancel: the edit opens again as it was, on its item's screen, which may have to
+   * load first, so that screen moves focus into the fields when it shows them.
+   */
+  const reopen = (itemId: string, open: OpenEdit) => {
+    library.setEdit(itemId, { ...open, saving: false });
+    library.focusEdit(itemId);
     navigate(`/library/${encodeURIComponent(itemId)}`);
-    focusFields();
   };
   const cancel = () => {
     const open = edits();
-    if (inFlight || open === undefined) return;
+    if (inFlight || open === undefined || open.saving) return;
     const lost = changed();
     const itemId = props.item.id;
     close(itemId);
@@ -113,15 +125,18 @@ export function ItemCard(props: ItemCardProps) {
   };
   const save = async () => {
     const result = check();
-    if (inFlight || !app.online() || result === undefined) return;
+    const open = edits();
+    if (inFlight || !app.online() || result === undefined || open === undefined) return;
+    if (open.saving) return;
     // While the card needs a change, Save goes to the first field to fix, as Done does.
     if (!result.ok) {
       if (fields) focusFirstIssue(fields);
       return;
     }
     const itemId = props.item.id;
-    // Nothing changed: nothing to save, as for an edit of the capture in the Inbox.
-    if (sameContent(result.card, card.value())) {
+    // Nothing changed since the fields opened, or the card already says it: nothing to save,
+    // as for an edit of the capture in the Inbox. A change from another device stays.
+    if (sameContent(result.card, open.from) || sameContent(result.card, card.value())) {
       close(itemId);
       return;
     }
@@ -129,9 +144,12 @@ export function ItemCard(props: ItemCardProps) {
     // such as the field the learner saved from with ⌘/Ctrl+Enter.
     const focused = document.activeElement;
     inFlight = true;
+    library.setEdit(itemId, { ...open, saving: true });
     const saved = await card.choose(result.card);
     inFlight = false;
     if (!saved) {
+      const still = library.edit(itemId);
+      if (still) library.setEdit(itemId, { ...still, saving: false });
       // The fields are on again, with the learner's words: focus that went with them returns.
       flush();
       const lost = document.activeElement === null || document.activeElement === document.body;
@@ -140,8 +158,11 @@ export function ItemCard(props: ItemCardProps) {
     }
     const previous = replaced;
     close(itemId);
+    // Another device changed the card after the fields opened: the save replaced that change
+    // (last write wins), so say so; Undo brings it back.
+    const over = previous !== null && !sameContent(previous, open.from);
     showToast({
-      message: SAVED,
+      message: over ? SAVED_OVER : SAVED,
       action: previous ? { label: 'Undo', onAction: () => undoSave(itemId, previous) } : undefined,
     });
   };
@@ -189,50 +210,59 @@ export function ItemCard(props: ItemCardProps) {
           </Surface>
         }
       >
-        {(open) => (
-          // biome-ignore lint/a11y/noStaticElementInteractions: it takes no focus itself; key presses in its fields and buttons bubble here, as in the Inbox's capture form.
-          <div class={styles.editing} onKeyDown={onKeyDown}>
-            <Surface class={styles.card}>
-              <div
-                ref={(node) => {
-                  fields = node;
-                }}
-              >
-                {/* No heading above the fields but the screen's: its sections are level 2. */}
-                <CardEditor
-                  card={open()}
-                  onChange={(next) => library.setEdit(props.item.id, next)}
-                  headingLevel={2}
-                  disabled={card.saving()}
-                />
-              </div>
-            </Surface>
-            <BottomBar class={styles.bar}>
-              <div class={styles.barActions}>
-                <Button variant="secondary" disabled={card.saving()} onClick={cancel}>
-                  Cancel
-                </Button>
-                <Button
-                  class={styles.save}
-                  icon="check"
-                  busy={card.saving()}
-                  disabled={!app.online() && !card.saving()}
-                  aria-describedby={hint() ? hintId : undefined}
-                  onClick={() => void save()}
+        {(open) => {
+          // Undo of Cancel from another screen asked for focus in the fields once they show.
+          onSettled(() => {
+            if (library.takeEditFocus(props.item.id)) focusFirstField();
+          });
+          return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: it takes no focus itself; key presses in its fields and buttons bubble here, as in the Inbox's capture form.
+            <div class={styles.editing} onKeyDown={onKeyDown}>
+              <Surface class={styles.card}>
+                <div
+                  ref={(node) => {
+                    fields = node;
+                  }}
                 >
-                  Save
-                </Button>
-              </div>
-              <Show when={hint()}>
-                {(text) => (
-                  <p id={hintId} class={styles.hint}>
-                    {text()}
-                  </p>
-                )}
-              </Show>
-            </BottomBar>
-          </div>
-        )}
+                  {/* No heading above the fields but the screen's: its sections are level 2. */}
+                  <CardEditor
+                    card={open().card}
+                    onChange={(next) => {
+                      const edit = edits();
+                      if (edit) library.setEdit(props.item.id, { ...edit, card: next });
+                    }}
+                    headingLevel={2}
+                    disabled={saving()}
+                  />
+                </div>
+              </Surface>
+              <BottomBar class={styles.bar}>
+                <div class={styles.barActions}>
+                  <Button variant="secondary" disabled={saving()} onClick={cancel}>
+                    Cancel
+                  </Button>
+                  <Button
+                    class={styles.save}
+                    icon="check"
+                    busy={saving()}
+                    disabled={!app.online() && !saving()}
+                    aria-describedby={hint() ? hintId : undefined}
+                    onClick={() => void save()}
+                  >
+                    Save
+                  </Button>
+                </div>
+                <Show when={hint()}>
+                  {(text) => (
+                    <p id={hintId} class={styles.hint}>
+                      {text()}
+                    </p>
+                  )}
+                </Show>
+              </BottomBar>
+            </div>
+          );
+        }}
       </Show>
     </div>
   );

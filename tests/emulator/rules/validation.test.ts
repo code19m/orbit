@@ -105,6 +105,9 @@ describe('items', () => {
       await assertSucceeds(
         updateDoc(doc(db, path), { content: { term: 'regards' }, updatedAt: new Date() }),
       );
+      // Null on an archived item is the one write only this rule refuses: the general check
+      // lets null through, and an active item needs content anyway. Other values that are not
+      // a map fail the general check too.
       await assertFails(updateDoc(doc(db, path), { content: null }));
       await assertFails(updateDoc(doc(db, path), { content: 'regards' }));
     },

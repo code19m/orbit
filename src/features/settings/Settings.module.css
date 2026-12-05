@@ -10,6 +10,13 @@
   color: var(--color-ink-2);
 }
 
+/* Lines up with the group titles below it. */
+.offline {
+  padding: 0 var(--space-1);
+  font-size: var(--text-small);
+  color: var(--color-ink-2);
+}
+
 .action {
   display: flex;
   flex-direction: column;

@@ -20,6 +20,8 @@ import { Translations } from './Translations';
 
 const EXPORT_FAILED = 'Could not export your data. Try again.';
 const SIGN_OUT_FAILED = 'Could not sign out. Try again in a moment.';
+/** Said once at the top of the page while offline; each group repeats it for screen readers. */
+const OFFLINE = 'No connection. Saving and exporting need the internet.';
 
 const MINUTE_OPTIONS = SESSION_MINUTES.map((minutes) => ({
   value: String(minutes),
@@ -47,6 +49,11 @@ export function Settings() {
   const saver = createSaver(app);
   return (
     <div class={styles.page}>
+      <Show when={!app.online()}>
+        <p class={styles.offline}>{OFFLINE}</p>
+      </Show>
+      {/* The groups that show settings wait for the stored ones, never the defaults
+          (settingsStream). Export and Sign out need no settings, so they work meanwhile. */}
       <Loading fallback={<SettingsSkeleton />}>
         <Translations saver={saver} />
         <AboutMe saver={saver} />
@@ -54,9 +61,9 @@ export function Settings() {
         <MemoryTargets saver={saver} />
         <Pronunciation saver={saver} />
         <Appearance saver={saver} />
-        <YourData />
-        <Account />
       </Loading>
+      <YourData />
+      <Account />
     </div>
   );
 }
@@ -227,9 +234,11 @@ function YourData() {
         </Button>
         <p class={styles.note}>A JSON file with everything you saved.</p>
       </div>
+      {/* ADR 0005 and ADR 0012: what Google's terms for its free tier allow. */}
       <p class={styles.note}>
         The text you capture, About me and voice clips are sent to Google's Gemini API to write and
-        check cards.
+        check cards. On the free tier that Orbit uses, Google may use them to improve its products,
+        and human reviewers may read them.
       </p>
     </Section>
   );

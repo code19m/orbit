@@ -197,12 +197,14 @@ Grouped on one page, each change saved at once (no Save button). The group whose
    - A browser without speech: "This browser cannot play words aloud, so pronunciation is not available here." The accent stays; voices, samples and speed are hidden.
    - A sample that fails: "Could not play the sample. Try another voice."
 6. **Appearance:** theme (System · Light · Dark). The line under it says what the chosen theme does: "Orbit follows the light or dark setting of your device.", "Orbit stays light, whatever your device's setting." or "Orbit stays dark, whatever your device's setting." A new theme shows at once, even while an earlier change is still being saved, and stays when the learner leaves Settings before it is stored.
-7. **Your data:** **Export all data** downloads `orbit-export-YYYY-MM-DD.json` ("A JSON file with everything you saved."), and the privacy note: "The text you capture, About me and voice clips are sent to Google's Gemini API to write and check cards." A failed export: "Could not export your data. Try again."
+7. **Your data:** **Export all data** downloads `orbit-export-YYYY-MM-DD.json` ("A JSON file with everything you saved."), and the privacy note ([ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md), [ADR 0012](decisions/0012-voice-input-and-pronunciation.md)): "The text you capture, About me and voice clips are sent to Google's Gemini API to write and check cards. On the free tier that Orbit uses, Google may use them to improve its products, and human reviewers may read them." A failed export: "Could not export your data. Try again."
 8. **Account:** "Signed in as" the email and **Sign out**. A failed sign-out: "Could not sign out. Try again in a moment."
 
 **Saving.** Writes go one at a time, in the order of the changes; changes made while one is on its way are sent together next, so quick clicks end with the last choice stored. A failed save shows "Could not save. Try again." and the control shows the stored value again.
 
-**Offline.** Each group that saves says "No connection. Saving needs the internet." under its title, and its controls are disabled; Your data says "No connection. Exporting needs the internet." Voices, samples and Sign out still work.
+**Loading.** Until the stored settings arrive from the server, the groups that show them are skeletons, never the defaults: a change made from the defaults, such as a list of languages, would replace the learner's own (architecture.md §3, first values). Your data and Account need no settings, so they work meanwhile. Started without a connection, the skeletons stay until it returns.
+
+**Offline.** One line at the top says "No connection. Saving and exporting need the internet.", and the controls that save or export are disabled. Each group repeats its own reason for screen readers only, so a learner who jumps to a group by its heading hears why: "No connection. Saving needs the internet." (Your data: "No connection. Exporting needs the internet."). Voices, samples and Sign out still work.
 
 ## 10. Keyboard shortcuts (laptop)
 

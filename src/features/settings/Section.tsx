@@ -8,7 +8,11 @@ export interface SectionProps {
   title: string;
   /** Shows the quiet "Saved" status: the last change here is stored. */
   saved?: boolean | undefined;
-  /** Why the section's actions wait while offline, shown under the title then. */
+  /**
+   * Why the section's actions wait while offline. The page says it once on screen (Settings);
+   * each section repeats it for screen readers only, so a learner who jumps to a section by
+   * its heading hears why its controls are disabled.
+   */
   offline?: string | undefined;
   children: JSX.Element;
 }
@@ -34,7 +38,7 @@ export function Section(props: SectionProps) {
         </p>
       </div>
       <Show when={props.offline !== undefined && !app.online()}>
-        <p class={styles.offline}>{props.offline}</p>
+        <p class="visually-hidden">{props.offline}</p>
       </Show>
       <Surface class={styles.body}>{props.children}</Surface>
     </section>

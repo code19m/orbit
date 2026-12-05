@@ -1,8 +1,10 @@
-import type { Firestore } from 'firebase/firestore';
+import { disableNetwork, enableNetwork, type Firestore, onSnapshot } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
 import { captureItem, itemStream, itemsStream } from '~/data/items';
 import type { Source } from '~/data/live';
-import type { UserStore } from '~/data/store';
+import { settingsStream, updateSettings } from '~/data/settings';
+import { type UserStore, userRef } from '~/data/store';
+import { DEFAULT_SETTINGS, type Settings } from '~/domain/settings';
 import { NOW } from '../fixtures';
 import { nextValue, useStore } from './store';
 
@@ -59,5 +61,60 @@ describe('list listeners', () => {
     await until(() => ids().at(-1)?.[0] === third);
     inbox.stop();
     expect(ids()).toEqual([[], [first], [second, first], [third, second, first]]);
+  });
+});
+
+describe('the settings listener', () => {
+  it('waits for the server, so a start without a connection never shows the defaults', async () => {
+    await updateSettings(store(), { theme: 'dark', translationLanguages: ['de'] }, NOW);
+    // The laptop's cache does not hold the settings, and it starts without a connection.
+    const laptop = otherDevice();
+    await disableNetwork(laptop.db);
+    const values: Settings[] = [];
+    const errors: unknown[] = [];
+    const stop = settingsStream(laptop)(
+      (value) => values.push(value),
+      (error) => errors.push(error),
+    );
+    try {
+      // Firestore answers from its cache once it knows it is offline: the defaults.
+      const cached = await new Promise<boolean>((resolve) => {
+        const stopCached = onSnapshot(userRef(laptop), (snapshot) => {
+          stopCached();
+          resolve(snapshot.metadata.fromCache && !snapshot.exists());
+        });
+      });
+      expect(cached).toBe(true);
+      expect(values).toEqual([]);
+
+      await enableNetwork(laptop.db);
+      await until(() => values.length > 0);
+      expect(values).toEqual([
+        { ...DEFAULT_SETTINGS, theme: 'dark', translationLanguages: ['de'] },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
+
+  it('passes on new settings only when they change, not when a write is confirmed', async () => {
+    const settings = await follow(settingsStream(store()));
+    await updateSettings(store(), { theme: 'dark' }, NOW);
+    await until(() => settings.values.at(-1)?.theme === 'dark');
+    // A later write gives a metadata-only snapshot for the one before time to arrive.
+    await updateSettings(store(), { accent: 'uk' }, later(1));
+    await until(() => settings.values.at(-1)?.accent === 'uk');
+    await updateSettings(store(), { speechRate: 1.2 }, later(2));
+    await until(() => settings.values.at(-1)?.speechRate === 1.2);
+    settings.stop();
+    expect(
+      settings.values.map(({ theme, accent, speechRate }) => [theme, accent, speechRate]),
+    ).toEqual([
+      ['system', 'us', 1],
+      ['dark', 'us', 1],
+      ['dark', 'uk', 1],
+      ['dark', 'uk', 1.2],
+    ]);
   });
 });

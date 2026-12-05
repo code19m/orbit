@@ -97,13 +97,9 @@ test('without a connection, changes wait and say why; signing out still works', 
   await context.setOffline(true);
 
   await expect(noConnection(page)).toBeVisible();
-  for (const title of ['Translations', 'About me', 'Practice', 'Memory targets', 'Appearance']) {
-    await expect(
-      group(page, title).getByText('No connection. Saving needs the internet.'),
-    ).toBeVisible();
-  }
+  // Said once; each group's own reason is for screen readers only (Settings.test.tsx).
   await expect(
-    group(page, 'Your data').getByText('No connection. Exporting needs the internet.'),
+    page.getByText('No connection. Saving and exporting need the internet.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Russian' })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'About me' })).toBeDisabled();
@@ -115,7 +111,7 @@ test('without a connection, changes wait and say why; signing out still works', 
   await context.setOffline(false);
 
   await expect(noConnection(page)).toBeHidden();
-  await expect(page.getByText('No connection. Saving needs the internet.')).toHaveCount(0);
+  await expect(page.getByText(/^No connection\./)).toHaveCount(0);
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeEnabled();
 
   await context.setOffline(true);

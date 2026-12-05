@@ -37,12 +37,6 @@
   }
 }
 
-.offline {
-  padding: 0 var(--space-1);
-  font-size: var(--text-meta);
-  color: var(--color-ink-2);
-}
-
 .body {
   display: flex;
   flex-direction: column;

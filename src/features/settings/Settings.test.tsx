@@ -150,16 +150,28 @@ afterEach(() => {
 failOnStrictReads();
 
 describe('Settings: loading', () => {
-  it('shows the shape of the page until the settings arrive', async () => {
+  it('shows the shape of the groups until the stored settings arrive', async () => {
     let arrive = () => {};
-    setup({ loading: new Promise<void>((resolve) => (arrive = resolve)) });
+    const { signOut } = setup({
+      settings: { theme: 'dark' },
+      loading: new Promise<void>((resolve) => (arrive = resolve)),
+    });
 
-    expect(screen.getByRole('status').textContent).toBe('Loading');
+    expect(screen.getByText('Loading')).toBeTruthy();
+    // No control shows a setting yet, so none can be changed from the defaults.
     expect(screen.queryByRole('region', { name: 'Translations' })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    // Export and Sign out need no settings.
+    expect(
+      (screen.getByRole('button', { name: 'Export all data' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
 
     arrive();
     expect(await screen.findByRole('region', { name: 'Translations' })).toBeTruthy();
-    expect(radio('10 min').checked).toBe(true);
+    expect(screen.queryByText('Loading')).toBeNull();
+    expect(radio('Dark').checked).toBe(true);
   });
 });
 
@@ -716,8 +728,28 @@ describe('Settings: offline', () => {
     setOnline(false);
     flush();
 
-    expect(screen.getAllByText('No connection. Saving needs the internet.')).toHaveLength(6);
-    expect(screen.getByText('No connection. Exporting needs the internet.')).toBeTruthy();
+    // Said once on screen; each group repeats its reason for screen readers only.
+    const shown = (text: string) =>
+      screen.queryAllByText(text).filter((node) => !node.classList.contains('visually-hidden'));
+    expect(shown('No connection. Saving and exporting need the internet.')).toHaveLength(1);
+    expect(shown('No connection. Saving needs the internet.')).toEqual([]);
+    expect(shown('No connection. Exporting needs the internet.')).toEqual([]);
+    for (const title of [
+      'Translations',
+      'About me',
+      'Practice',
+      'Memory targets',
+      'Pronunciation',
+      'Appearance',
+    ]) {
+      expect(
+        within(group(title)).getByText('No connection. Saving needs the internet.'),
+      ).toBeTruthy();
+    }
+    expect(
+      within(group('Your data')).getByText('No connection. Exporting needs the internet.'),
+    ).toBeTruthy();
+    expect(within(group('Account')).queryByText(/No connection/)).toBeNull();
     expect(radio('Dark').disabled).toBe(true);
     expect(radio('UK').disabled).toBe(true);
     expect(aboutMe().disabled).toBe(true);

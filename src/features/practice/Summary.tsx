@@ -12,9 +12,13 @@ export interface SummaryProps {
   onMore: () => void;
 }
 
-/** "14 cards. You remembered 11." */
+/**
+ * "14 cards. You remembered 11." None counts when the learner stopped before the first grade,
+ * when every card was skipped (practised on another device, or unreadable), or when a grade was
+ * not saved.
+ */
 function numbers(outcome: Outcome): string {
-  if (outcome.cards === 0) return 'No cards were graded.';
+  if (outcome.cards === 0) return 'No cards were counted.';
   const cards = outcome.cards === 1 ? '1 card' : `${outcome.cards} cards`;
   return `${cards}. You remembered ${outcome.remembered}.`;
 }

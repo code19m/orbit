@@ -69,7 +69,17 @@ function fire(type: 'scroll' | 'resize') {
 const region = () => screen.getByRole('region');
 const inset = () => region().style.getPropertyValue('--bottom-bar-inset');
 const glides = () => region().hasAttribute('data-glide');
-const bar = () => document.querySelector('.bar') as Element;
+const bar = () => document.querySelector('.bar') as HTMLElement;
+
+/**
+ * The toasts' usual place, as their CSS sets it: 24 px above the bottom of the viewport,
+ * keeping 12 px from a bar above them, and as tall as `height` says, for the toasts shown.
+ */
+function placeToasts(height: () => number) {
+  region().style.bottom = '24px';
+  region().style.marginTop = '12px';
+  Object.defineProperty(region(), 'offsetHeight', { configurable: true, get: height });
+}
 
 describe('BottomBar', () => {
   failOnStrictReads();
@@ -207,6 +217,120 @@ describe('BottomBar', () => {
     setComing(false);
     flush();
     expect(inset()).toBe('100px');
+  });
+
+  // The app mounts its toasts after the screens, so a bar can come first.
+  it.each([
+    ['the toasts', 'toasts'],
+    ['the bar', 'bar'],
+  ] as const)(
+    'leaves toasts in their place below a bar that ends above them, until one reaches it (%s mounted first)',
+    (_, first) => {
+      // A bar under a short card on a laptop: it ends 300 px above the bottom of the viewport.
+      boxes.set('bar', { top: 424, height: 76 });
+      const [both, setBoth] = createSignal(false);
+      renderTest(() => (
+        <>
+          <Show when={first === 'toasts' || both()}>
+            <ToastRegion />
+          </Show>
+          <Show when={first === 'bar' || both()}>
+            <BottomBar class="bar">Show answer</BottomBar>
+          </Show>
+        </>
+      ));
+      flush();
+      setBoth(true);
+      flush();
+      let toasts = 0;
+      placeToasts(() => toasts);
+      fire('resize');
+      expect(inset()).toBe('');
+
+      // A longer card brings the bar down to 50 px above the bottom: still clear of the place.
+      boxes.set('bar', { top: 674, height: 76 });
+      fire('scroll');
+      expect(inset()).toBe('');
+
+      // A toast comes and reaches 76 px up, over the bar: the toasts move above it at once.
+      toasts = 52;
+      resize(region());
+      expect(inset()).toBe('126px');
+      expect(glides()).toBe(false);
+    },
+  );
+
+  it('moves toasts below a bar at once when they no longer reach it, never over it', () => {
+    // A bar under a short card on a laptop: it spans 124 to 200 px above the bottom.
+    boxes.set('bar', { top: 600, height: 76 });
+    renderTest(() => (
+      <>
+        <ToastRegion />
+        <BottomBar class="bar">Remembered</BottomBar>
+      </>
+    ));
+    flush();
+    let toasts = 0;
+    placeToasts(() => toasts);
+
+    // Two toasts reach 136 px up, over the bar: they stand above it.
+    toasts = 112;
+    resize(region());
+    expect(inset()).toBe('200px');
+
+    // One goes, and the other no longer reaches the bar: it goes back below it at once, as a
+    // glide down would pass over the bar's buttons.
+    toasts = 52;
+    resize(region());
+    expect(inset()).toBe('');
+    expect(glides()).toBe(false);
+  });
+
+  it('keeps 12 px between the toasts and a bar above them', () => {
+    // The bar ends 80 px above the bottom; one toast reaches 76 px up: 4 px below it.
+    boxes.set('bar', { top: 644, height: 76 });
+    renderTest(() => (
+      <>
+        <ToastRegion />
+        <BottomBar class="bar">Remembered</BottomBar>
+      </>
+    ));
+    flush();
+    placeToasts(() => 52);
+    resize(region());
+    expect(inset()).toBe('156px');
+
+    // At 88 px, 12 px above the toast, the bar leaves it in its place.
+    boxes.set('bar', { top: 636, height: 76 });
+    fire('scroll');
+    expect(inset()).toBe('');
+  });
+
+  it('marks a sticky bar while it sits at its sticky edge', () => {
+    // A bar under a card taller than the screen, stuck to the bottom of the viewport.
+    boxes.set('bar', { top: 724, height: 76 });
+    renderTest(() => <BottomBar class="bar">Remembered</BottomBar>);
+    flush();
+    bar().style.position = 'sticky';
+    bar().style.bottom = '0px';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(true);
+
+    // Scrolled to the end of the card, it rises off its edge to its place in the page.
+    boxes.set('bar', { top: 668, height: 76 });
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(false);
+
+    // Its edge is its own offset above the bottom of the viewport.
+    bar().style.bottom = '56px';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(true);
+
+    // A bar that does not stick is not stuck, wherever it is.
+    boxes.set('bar', { top: 724, height: 76 });
+    bar().style.position = 'static';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(false);
   });
 
   it('lets toasts stay low while the bar is not displayed', () => {

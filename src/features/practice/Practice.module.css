@@ -1,7 +1,7 @@
 /*
  * Practice (screens.md §7), a focus screen: the route line on top, the card in the middle, the
- * actions at the bottom. The page fills the height the frame leaves, so the actions sit at the
- * bottom of the screen even when the card is short.
+ * actions below it. The page fills the height the frame leaves, so on phones the actions sit at
+ * the bottom of the screen even when the card is short; on laptops they follow the card.
  */
 
 .page {
@@ -59,4 +59,10 @@
 
 .skeletonAction {
   margin-top: auto;
+}
+
+@media (min-width: 64rem) {
+  .skeletonAction {
+    margin-top: 0;
+  }
 }

@@ -442,7 +442,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         />
       </Group>
 
-      <Practice path="gaps" title={`Practice sentences ${props.content.gaps.length}`}>
+      <Practice path="gaps" title={`Practice sentences (${props.content.gaps.length})`}>
         <ListEditor
           label="Practice sentences"
           items={props.content.gaps}
@@ -586,7 +586,7 @@ function GrammarEditor(props: {
         <ListIssue path="translations" />
       </Group>
 
-      <Practice path="prompts" title={`Practice prompts ${props.content.prompts.length}`}>
+      <Practice path="prompts" title={`Practice prompts (${props.content.prompts.length})`}>
         <ListEditor
           label="Practice prompts"
           items={props.content.prompts}

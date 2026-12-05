@@ -427,7 +427,7 @@ function Vocab(
             title={
               <>
                 <Changed when={props.changed('gaps')} />
-                Practice sentences {props.content.gaps.length}
+                Practice sentences ({props.content.gaps.length})
               </>
             }
           >
@@ -579,7 +579,7 @@ function Grammar(props: KindProps<GrammarContent>) {
             title={
               <>
                 <Changed when={props.changed('prompts')} />
-                Practice prompts {props.content.prompts.length}
+                Practice prompts ({props.content.prompts.length})
               </>
             }
           >

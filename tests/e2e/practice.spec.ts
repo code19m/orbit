@@ -14,9 +14,10 @@ import {
   startSession,
   summary,
   toast,
+  wholeLabel,
 } from './support/app';
 import { practiseElsewhere } from './support/emulator';
-import { expect, expectAccessible, test } from './support/fixtures';
+import { expect, expectAccessible, settle, test } from './support/fixtures';
 
 test('a captured word, rule and question are approved, then practised to the summary', async ({
   signedIn: page,
@@ -175,5 +176,88 @@ test.describe('with approved questions', () => {
     await answer(page, 'Remembered');
 
     await expect(page.getByText('2 cards. You remembered 2.')).toBeVisible();
+  });
+
+  test.describe('on the narrowest phone', () => {
+    test.use({ viewport: { width: 320, height: 640 } });
+
+    test('the grade and summary buttons show their whole labels', async ({ signedIn: page }) => {
+      await startSession(page);
+      await page.getByRole('button', { name: 'Show answer' }).click();
+      for (const name of ['Forgot', 'Remembered']) {
+        expect(await wholeLabel(page.getByRole('button', { name }))).toBe(true);
+      }
+      await page.getByRole('button', { name: 'Remembered' }).click();
+      await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+      await page.getByRole('button', { name: 'Stop' }).click();
+
+      await expect(summary(page)).toBeVisible();
+      expect(await wholeLabel(page.getByRole('button', { name: 'Practise more' }))).toBe(true);
+      expect(await wholeLabel(page.getByRole('link', { name: 'Done' }))).toBe(true);
+    });
+  });
+
+  test.describe('on a laptop', () => {
+    test.skip(({ isMobile }) => isMobile, 'Laptops only');
+    test.use({ viewport: { width: 1440, height: 900 } });
+
+    test('the actions follow a short card, and a toast shows below them', async ({
+      signedIn: page,
+      learner,
+      approvedIds,
+    }) => {
+      await startSession(page);
+      const card = page.getByRole('article');
+      const showAnswer = page.getByRole('button', { name: 'Show answer' });
+      const boxes = async () => {
+        await settle(page);
+        const [cardBox, actionBox] = await Promise.all([
+          card.boundingBox(),
+          showAnswer.boundingBox(),
+        ]);
+        if (cardBox === null || actionBox === null) throw new Error('Not on screen');
+        return { cardEnd: cardBox.y + cardBox.height, action: actionBox };
+      };
+      // Right under the card, closer than one button's height, not at the bottom of the window.
+      const { cardEnd, action } = await boxes();
+      expect(action.y - cardEnd).toBeGreaterThan(0);
+      expect(action.y - cardEnd).toBeLessThan(action.height);
+      // Nothing scrolls under them there, so the bar has no hairline. In a window shorter than
+      // the card, the bar sticks to the bottom edge, with its hairline above the card that
+      // scrolls under it.
+      const hairline = () =>
+        showAnswer.evaluate((button) => {
+          const bar = button.parentElement as HTMLElement;
+          return getComputedStyle(bar).borderTopColor !== 'rgba(0, 0, 0, 0)';
+        });
+      expect(await hairline()).toBe(false);
+      await page.setViewportSize({ width: 1440, height: 200 });
+      await expect.poll(hairline).toBe(true);
+      const stuck = await showAnswer.evaluate((button) =>
+        Math.round((button.parentElement as HTMLElement).getBoundingClientRect().bottom),
+      );
+      expect(stuck).toBe(200);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(hairline).toBe(false);
+      // Tab goes from the card to its actions.
+      await expect(exercise(page)).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(showAnswer).toBeFocused();
+
+      await practiseElsewhere(learner, approvedIds[0] ?? '', 'answer', Rating.Forgot);
+      await answer(page, 'Remembered');
+      const skipped = toast(
+        page,
+        'This card was practised on another device, so it is skipped here.',
+      );
+      await expect(skipped).toBeVisible();
+      await expect(card.getByText('what is a noun?')).toBeVisible();
+
+      // The toast stays at the bottom of the window, below the next card's actions: it covers
+      // neither them nor the card.
+      const next = await boxes();
+      const toastBox = await skipped.boundingBox();
+      expect(toastBox?.y).toBeGreaterThan(next.action.y + next.action.height);
+    });
   });
 });

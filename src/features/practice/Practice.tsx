@@ -12,6 +12,7 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
+import { isUnavailable } from '~/data/errors';
 import { readItems } from '~/data/items';
 import {
   CardUnavailableError,
@@ -126,6 +127,12 @@ export function Practice() {
     clearTimeout(retry);
   });
   const current = (start: number) => start === starts && !gone;
+  // A read or write that fails because Firestore cannot reach its server is expected, and the
+  // screen already says so. Every other failure is reported, for whoever reads the console,
+  // also one that happens offline.
+  const report = (error: unknown) => {
+    if (!isUnavailable(error)) console.error('Orbit:', error);
+  };
   // A newer start and leaving the screen clear the wait, so a start that wakes is current.
   const pause = (ms: number) =>
     new Promise<void>((done) => {
@@ -232,7 +239,7 @@ export function Practice() {
         if (!current(mine)) return;
         const delay = retries[tries];
         if (delay === undefined) {
-          console.error('Orbit:', error);
+          report(error);
           setPhase('failed');
           return;
         }
@@ -336,7 +343,7 @@ export function Practice() {
         if (!run.stopped) moveOn(run, queue().slice(1));
       } else {
         // The card stays on screen to grade again; after Stop it stays due.
-        console.error('Orbit:', error);
+        report(error);
         showToast({ message: SAVE_FAILED });
       }
     } finally {

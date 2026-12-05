@@ -87,7 +87,7 @@ describe('CardView: a word or phrase', () => {
     expect(screen.getByText('meticulously')).toBeTruthy();
     expect(screen.getByText('Not "meticulious".')).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Practice sentences 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Practice sentences (1)' }));
     expect(await screen.findByText('Answer: meticulous')).toBeTruthy();
   });
 
@@ -151,7 +151,7 @@ describe('CardView: grammar and questions', () => {
     expect(screen.getByRole('heading', { level: 4, name: 'In your languages' })).toBeTruthy();
     expect(screen.getByRole('term').textContent).toBe('Uzbek');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Practice prompts 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Practice prompts (1)' }));
     expect(await screen.findByText('Answer: had studied')).toBeTruthy();
     expect(screen.getByText('The if part takes the past perfect.')).toBeTruthy();
   });

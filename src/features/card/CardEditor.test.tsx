@@ -108,7 +108,7 @@ describe('CardEditor', () => {
 
   it('opens the practice sentences by itself while one needs a change', async () => {
     const { field } = setup({ kind: 'vocab', content: VOCAB });
-    const trigger = screen.getByRole('button', { name: 'Practice sentences 1' });
+    const trigger = screen.getByRole('button', { name: 'Practice sentences (1)' });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
     await userEvent.click(trigger);
@@ -147,7 +147,7 @@ describe('CardEditor', () => {
       translations: { uz: GRAMMAR.translations.uz, ru: 'Третье условное' },
     });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Practice prompts 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Practice prompts (1)' }));
     expect(field('Why it is right').value).toBe(GRAMMAR.prompts[0]?.explanation);
   });
 

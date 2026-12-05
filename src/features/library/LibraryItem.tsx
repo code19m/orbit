@@ -33,6 +33,7 @@ import { useApp } from '~/features/context';
 import {
   Button,
   ButtonLink,
+  dismissToast,
   EmptyState,
   Icon,
   type IconName,
@@ -168,6 +169,7 @@ function useWrites() {
 
 function Approved(props: { item: Item }) {
   const app = useApp();
+  const library = useLibrary();
   const writes = useWrites();
   const hintId = createUniqueId();
 
@@ -249,11 +251,16 @@ function Approved(props: { item: Item }) {
     if (!app.online()) return;
     const archiving = active.value();
     const itemId = props.item.id;
+    // The toast of the last Archive or Restore: its Undo would only repeat this change.
+    const last = library.archiveToast(itemId);
+    if (last !== undefined) dismissToast(last);
+    library.setArchiveToast(itemId, undefined);
     if (!(await active.choose(!archiving))) return;
-    showToast({
+    const toastId = showToast({
       message: archiving ? ARCHIVED : RESTORED,
       action: { label: 'Undo', onAction: () => undoArchive(itemId, archiving) },
     });
+    library.setArchiveToast(itemId, toastId);
   };
 
   const archiveButton = () => (

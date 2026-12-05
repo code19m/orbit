@@ -1,7 +1,8 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal, flush, Loading } from 'solid-js';
+import { createMemo, createSignal, flush, Loading } from 'solid-js';
+import { attribution } from 'solid-js/attribution';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { itemsCardsStream } from '~/data/cards';
@@ -31,6 +32,7 @@ import { renderTest } from '~/test/render';
 import { failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
+import styles from './Library.module.css';
 import { LibraryItem } from './LibraryItem';
 import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from './session';
 
@@ -157,6 +159,8 @@ interface Start {
   cards?: Card[];
   inbox?: Item[];
   topics?: Topic[];
+  /** Settles when the topics listener first reports; until then, reading the topics waits. */
+  topicsReady?: Promise<void>;
 }
 
 function setup(start: Start = {}) {
@@ -175,6 +179,14 @@ function setup(start: Start = {}) {
     ],
   });
   const view = renderTest(() => {
+    const ready = start.topicsReady;
+    const listed = ready
+      ? createMemo(async () => {
+          const list = topics();
+          await ready;
+          return list;
+        })
+      : topics;
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
@@ -188,7 +200,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings: () => DEFAULT_SETTINGS,
       showTheme: () => {},
-      topics,
+      topics: listed,
       inbox: () => start.inbox ?? [],
       practice: {
         due: () => [],
@@ -748,6 +760,212 @@ describe('Library list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await rowTitles()).toEqual(['regard']);
+  });
+});
+
+describe('Library list: Filters, and an empty Library', () => {
+  failOnStrictReads();
+
+  const toggle = () => screen.getByRole('button', { name: /^Filters/ });
+  /** The filters as Filters controls them: phones hide them while it is closed (CSS). */
+  const filtersOpen = () =>
+    document
+      .getElementById(toggle().getAttribute('aria-controls') ?? '')
+      ?.hasAttribute('data-open');
+  /** The marker by which the page's CSS hides the filters (Library.module.css). */
+  const emptyLibrary = () => document.querySelector(`.${styles.empty}`);
+  /** Filters takes up room on the page, as on a phone; `when` decides, as the CSS would. */
+  const shownOnPhone = (when: () => boolean = () => true) =>
+    vi
+      .spyOn(toggle(), 'getClientRects')
+      .mockImplementation(() => (when() ? [new DOMRect()] : []) as unknown as DOMRectList);
+  /** A capture discarded from the Inbox: archived, never approved. */
+  const discarded = (id: string) =>
+    approved(id, 0, {
+      status: 'archived',
+      kind: null,
+      content: null,
+      level: null,
+      approvedAt: null,
+    });
+
+  it('opens and closes the filters, and says how many are chosen', async () => {
+    const { history } = setup({ items: [approved('regard')] });
+    await list();
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(filtersOpen()).toBe(false);
+
+    await userEvent.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(filtersOpen()).toBe(true);
+    await userEvent.click(chip('Grammar'));
+    await userEvent.click(chip('Archived'));
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 2 chosen' }));
+    expect(history.get()).toBe('/library?kind=grammar&state=archived');
+
+    await userEvent.click(toggle());
+    expect(filtersOpen()).toBe(false);
+
+    // Clearing the last filter leaves the chips open where the learner is choosing.
+    await userEvent.click(toggle());
+    await userEvent.click(chip('All kinds'));
+    await userEvent.click(chip('Active'));
+    expect(history.get()).toBe('/library');
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    expect(filtersOpen()).toBe(true);
+  });
+
+  it('opens the filters when the address chooses one, not for a search or a deleted topic', async () => {
+    const first = setup({ path: '/library?q=regard', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(false);
+    first.unmount();
+
+    const second = setup({ path: '/library?topic=deleted', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(false);
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    second.unmount();
+
+    setup({ path: '/library?level=master', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(true);
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 1 chosen' }));
+  });
+
+  it('opens the filters the address chooses while the topics still load', async () => {
+    const topics = deferred();
+    setup({
+      path: '/library?topic=t-work',
+      items: [approved('regard', 0, { topicIds: ['t-work'] }), approved('put off', 1)],
+      topicsReady: topics.promise,
+    });
+    topics.settle();
+
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(filtersOpen()).toBe(true);
+    expect(pressed('Work')).toBe('true');
+  });
+
+  it('opens the filters in the same update as the address that chooses one', async () => {
+    const { history } = setup({ items: [approved('regard'), approved('put off', 1)] });
+    await list();
+    // Solid's attribution engine, on in the dev server, reports a screen that shows the new
+    // address beside a stale open state for one update (EFFECT_RELAY_TEAR).
+    const release = attribution.enable({ log: false });
+    onTestFinished(release);
+    const tears: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      if (String(args[0]).includes('EFFECT_RELAY_TEAR')) tears.push(String(args[0]));
+    });
+    onTestFinished(() => warn.mockRestore());
+
+    history.set({ value: '/library?level=master' });
+    flush();
+
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 1 chosen' }));
+    expect(filtersOpen()).toBe(true);
+    expect(tears).toEqual([]);
+  });
+
+  it('after Clear filters, focus goes to the search field, or to Filters where it shows', async () => {
+    setup({ path: '/library?q=zebra', items: [approved('regard')] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(document.activeElement).toBe(await searchField());
+
+    // On a phone the field would open the keyboard; Filters is beside it.
+    (await searchField()).blur();
+    shownOnPhone();
+    await userEvent.type(await searchField(), 'zebra');
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('after Clear filters into an empty Library, focus goes to the field, as Filters hides', async () => {
+    setup({ path: '/library?q=zebra' });
+    await screen.findByRole('button', { name: 'Clear filters' });
+    shownOnPhone(() => emptyLibrary() === null);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    await vi.waitFor(async () => expect(document.activeElement).toBe(await searchField()));
+  });
+
+  it('hides the filters in an empty Library, and leads to archived cards when only they are left', async () => {
+    const { unmount } = setup();
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(emptyLibrary()).not.toBeNull();
+    unmount();
+
+    const { history } = setup({ items: [approved('old word', 0, { status: 'archived' })] });
+    expect(await findShown('No active items.')).toBeTruthy();
+    expect(screen.getByText('No active items.', { selector: '[role="status"]' })).toBeTruthy();
+    expect(emptyLibrary()).toBeNull();
+    shownOnPhone();
+    await userEvent.click(screen.getByRole('button', { name: 'Show archived' }));
+
+    expect(await rowTitles()).toEqual(['old word']);
+    expect(history.get()).toBe('/library?state=archived');
+    // On a phone, the filters open to show the one chosen, and focus goes to Filters.
+    expect(filtersOpen()).toBe(true);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('leads to the Inbox when only discarded captures are archived, and keeps the filters for them', async () => {
+    setup({ items: [discarded('dropped')], inbox: [approved('waiting', 0, { status: 'inbox' })] });
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Inbox' })).toBeTruthy();
+    expect(screen.queryByText('No active items.')).toBeNull();
+    // The discarded capture is under Archived, where it can go back to the Inbox.
+    expect(emptyLibrary()).toBeNull();
+  });
+
+  it('shows the active list as usual when the archived items cannot be read', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+      status === 'archived'
+        ? (_next, fail) => {
+            queueMicrotask(() => fail(new Error('permission-denied')));
+            return () => {};
+          }
+        : follow(() => pageOf(status, count)),
+    );
+    setup();
+
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(screen.queryByText('Could not load the Library.')).toBeNull();
+    // Archived may hold cards: the filters stay, and Archived says what failed when chosen.
+    expect(emptyLibrary()).toBeNull();
+    expect(screen.queryByText('No active items.')).toBeNull();
+  });
+});
+
+describe('Library item: Archive and Restore toasts', () => {
+  failOnStrictReads();
+
+  it('takes away the toast of the last Archive or Restore, whose Undo is stale', async () => {
+    setup({ path: '/library/regard', items: [approved('regard')] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Item archived.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('Item restored.')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByText('Item archived.')).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Item archived.')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByText('Item restored.')).toBeNull());
+
+    // Also after the learner left the item and came back. (The mocked write stores nothing,
+    // so the item shows as active again.)
+    await userEvent.click(screen.getByRole('link', { name: 'Library' }));
+    await userEvent.click(await screen.findByRole('link', { name: /^regard/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    await vi.waitFor(() => expect(screen.getAllByText('Item archived.')).toHaveLength(1));
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
   });
 });
 

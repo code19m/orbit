@@ -17,6 +17,7 @@ test.use({
 
 test('a topic with a typo is renamed, another is deleted, and the Library follows', async ({
   signedIn: page,
+  isMobile,
 }) => {
   await goTo(page, 'Settings');
   await expect(topicRows(page)).toHaveText(['Travle', 'Work']);
@@ -49,6 +50,8 @@ test('a topic with a typo is renamed, another is deleted, and the Library follow
 
   // The Library's filter has the new name and not the deleted topic; the items stay.
   await goTo(page, 'Library');
+  // On a phone the filters wait behind Filters.
+  if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
   const filter = page.getByRole('group', { name: 'Topic' });
   await expect(filter.getByRole('button')).toHaveText(['All topics', 'Travel']);
   await expect(libraryRows(page)).toHaveCount(2);

@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   Errored,
   For,
   Loading,
@@ -14,14 +15,32 @@ import {
   Switch,
   untrack,
 } from 'solid-js';
+import type { LibraryPage } from '~/data/items';
 import type { Card, Item } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
 import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
-import { Button, ButtonLink, Chip, ChipRow, EmptyState, Icon, Skeleton, Surface } from '~/ui';
-import { type Filters, filtersKey, isFiltered, matcher, readFilters } from './filters';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Chip,
+  ChipRow,
+  EmptyState,
+  Icon,
+  Skeleton,
+  Surface,
+} from '~/ui';
+import {
+  chosenFilters,
+  type Filters,
+  filtersKey,
+  isFiltered,
+  matcher,
+  readFilters,
+} from './filters';
 import styles from './Library.module.css';
 import { LoadFailed } from './LoadFailed';
 import { PAGE_SIZE, useLibrary } from './session';
@@ -29,6 +48,7 @@ import { kindOf, nextDue, titleOf } from './words';
 
 const NOTHING_MATCHES = 'Nothing matches.';
 const EMPTY = 'Your Library is empty.';
+const NO_ACTIVE = 'No active items.';
 
 /**
  * How long typing pauses before the address follows the search field. Safari allows 100
@@ -94,11 +114,43 @@ export function Library() {
     else timer = setTimeout(writeSearch, ADDRESS_PAUSE_MS);
   };
   const choose = (name: FilterName, value: string | undefined) => write({ [name]: value });
+
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let toggle: HTMLButtonElement | undefined;
+  const toggleShown = () => toggle !== undefined && toggle.getClientRects().length > 0;
+  /**
+   * For a button that leaves with the list it belongs to: the search field, or Filters where it
+   * shows (phones), since focusing the field there would open the keyboard over the list. An
+   * empty Library hides Filters once the new list settles: focus then goes to the field.
+   */
+  const focusTop = () => {
+    (toggleShown() ? toggle : field)?.focus();
+    onSettled(() => {
+      if (document.activeElement === toggle && !toggleShown()) field?.focus();
+    });
+  };
   const clear = () => {
     typed = '';
     setQuery('');
     write({ kind: null, level: null, topic: null, state: null });
+    focusTop();
   };
+  const showArchived = () => {
+    write({ state: 'archived' });
+    focusTop();
+  };
+
+  const chosen = createMemo(() => chosenFilters(filters()));
+  // Phones show the filters behind Filters (screens.md §8). They open by themselves when a filter
+  // becomes chosen without them, such as from the address or Show archived, in the same update as
+  // that change. A writable memo: Filters writes it, and it derives again only when the first
+  // filter is chosen or the last one cleared. It waits for the topics: a deleted topic in the
+  // address chooses nothing.
+  const anyChosen = createMemo(() => chosen() > 0);
+  const [filtersOpen, setFiltersOpen] = createSignal<boolean>(
+    (open) => anyChosen() || open === true,
+  );
+  const filtersId = createUniqueId();
   // An address this screen did not write (a link to the Library, Back) brings its own search.
   createEffect(
     () => address().q,
@@ -115,7 +167,6 @@ export function Library() {
   // way is dropped with the screen.
   onCleanup(() => clearTimeout(timer));
 
-  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   // "/" moves to the search field (screens.md §10), unless the learner is typing or in a sheet.
   onSettled(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -130,36 +181,53 @@ export function Library() {
 
   return (
     <div class={styles.page}>
-      <search class={styles.search}>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            // On a phone, the keyboard's Search key hides the keyboard to show the results.
-            field?.blur();
+      <div class={styles.tools}>
+        <search class={styles.search}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              // On a phone, the keyboard's Search key hides the keyboard to show the results.
+              field?.blur();
+            }}
+          >
+            <VoiceTextField
+              label="Search the Library"
+              hideLabel
+              placeholder="Search your cards"
+              value={query()}
+              onChange={(q) => search(q)}
+              ref={(node) => {
+                field = node;
+                node.addEventListener('blur', writeSearch);
+              }}
+              enterKeyHint="search"
+              onKeyDown={(event) => {
+                // In an empty field, Escape is left to what is around it.
+                if (event.key === 'Escape' && query() !== '') {
+                  event.preventDefault();
+                  search('', true);
+                }
+              }}
+            />
+          </form>
+        </search>
+        <Button
+          ref={(node: HTMLButtonElement) => {
+            toggle = node;
           }}
+          variant="secondary"
+          icon="filter"
+          class={styles.toggle}
+          aria-expanded={filtersOpen() ? 'true' : 'false'}
+          aria-controls={filtersId}
+          // "Filters, 2 chosen": browsers put a space before a badge's own spoken label.
+          aria-label={chosen() > 0 ? `Filters, ${chosen()} chosen` : undefined}
+          onClick={() => setFiltersOpen((open) => !open)}
         >
-          <VoiceTextField
-            label="Search the Library"
-            hideLabel
-            placeholder="Search your cards"
-            value={query()}
-            onChange={(q) => search(q)}
-            ref={(node) => {
-              field = node;
-              node.addEventListener('blur', writeSearch);
-            }}
-            enterKeyHint="search"
-            onKeyDown={(event) => {
-              // In an empty field, Escape is left to what is around it.
-              if (event.key === 'Escape' && query() !== '') {
-                event.preventDefault();
-                search('', true);
-              }
-            }}
-          />
-        </form>
-      </search>
-      <FilterChips filters={filters()} onChoose={choose} />
+          Filters <Badge count={chosen()} label={`${chosen()} chosen`} />
+        </Button>
+      </div>
+      <FilterChips id={filtersId} open={filtersOpen()} filters={filters()} onChoose={choose} />
       <Errored
         fallback={(error, reset) => (
           <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
@@ -167,7 +235,7 @@ export function Library() {
       >
         {/* A new state is another list: its skeleton shows, not the other state's rows. */}
         <Loading fallback={<ListSkeleton />} on={state()}>
-          <Results filters={filters()} onClear={clear} />
+          <Results filters={filters()} onClear={clear} onShowArchived={showArchived} />
         </Loading>
       </Errored>
     </div>
@@ -175,12 +243,15 @@ export function Library() {
 }
 
 function FilterChips(props: {
+  id: string;
+  /** Shown on phones too; wider screens always show them. */
+  open: boolean;
   filters: Filters;
   onChoose: (name: FilterName, value: string | undefined) => void;
 }) {
   const app = useApp();
   return (
-    <div class={styles.filters}>
+    <div id={props.id} class={styles.filters} data-open={props.open ? '' : undefined}>
       <ChipRow label="Kind" scroll>
         <Chip
           pressed={props.filters.kind === undefined}
@@ -255,7 +326,7 @@ function FilterChips(props: {
   );
 }
 
-function Results(props: { filters: Filters; onClear: () => void }) {
+function Results(props: { filters: Filters; onClear: () => void; onShowArchived: () => void }) {
   const app = useApp();
   const library = useLibrary();
   const page = () => library.page(props.filters.state);
@@ -324,11 +395,26 @@ function Results(props: { filters: Filters; onClear: () => void }) {
   return (
     <>
       <p class="visually-hidden" role="status">
-        {visible().length === 0 && !short() && filtered() ? NOTHING_MATCHES : ''}
+        <Show when={visible().length === 0 && !short()}>
+          <Show
+            when={filtered()}
+            fallback={
+              // As EmptyLibrary decides, quietly when the archived page cannot be read.
+              <Errored fallback="">
+                <Show when={hasArchivedCards(library.page('archived'))}>{NO_ACTIVE}</Show>
+              </Errored>
+            }
+          >
+            {NOTHING_MATCHES}
+          </Show>
+        </Show>
       </p>
       <Switch>
         <Match when={visible().length === 0 && !short()}>
-          <Show when={filtered()} fallback={<EmptyLibrary />}>
+          <Show
+            when={filtered()}
+            fallback={<EmptyLibrary onShowArchived={() => props.onShowArchived()} />}
+          >
             <EmptyState
               title={NOTHING_MATCHES}
               action={
@@ -411,23 +497,65 @@ function Due(props: { cards: Card[]; now: Date }) {
   );
 }
 
-/** Nothing approved yet: say where cards come from, and lead to the Inbox when it has some. */
-function EmptyLibrary() {
+/**
+ * True when the archived page shows that the learner has archived cards: an approved item, a
+ * document that could not be read, or more items than the page holds. Captures discarded from
+ * the Inbox are archived too, but they are not cards.
+ */
+function hasArchivedCards(page: LibraryPage): boolean {
+  const approved = page.items.some((item) => item.approvedAt !== null);
+  return approved || page.read > page.items.length || page.more;
+}
+
+/**
+ * No active item, and no search or filter. With archived cards, lead to them. Without, say
+ * where cards come from and lead to the Inbox when it has some. The archived page is read only
+ * here (and in the status line beside it). A Library with no item at all, not even a discarded
+ * capture, hides the search's filters, which have nothing to choose from (Library.module.css).
+ * When the archived page cannot be read, the active list still shows, and the filters stay:
+ * Archived says what failed when the learner chooses it.
+ */
+function EmptyLibrary(props: { onShowArchived: () => void }) {
+  const library = useLibrary();
+  const archived = () => library.page('archived');
+  return (
+    <Errored fallback={() => <NoCards empty={false} />}>
+      <Show
+        when={hasArchivedCards(archived())}
+        fallback={<NoCards empty={archived().read === 0} />}
+      >
+        <EmptyState
+          title={NO_ACTIVE}
+          action={
+            <Button variant="secondary" onClick={() => props.onShowArchived()}>
+              Show archived
+            </Button>
+          }
+        />
+      </Show>
+    </Errored>
+  );
+}
+
+/** Say where cards come from, and lead to the Inbox when it has some. */
+function NoCards(props: { empty: boolean }) {
   const app = useApp();
   const text = 'Approved cards appear here.';
   return (
-    <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
-      <EmptyState
-        title={EMPTY}
-        action={
-          <ButtonLink href="/inbox" variant="secondary" icon="inbox">
-            Open Inbox
-          </ButtonLink>
-        }
-      >
-        {text}
-      </EmptyState>
-    </Show>
+    <div class={props.empty ? styles.empty : undefined}>
+      <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
+        <EmptyState
+          title={EMPTY}
+          action={
+            <ButtonLink href="/inbox" variant="secondary" icon="inbox">
+              Open Inbox
+            </ButtonLink>
+          }
+        >
+          {text}
+        </EmptyState>
+      </Show>
+    </div>
   );
 }
 

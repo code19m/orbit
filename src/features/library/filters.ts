@@ -41,6 +41,12 @@ export function filtersKey(filters: Filters): string {
   return JSON.stringify([filters.q, filters.kind, filters.level, filters.topic, filters.state]);
 }
 
+/** How many filter chips are set away from their default; the search is not one of them. */
+export function chosenFilters(filters: Filters): number {
+  const set = [filters.kind, filters.level, filters.topic].filter((value) => value !== undefined);
+  return set.length + (filters.state === 'archived' ? 1 : 0);
+}
+
 /** True when the list shows only some of a status's items. */
 export function isFiltered(filters: Filters): boolean {
   return (

@@ -50,6 +50,8 @@ test.describe('a word, a rule and a question', () => {
     await expect(libraryRows(page)).toHaveCount(3);
 
     const kinds = page.getByRole('group', { name: 'Kind' });
+    // On a phone the filters wait behind Filters.
+    if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
     await kinds.getByRole('button', { name: 'Grammar' }).click();
     await expect(page).toHaveURL(/\/library\?kind=grammar$/);
     await expect(libraryRows(page)).toHaveText([/^present perfect tense/]);
@@ -73,6 +75,7 @@ test.describe('more items than one page', () => {
 
   test('an item changes its level, topics and state, and Back shows the same rows', async ({
     signedIn: page,
+    isMobile,
   }) => {
     await goTo(page, 'Library');
     await expect(libraryRows(page)).toHaveCount(30);
@@ -128,6 +131,7 @@ test.describe('more items than one page', () => {
     // After a reload, all of it comes from the server: the learner has each topic once, and
     // the item has both.
     await page.reload();
+    if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
     const topics = page.getByRole('group', { name: 'Topic' });
     await expect(topics.getByRole('button')).toHaveText(['All topics', "O'zbek", 'Travel']);
     await topics.getByRole('button', { name: 'Travel' }).click();

@@ -7,15 +7,54 @@
   max-width: var(--width-reading);
 }
 
+/* The search, and on phones the Filters button beside it. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .search {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
+}
+
+/* As tall as the search field beside it. Two classes: Button's own size is one. */
+.tools > .toggle {
+  min-height: var(--size-control);
+  padding-inline: var(--space-3-5);
+}
+
+.tools > .toggle[aria-expanded="true"] {
+  background: var(--color-surface-2);
 }
 
 .filters {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* Phones: the four rows would push the list down, so they wait behind Filters. */
+.filters:not([data-open]) {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .tools > .toggle {
+    display: none;
+  }
+
+  .filters:not([data-open]) {
+    display: flex;
+  }
+}
+
+/* An empty Library has nothing to filter. */
+.page:has(.empty) :is(.toggle, .filters) {
+  display: none;
 }
 
 .results {

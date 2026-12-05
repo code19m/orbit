@@ -224,6 +224,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 - **Style:** pill, 36 px, outlined with a hairline and no fill; an invisible extension gives a 44 px hit area.
 - **Toggle chips** (filters) set `aria-pressed` and turn navy when pressed. **Action chips** (suggestions) have no pressed state.
 - Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways.
+- On phones, several rows of filter chips wait behind a **Filters** button beside the search (a disclosure, with a `Badge` for how many are chosen), so the content starts right under the search. Wider screens show the rows and no button.
 
 ### Surfaces and lists
 

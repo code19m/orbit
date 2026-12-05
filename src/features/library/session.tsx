@@ -103,6 +103,12 @@ export interface LibrarySession {
    */
   focusEdit(itemId: string): void;
   takeEditFocus(itemId: string): boolean;
+  /**
+   * The toast of an item's last Archive or Restore, which the next one takes away, also after
+   * the learner left the item's screen and came back (screens.md §8).
+   */
+  archiveToast(itemId: string): number | undefined;
+  setArchiveToast(itemId: string, toastId: number | undefined): void;
 }
 
 /** An edit of an item's card in the Library. */
@@ -145,6 +151,8 @@ export function createLibrarySession(store: UserStore): LibrarySession {
   const [edits, setEdits] = createSignal<ReadonlyMap<string, OpenEdit>>(new Map());
   // Plain: read once, when the item's screen shows the edit.
   const focusing = new Set<string>();
+  // Plain: only the next Archive or Restore reads it.
+  const archiveToasts = new Map<string, number>();
   // How many screens keep every status followed as it is.
   let staying = 0;
 
@@ -293,6 +301,11 @@ export function createLibrarySession(store: UserStore): LibrarySession {
     },
     focusEdit: (itemId) => void focusing.add(itemId),
     takeEditFocus: (itemId) => focusing.delete(itemId),
+    archiveToast: (itemId) => archiveToasts.get(itemId),
+    setArchiveToast(itemId, toastId) {
+      if (toastId === undefined) archiveToasts.delete(itemId);
+      else archiveToasts.set(itemId, toastId);
+    },
   };
 }
 

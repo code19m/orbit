@@ -4,7 +4,7 @@ import type { Proposal } from '~/domain/content';
 import { NEW_DRAFT } from '~/domain/draft';
 import { NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
-import { type Filters, isFiltered, matcher, readFilters } from './filters';
+import { chosenFilters, type Filters, isFiltered, matcher, readFilters } from './filters';
 
 const ALL: Filters = {
   q: '',
@@ -64,6 +64,12 @@ describe('readFilters', () => {
     expect(isFiltered({ ...ALL, kind: 'vocab' })).toBe(true);
     expect(isFiltered({ ...ALL, level: 'master' })).toBe(true);
     expect(isFiltered({ ...ALL, topic: 't1' })).toBe(true);
+  });
+
+  it('counts the filters set away from their default, not the search', () => {
+    expect(chosenFilters({ ...ALL, q: 'a' })).toBe(0);
+    expect(chosenFilters({ ...ALL, kind: 'vocab', state: 'archived' })).toBe(2);
+    expect(chosenFilters({ ...ALL, level: 'master', topic: 't1' })).toBe(2);
   });
 });
 

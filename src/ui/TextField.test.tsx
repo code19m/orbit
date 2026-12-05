@@ -35,4 +35,19 @@ describe('TextField', () => {
     expect(describedBy).toContain('Write a word first.');
     expect(screen.queryByText('One word or a short phrase.')).toBeNull();
   });
+
+  it('turns off spelling marks when asked, in both forms', () => {
+    renderTest(() => (
+      <>
+        <TextField label="Answer" value="" onChange={() => {}} spellcheck={false} />
+        <TextField label="Sentence" value="" onChange={() => {}} spellcheck={false} multiline />
+        <TextField label="Note" value="" onChange={() => {}} />
+      </>
+    ));
+
+    for (const name of ['Answer', 'Sentence']) {
+      expect(screen.getByRole('textbox', { name }).getAttribute('spellcheck')).toBe('false');
+    }
+    expect(screen.getByRole('textbox', { name: 'Note' }).hasAttribute('spellcheck')).toBe(false);
+  });
 });

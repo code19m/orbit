@@ -21,6 +21,11 @@ export interface TextFieldProps {
   autofocus?: boolean | undefined;
   inputMode?: JSX.HTMLAttributes<HTMLInputElement>['inputmode'] | undefined;
   autocomplete?: string | undefined;
+  /**
+   * False turns off the browser's spelling marks, for a field whose spelling is being tested
+   * (a practice answer), where a mark would give the answer away.
+   */
+  spellcheck?: boolean | undefined;
   enterKeyHint?: JSX.HTMLAttributes<HTMLInputElement>['enterkeyhint'] | undefined;
   /** Content inside the field's trailing edge, such as a microphone button. */
   trailing?: JSX.Element | undefined;
@@ -37,6 +42,8 @@ export function TextField(props: TextFieldProps) {
     maxLength: props.maxLength,
     autofocus: props.autofocus,
     autocomplete: props.autocomplete,
+    // An enumerated attribute: `false` would remove it, which leaves spelling marks on.
+    spellcheck: props.spellcheck === undefined ? undefined : props.spellcheck ? 'true' : 'false',
     inputmode: props.inputMode,
     enterkeyhint: props.enterKeyHint,
     onKeyDown: props.onKeyDown,

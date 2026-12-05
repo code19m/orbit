@@ -30,6 +30,7 @@ import { topicKey } from '~/domain/topics';
 import { CardView, KIND_LABELS, LEVEL_OPTIONS, levelNote } from '~/features/card';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
+import { cardState, kindOf, TEMPLATE_NAMES, useLibrary } from '~/features/library-session';
 import {
   Button,
   ButtonLink,
@@ -46,9 +47,7 @@ import { createChoice } from './choice';
 import { ItemCard } from './ItemCard';
 import styles from './LibraryItem.module.css';
 import { LoadFailed } from './LoadFailed';
-import { useLibrary } from './session';
 import { type TopicsChange, TopicsSheet } from './TopicsSheet';
-import { cardState, kindOf, TEMPLATE_NAMES } from './words';
 
 /** Messages from screens.md §11. */
 const GONE = 'This item is not in the Library.';

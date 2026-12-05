@@ -6,10 +6,10 @@ import { checkContent, sameContent } from '~/domain/edit';
 import { CardEditor, CardView, fixCardHint, focusFirstIssue, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
+import { type OpenEdit, useLibrary } from '~/features/library-session';
 import { BottomBar, Button, Surface, showToast } from '~/ui';
 import { createChoice } from './choice';
 import styles from './LibraryItem.module.css';
-import { type OpenEdit, useLibrary } from './session';
 
 /** Messages from screens.md §11. */
 const SAVED = 'Card saved.';

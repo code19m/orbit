@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { createEffect, onCleanup, untrack } from 'solid-js';
 import { createDraftWorker } from '~/ai/worker';
 import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
 import type { AppServices } from '~/features/context';
@@ -42,7 +42,9 @@ export function startDrafting(app: AppServices): void {
       app.topics();
       return { items: app.inbox(), online: app.online() };
     },
-    ({ items }) => worker.update(items),
+    // The worker is not reactive: it reads the connection and the context itself when it needs
+    // them, now or from a timer. This effect tracks them and tells it when to look again.
+    ({ items }) => untrack(() => worker.update(items)),
   );
   onCleanup(() => worker.stop());
 }

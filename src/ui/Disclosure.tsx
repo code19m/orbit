@@ -18,7 +18,10 @@ export function Disclosure(props: DisclosureProps) {
   return (
     <Collapsible
       class={[styles.root, props.class]}
-      {...(props.open !== undefined && { open: props.open })}
+      // Kobalte leaves an undefined `open` uncontrolled, though its type does not allow it. Not
+      // a conditional spread: Solid makes that spread a memo, and Kobalte reads the props in
+      // its content's body, where an untracked read of a memo is a dev warning.
+      open={props.open as boolean}
       defaultOpen={props.defaultOpen ?? false}
       onOpenChange={(open) => props.onOpenChange?.(open)}
     >

@@ -1,8 +1,9 @@
 import { fireEvent, screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { Stepper } from './Stepper';
 
 interface Range {
@@ -38,19 +39,7 @@ function setup(start: number, range: Range = {}) {
 }
 
 describe('Stepper', () => {
-  // Solid's dev build warns when a reactive value is read where it cannot update, such as in
-  // an effect callback. The Stepper causes none.
-  let warn: MockInstance<typeof console.warn>;
-  beforeEach(() => {
-    warn = vi.spyOn(console, 'warn');
-  });
-  afterEach(() => {
-    const strictReads = warn.mock.calls.filter(([message]) =>
-      String(message).includes('STRICT_READ'),
-    );
-    vi.restoreAllMocks();
-    expect(strictReads).toEqual([]);
-  });
+  failOnStrictReads();
 
   it('steps with the arrow keys, jumps with Home and End, and reads the formatted value', async () => {
     const user = userEvent.setup();

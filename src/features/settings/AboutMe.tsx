@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled } from 'solid-js';
+import { createEffect, createSignal, onSettled, untrack } from 'solid-js';
 import { LIMITS } from '~/domain/model';
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -54,11 +54,12 @@ export function AboutMe(props: { saver: Saver }) {
     timer = setTimeout(() => void save(), PAUSE_MS);
   };
 
-  // Words that could not be saved while offline are saved when the connection returns.
+  // Words that could not be saved while offline are saved when the connection returns. A save
+  // reads the state as it is now, as it does from the timer; only the connection starts it here.
   createEffect(
     () => app.online(),
     (online) => {
-      if (online) void save();
+      if (online) untrack(() => void save());
     },
   );
   // Leaving the screen saves what is not stored yet: words typed just before, or words whose

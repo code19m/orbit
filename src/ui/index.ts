@@ -4,6 +4,7 @@ export { Chip, ChipRow } from './Chip';
 export { Disclosure } from './Disclosure';
 export { Icon, type IconName } from './Icon';
 export { IconButton } from './IconButton';
+export { ListEditor, type ListEditorProps } from './ListEditor';
 export { Menu, type MenuItem } from './Menu';
 export { RouteLine } from './RouteLine';
 export { SegmentedControl, type SegmentOption } from './SegmentedControl';

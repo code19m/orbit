@@ -168,3 +168,32 @@ describe('CardView: grammar and questions', () => {
     expect(within(block).getByText('messages = [*history, new_message]').tagName).toBe('CODE');
   });
 });
+
+describe('CardView: marks and actions', () => {
+  it('marks the parts it is told changed, for sight and for screen readers', () => {
+    const content = { ...VOCAB, examples: ['First.', 'Second.'], notes: 'Said of work.' };
+    render(() => (
+      <CardView kind="vocab" content={content} changed={new Set(['term', 'examples.1', 'notes'])} />
+    ));
+
+    expect(screen.getByRole('heading', { name: 'Changed: meticulous' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Changed: Notes' })).toBeTruthy();
+    const examples = screen.getByRole('heading', { name: 'Examples' }).closest('section');
+    const items = within(examples as HTMLElement).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual(['First.', 'Changed: Second.']);
+  });
+
+  it('puts an action at the end of each word family member, with one line about it', () => {
+    render(() => (
+      <CardView
+        kind="vocab"
+        content={VOCAB}
+        familyAction={(member) => <button type="button">Learn {member.term}</button>}
+        familyHint="Pick the ones to learn too."
+      />
+    ));
+
+    expect(screen.getByRole('button', { name: 'Learn meticulously' })).toBeTruthy();
+    expect(screen.getByText('Pick the ones to learn too.')).toBeTruthy();
+  });
+});

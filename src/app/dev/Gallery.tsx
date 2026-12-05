@@ -8,6 +8,7 @@ import {
   Disclosure,
   EmptyState,
   IconButton,
+  ListEditor,
   ListRowLink,
   Menu,
   RouteLine,
@@ -35,6 +36,10 @@ export default function Gallery() {
   const [done, setDone] = createSignal(7);
   const [voice, setVoice] = createSignal<'samantha' | 'daniel' | 'google-uk'>('daniel');
   const [target, setTarget] = createSignal(0.85);
+  const [examples, setExamples] = createSignal([
+    'She keeps meticulous notes of every experiment.',
+    'The report was meticulous.',
+  ]);
 
   const toggleTheme = (on: boolean) => {
     setDark(on);
@@ -178,6 +183,27 @@ export default function Gallery() {
             onChange={() => {}}
             error="Too long by 12 characters."
           />
+          <ListEditor
+            label="Examples"
+            items={examples()}
+            onChange={setExamples}
+            create={() => ''}
+            itemLabel={(index) => `Example ${index + 1}`}
+            addLabel="Add an example"
+            min={1}
+            max={4}
+          >
+            {(example, index, set) => (
+              <TextField
+                label={`Example ${index() + 1}`}
+                hideLabel
+                multiline
+                rows={1}
+                value={example()}
+                onChange={set}
+              />
+            )}
+          </ListEditor>
         </section>
 
         <section class={styles.section}>

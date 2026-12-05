@@ -41,7 +41,9 @@ function Stacked() {
         </button>
       </Sheet>
       <Sheet open={second()} onOpenChange={setSecond} title="Second">
-        <button type="button">Inside</button>
+        <button type="button" onClick={() => setFirst(false)}>
+          Close first
+        </button>
       </Sheet>
     </>
   );
@@ -59,6 +61,12 @@ function bodyPart(html = '') {
 /** The direct child of <body> that holds `element`. */
 const partOf = (element: Element) =>
   Array.from(document.body.children).find((part) => part.contains(element));
+
+/** The sheet's backdrop: a portal puts it in <body> beside the dialog. */
+const overlayOf = (dialog: Element) =>
+  Array.from(document.body.children).find(
+    (part) => part.hasAttribute('data-expanded') && !part.contains(dialog),
+  );
 
 describe('Sheet', () => {
   it('opens as a dialog named by its title and moves focus into it', async () => {
@@ -100,6 +108,10 @@ describe('Sheet', () => {
 
     expect(page.hasAttribute('inert')).toBe(true);
     expect(partOf(dialog)?.hasAttribute('inert')).toBe(false);
+    // An inert backdrop would let a click through to the page instead of closing the sheet.
+    const overlay = overlayOf(dialog);
+    expect(overlay).toBeDefined();
+    expect(overlay?.hasAttribute('inert')).toBe(false);
     expect(toasts.hasAttribute('inert')).toBe(false);
     expect(announcer.hasAttribute('inert')).toBe(false);
 
@@ -173,6 +185,24 @@ describe('Sheet', () => {
       expect(dialog.closest('[inert]')).not.toBeNull();
       finish();
       await waitFor(() => expect(dialog.isConnected).toBe(false));
+    });
+
+    it('keeps a sheet that closed under a stacked one inert after the top one closes', async () => {
+      const finish = stubExitAnimation();
+      renderTest(() => <Stacked />);
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+      const first = await screen.findByRole('dialog', { name: 'First' });
+      await userEvent.click(within(first).getByRole('button', { name: 'Open second' }));
+      const second = await screen.findByRole('dialog', { name: 'Second' });
+
+      await userEvent.click(within(second).getByRole('button', { name: 'Close first' }));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(second.closest('[inert]')).not.toBeNull());
+
+      // The first sheet is still on its way out: it takes no input.
+      expect(first.isConnected).toBe(true);
+      expect(first.closest('[inert]')).not.toBeNull();
+      finish();
     });
 
     it('does not wait for looping animations such as a shimmer', async () => {

@@ -33,16 +33,20 @@ const ALWAYS_LIVE = '[data-kb-top-layer], [data-live-announcer]';
 const held = new Map<Element, number>();
 
 /**
- * Makes everything outside `content` inert, and returns how to undo it. Kobalte's focus trap
+ * Makes every child of <body> inert except the sheet's own parts, and returns how to undo it.
+ * A portal puts the overlay and the content in <body> side by side, so both are spared: an
+ * inert overlay would let a click on the backdrop through to the page. Kobalte's focus trap
  * counts disabled buttons as focusable, so Tab can leave a sheet whose last button is
  * disabled; it only hides the page with aria-hidden. Inert takes the page out of reach.
  * Sheets can stack: a part stays inert until every sheet that made it inert has closed, and
- * a part that was inert for another reason is left alone.
+ * a part that was inert for another reason is left alone. Only this function sets `inert` on
+ * children of <body>; a sheet marks its own closing state on its content.
  */
-function inertOutside(content: Element): () => void {
+function inertOutside(own: readonly Element[]): () => void {
   const mine: Element[] = [];
   for (const part of Array.from(document.body.children)) {
-    if (part.contains(content) || part.matches(ALWAYS_LIVE) || part.querySelector(ALWAYS_LIVE)) {
+    const isOwn = own.some((element) => part.contains(element));
+    if (isOwn || part.matches(ALWAYS_LIVE) || part.querySelector(ALWAYS_LIVE)) {
       continue;
     }
     const count = held.get(part);
@@ -83,6 +87,7 @@ function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
  */
 export function Sheet(props: SheetProps) {
   let content: HTMLElement | undefined;
+  let overlay: HTMLElement | undefined;
   // Kobalte returns focus only to a Dialog.Trigger. A sheet is opened from anywhere, so it
   // remembers what had focus when it opened and returns focus there itself.
   let returnFocus: HTMLElement | null = null;
@@ -136,7 +141,7 @@ export function Sheet(props: SheetProps) {
   // returns to the page, or when the sheet unmounts.
   createEffect(
     () => (props.open ? shown() : undefined),
-    (element) => (element ? inertOutside(element) : undefined),
+    (element) => (element ? inertOutside(overlay ? [overlay, element] : [element]) : undefined),
   );
 
   return (
@@ -146,15 +151,20 @@ export function Sheet(props: SheetProps) {
           {/* Kobalte gives the overlay an inline pointer-events: auto; while closing, clicks
               must reach the page again. */}
           <Dialog.Overlay
+            ref={(el: HTMLElement) => {
+              overlay = el;
+            }}
             class={styles.overlay}
             style={{ 'pointer-events': props.open ? 'auto' : 'none' }}
           />
-          <div class={styles.positioner} inert={!props.open}>
+          {/* The positioner lets the pointer through; the content takes it while open. */}
+          <div class={styles.positioner}>
             <Dialog.Content
               ref={(el: HTMLElement) => {
                 content = el;
                 setShown(el);
               }}
+              inert={!props.open}
               class={[styles.content, props.size === 'tall' && styles.tall]}
               onOpenAutoFocus={(event) => props.onOpenAutoFocus?.(event)}
               onCloseAutoFocus={(event) => event.preventDefault()}

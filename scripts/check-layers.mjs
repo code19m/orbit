@@ -203,9 +203,9 @@ for (const file of walk(SRC)) {
         );
         continue;
       }
-      // One feature never imports another feature's internals: only its index.
-      if (layer === 'features' && targetLayer === 'features') {
-        const ownFeature = relative(SRC, file).split(sep)[1];
+      // A feature is reached through its index only: from another feature, and from app/.
+      if ((layer === 'features' || layer === 'app') && targetLayer === 'features') {
+        const ownFeature = layer === 'features' ? relative(SRC, file).split(sep)[1] : undefined;
         const parts = relative(SRC, target).split(sep);
         const isIndex =
           parts.length === 2 || (parts.length === 3 && /^index(\.tsx?)?$/.test(parts[2] ?? ''));

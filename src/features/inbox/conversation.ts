@@ -174,7 +174,10 @@ export function createConversation(options: ConversationOptions): Conversation {
     }
   };
 
-  /** Writes down a change that a new draft stopped, as it shows. Each handler does this first. */
+  /**
+   * Writes down a change that a new draft stopped, as it shows. Each handler does this before it
+   * writes anything, and reads what it needs before, as the screen shows it.
+   */
   const settle = () => {
     const stopped = untrack(outdated);
     if (stopped) giveBack(stopped);
@@ -239,8 +242,10 @@ export function createConversation(options: ConversationOptions): Conversation {
   };
 
   const send = (mode: AskMode) => {
+    // The words the composer shows. Read before `settle`: what it writes shows only after the
+    // next flush, so `typed` would still be empty when a new draft gave the words back.
+    const words = untrack(text).trim();
     settle();
-    const words = typed().trim();
     if (words === '' || current !== undefined || !app.online()) return;
     if (mode === 'change' && options.checkedCard() === undefined) return;
     const id = nextId++;
@@ -250,8 +255,8 @@ export function createConversation(options: ConversationOptions): Conversation {
   };
 
   const retry = (id: number) => {
+    const turn = untrack(turns).find((each) => each.id === id);
     settle();
-    const turn = storedTurns().find((each) => each.id === id);
     if (turn?.state !== 'failed' || current !== undefined || !app.online()) return;
     if (turn.mode === 'change' && options.checkedCard() === undefined) return;
     update(id, { id, mode: turn.mode, text: turn.text, state: 'pending' });
@@ -276,8 +281,8 @@ export function createConversation(options: ConversationOptions): Conversation {
   };
 
   const addToNotes = (id: number) => {
+    const turn = untrack(turns).find((each) => each.id === id);
     settle();
-    const turn = storedTurns().find((each) => each.id === id);
     // A running change replaces the card as it was when it started: a note added now would go.
     if (turn?.state !== 'answered' || turn.added || changing()) return;
     options.onAddToNotes(turn.answer);

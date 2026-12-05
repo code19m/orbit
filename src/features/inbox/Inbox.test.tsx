@@ -1663,6 +1663,72 @@ describe('Inbox item: Ask the AI', () => {
     expect(turns[1]?.textContent).toContain('Why?');
   });
 
+  describe('after a new draft gave a change’s words back to the composer', () => {
+    /** Sends "Shorter" as a change, then another device drafts the card again. */
+    const changeThenRedraft = async () => {
+      const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+      const user = userEvent.setup();
+      AI.refine.mockImplementation(() => new Promise(() => {}));
+      await user.type(
+        await screen.findByRole('textbox', { name: /Ask about this card/ }),
+        'Shorter',
+      );
+      await user.click(screen.getByRole('button', { name: 'Change the card' }));
+      snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter');
+      return user;
+    };
+
+    it('sends them with one press', async () => {
+      AI.ask.mockImplementation(() => new Promise(() => {}));
+      const user = await changeThenRedraft();
+
+      await user.click(screen.getByRole('button', { name: 'Ask' }));
+      flush();
+      expect(AI.ask).toHaveBeenCalledTimes(1);
+      expect(AI.ask).toHaveBeenCalledWith(
+        expect.objectContaining({ question: 'Shorter' }),
+        expect.anything(),
+      );
+      expect((composer() as HTMLTextAreaElement).value).toBe('');
+      expect(within(thread()).getByRole('listitem').textContent).toContain('Shorter');
+    });
+
+    it('keeps them once when the learner types on', async () => {
+      const user = await changeThenRedraft();
+
+      await user.type(composer(), ' please');
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter please');
+      expect(screen.queryByRole('list', { name: 'Questions and changes' })).toBeNull();
+    });
+
+    it('keeps them when the learner tries an earlier request again', async () => {
+      const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+      const user = userEvent.setup();
+      AI.ask
+        .mockRejectedValueOnce(new AiError('failed'))
+        .mockImplementation(() => new Promise(() => {}));
+      AI.refine.mockImplementation(() => new Promise(() => {}));
+      await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+      await user.click(screen.getByRole('button', { name: 'Ask' }));
+      const tryAgain = await within(thread()).findByRole('button', { name: 'Try again' });
+      await user.type(composer(), 'Shorter');
+      await user.click(screen.getByRole('button', { name: 'Change the card' }));
+      snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+      flush();
+
+      await user.click(tryAgain);
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter');
+      const turns = within(thread()).getAllByRole('listitem');
+      expect(turns).toHaveLength(1);
+      expect(turns[0]?.textContent).toContain('Why?');
+      expect(within(thread()).queryByText('Changing the card')).toBeNull();
+    });
+  });
+
   it('keeps the learner’s words in the thread when they wrote new ones before Stop', async () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
     const user = userEvent.setup();

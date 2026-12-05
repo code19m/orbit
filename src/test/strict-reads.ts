@@ -19,8 +19,10 @@ const FEEDBACK: readonly DiagnosticEvent['code'][] = [
 
 /**
  * Solid's findings that come from inside a dependency, by the end of the owner path that names
- * them: the scope inside the dependency where the finding is. The same finding in Orbit's own
- * code below it has a longer path. Orbit cannot change these; each says why it is harmless.
+ * them: the scope inside the dependency that ran again. The same finding in Orbit's own code
+ * below it has a longer path. The owner path does not name the effect that wrote, so each one
+ * also counts only when every signal written has no name (`fromDependency`). Orbit cannot change
+ * these; each says why it is harmless.
  */
 const UPSTREAM: readonly { code: DiagnosticEvent['code']; ownerEnd: readonly string[] }[] = [
   {
@@ -67,10 +69,45 @@ const UPSTREAM: readonly { code: DiagnosticEvent['code']; ownerEnd: readonly str
       'effect',
     ],
   },
+  {
+    // Kobalte 2.0.0, ToastRoot: once a closed toast has left the screen, an effect removes it
+    // from the toaster's store (`store.toasts`), and the toast list draws again. The toast is
+    // gone by then, so the list's first pass shows nothing it should not.
+    code: 'EFFECT_RELAY_TEAR',
+    ownerEnd: [
+      '<Toast.List>',
+      '<Polymorphic>',
+      '<Dynamic>',
+      '<Anonymous>',
+      'computed',
+      'effect',
+      'effect',
+    ],
+  },
 ];
 
 const endsWith = (path: readonly string[], end: readonly string[]) =>
   end.length <= path.length && end.every((name, i) => path[path.length - end.length + i] === name);
+
+/**
+ * Whether Solid names a written node as it names one declared without a name: "signal" for a
+ * signal, and "store.<key>" for a property of a store.
+ */
+const unnamed = (name: unknown) =>
+  name === 'signal' || (typeof name === 'string' && name.startsWith('store.'));
+
+/**
+ * Whether every node the finding's effects wrote has no name. The compiler names each signal in
+ * Orbit's code after the variable it is declared as (when its options, if any, are written in
+ * place); Kobalte comes built, and its signals and stores have none. So an effect of Orbit's that
+ * feeds a value a Kobalte part reads is not taken for Kobalte's own.
+ */
+function fromDependency(event: DiagnosticEvent): boolean {
+  const data = event.data ?? {};
+  if (event.code === 'EFFECT_RELAY_TEAR') return unnamed(data.wrote);
+  const writes = Array.isArray(data.writes) ? (data.writes as { name?: unknown }[]) : [];
+  return writes.length > 0 && writes.every((write) => unnamed(write.name));
+}
 
 /**
  * Fails each test of the calling file or `describe` block when an effect writes a value that
@@ -98,7 +135,10 @@ export function failOnEffectFeedback(): void {
         (event) =>
           FEEDBACK.includes(event.code) &&
           !UPSTREAM.some(
-            (known) => event.code === known.code && endsWith(event.ownerPath ?? [], known.ownerEnd),
+            (known) =>
+              event.code === known.code &&
+              endsWith(event.ownerPath ?? [], known.ownerEnd) &&
+              fromDependency(event),
           ),
       )
       .map((event) => `${event.code} in ${(event.ownerPath ?? []).join(' › ')}: ${event.message}`);

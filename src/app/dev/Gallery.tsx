@@ -30,6 +30,8 @@ import styles from './Gallery.module.css';
 export default function Gallery() {
   const [topic, setTopic] = createSignal('All topics');
   const [minutes, setMinutes] = createSignal<'5' | '10' | '20'>('10');
+  const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
+  const [kind, setKind] = createSignal<'auto' | 'vocab' | 'grammar' | 'question'>('auto');
   const [text, setText] = createSignal('');
   const [sheet, setSheet] = createSignal(false);
   const [dark, setDark] = createSignal(document.documentElement.dataset.theme === 'dark');
@@ -110,6 +112,27 @@ export default function Gallery() {
             ]}
             value={minutes()}
             onChange={setMinutes}
+          />
+          <SegmentedControl
+            label="Accent"
+            options={[
+              { value: 'us', label: 'US' },
+              { value: 'uk', label: 'UK' },
+            ]}
+            value={accent()}
+            onChange={setAccent}
+          />
+          {/* Four options whose labels wrap on a narrow phone. */}
+          <SegmentedControl
+            label="Kind"
+            options={[
+              { value: 'auto', label: 'Let the AI decide' },
+              { value: 'vocab', label: 'Word or phrase' },
+              { value: 'grammar', label: 'Grammar' },
+              { value: 'question', label: 'Question' },
+            ]}
+            value={kind()}
+            onChange={setKind}
           />
           <Select
             label="UK voice"

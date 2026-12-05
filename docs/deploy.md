@@ -437,7 +437,7 @@ pnpm install
 pnpm exec firebase deploy --only firestore,hosting
 ```
 
-Deploy `firestore` and `hosting` together, so the rules always match the app. When you next open Orbit, it shows "A new version of Orbit is ready." Click **Reload**. Orbit never shows this during a practice session.
+Deploy `firestore` and `hosting` together, so the rules always match the app. Orbit then shows "A new version of Orbit is ready." when you next open it or come back to it, and within an hour if it stays open. Click **Reload**. Orbit never shows this during a practice session.
 
 After each update, compare `.env.example` with your `.env.local`. If an update needs a new value, the deploy stops and names it ([step 8](#build-and-deploy)). A new index takes a few minutes to build after the deploy.
 

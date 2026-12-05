@@ -39,7 +39,7 @@ There is no server code. The app talks to Firebase directly and needs an interne
 
 ## Privacy
 
-Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts or checks a card, the item text, its context sentence and your *About me* text are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google may use this data to improve its products, and human reviewers may read it. Do not capture anything private.
+Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts, changes or checks a card, the item text, its context sentence, your *About me* text, your questions to the AI and your practice sentences are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google uses this data to improve its products, and human reviewers may read it. Do not capture anything private.
 
 ## Set up your own copy
 

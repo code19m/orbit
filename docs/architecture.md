@@ -259,7 +259,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 
 **Failures:** a failed AI action shows a short reason and a Retry button. A draft that fails 3 times stays `failed` in the Inbox, with Retry.
 
-**Privacy:** item text, context, *About me* and voice clips are sent to Google's Gemini API. On the free tier, Google may use this data to improve its products, and human reviewers may read it ([Gemini API Additional Terms of Service](https://aistudio.google.com/docs/terms), "Unpaid Services"). This is stated in the README and in Settings.
+**Privacy:** item text, context, *About me*, the learner's requests and questions to the AI, practice sentences and voice clips are sent to Google's Gemini API. On the free tier, Google uses this data to improve its products, and human reviewers may read it ([Gemini API Additional Terms of Service](https://aistudio.google.com/docs/terms), "Unpaid Services"). This is stated in the README and in Settings.
 
 ## 6. Security
 

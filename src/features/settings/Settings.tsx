@@ -234,11 +234,13 @@ function YourData() {
         </Button>
         <p class={styles.note}>A JSON file with everything you saved.</p>
       </div>
-      {/* ADR 0005 and ADR 0012: what Google's terms for its free tier allow. */}
+      {/* What the AI is sent (ai/client.ts), and what Google's terms for its free tier say:
+          ADR 0005, ADR 0012, https://aistudio.google.com/docs/terms ("Unpaid Services"). */}
       <p class={styles.note}>
-        The text you capture, About me and voice clips are sent to Google's Gemini API to write and
-        check cards. On the free tier that Orbit uses, Google may use them to improve its products,
-        and human reviewers may read them.
+        To write and check cards, Orbit sends Google's Gemini API the text you capture, About me,
+        your questions to the AI and the sentences you write in practice. To write down what you
+        say, it sends your voice clips. On the free tier that Orbit uses, Google uses all of this to
+        improve its products, and human reviewers may read it.
       </p>
     </Section>
   );

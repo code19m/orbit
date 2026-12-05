@@ -71,12 +71,12 @@
   padding: var(--space-1) var(--bleed);
   scrollbar-width: none;
   scroll-padding-inline: var(--bleed);
-  /* Only a mask's alpha counts: black means "fully shown" here; it is not drawn. */
+  /* Only a mask's alpha counts: any opaque colour means "fully shown" here; it is not drawn. */
   mask-image: linear-gradient(
     to right,
     transparent,
-    black var(--bleed),
-    black calc(100% - var(--bleed)),
+    var(--color-ink) var(--bleed),
+    var(--color-ink) calc(100% - var(--bleed)),
     transparent
   );
 }

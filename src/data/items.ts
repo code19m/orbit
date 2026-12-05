@@ -73,7 +73,7 @@ export async function readItems(store: UserStore, itemIds: readonly string[]): P
 export interface Capture {
   text: string;
   source: CaptureSource;
-  context?: { sentence?: string; source?: string } | undefined;
+  context?: { sentence?: string | undefined; source?: string | undefined } | undefined;
   /** The kind the learner chose while capturing; null or left out lets the AI decide. */
   kind?: ItemKind | null | undefined;
 }
@@ -360,6 +360,52 @@ export function redraft(store: UserStore, itemId: string, now: Date): Promise<vo
 /** Moves an Inbox item out of the way without approving it. It can be restored. */
 export function discardItem(store: UserStore, itemId: string, now: Date): Promise<void> {
   return changeInboxItem(store, itemId, () => ({ status: 'archived' }), now);
+}
+
+/**
+ * Split: replaces an Inbox question that asks several things with one Inbox question per
+ * part, each drafted on its own, in one transaction, so the Inbox never holds both or neither.
+ * The parts keep the capture's source, context and topics, and take its place in the Inbox,
+ * in order. They are siblings (learning-model.md §3): the first heads the group, unless the
+ * question already belonged to one. `revision` is the draft the learner saw, as for approval.
+ * Returns the parts' ids, in order. Throws {@link NotInInboxError} and
+ * {@link DraftChangedError} as approval does, and {@link CaptureError} for a part that is
+ * empty or too long.
+ */
+export async function splitItem(
+  store: UserStore,
+  itemId: string,
+  parts: readonly string[],
+  revision: number,
+  now: Date,
+): Promise<string[]> {
+  if (parts.length < 2) throw new Error('A split needs at least two parts.');
+  const texts = parts.map(checkedText);
+  const refs = texts.map(() => doc(itemsRef(store)));
+  const head = (refs[0] as DocumentReference).id;
+  await changeInInbox(store, itemId, (tx, ref, item) => {
+    if (item.draft.revision !== revision) throw new DraftChangedError();
+    refs.forEach((partRef, index) => {
+      const capture: Capture = {
+        text: texts[index] as string,
+        source: item.source,
+        context: item.context,
+        kind: 'question',
+      };
+      const group =
+        item.parentId === null
+          ? { parentId: index === 0 ? null : head, siblingKey: head }
+          : { parentId: item.parentId, siblingKey: item.siblingKey };
+      tx.set(partRef, {
+        ...newItem(capture, { id: partRef.id, ...group }, now),
+        topicIds: item.topicIds,
+        // Newest first: the parts stand where the question stood, the first one on top.
+        createdAt: new Date(item.createdAt.getTime() - index),
+      });
+    });
+    tx.delete(ref);
+  });
+  return refs.map((partRef) => partRef.id);
 }
 
 /**

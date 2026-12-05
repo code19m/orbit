@@ -50,7 +50,7 @@ At the same time, related forms are easier to understand side by side. Knowing a
 
 **Avoid learning near-synonyms at the same time.** Learning semantically close new words together slows learning through *interference* (Tinkham, 1993). The AI flags look-alikes on the card ("*regardless*, not *irregardless*") instead of creating cards for them all.
 
-The same rule applies to questions. If the learner writes *"Explain how LLMs are served: serving engine, batching, KV cache"*, the draft proposes three questions instead.
+The same rule applies to questions. If the learner writes *"Explain how LLMs are served: serving engine, batching, KV cache"*, the draft proposes three questions instead. **Split** makes each its own item, and the parts are siblings like the members of a word family.
 
 ## 4. Levels: Recognize and Master
 

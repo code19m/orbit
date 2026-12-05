@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { createUniqueId, Match, onSettled, Show, Switch } from 'solid-js';
+import { createUniqueId, For, Match, onSettled, Show, Switch } from 'solid-js';
 import type { CardContent } from '~/domain/edit';
 import { CardEditor, CardView, type FamilyMember, focusFirstIssue } from '~/features/card';
 import { needsConnection } from '~/features/common';
@@ -193,6 +193,46 @@ function EditorPanel(props: {
         disabled={props.disabled}
       />
     </div>
+  );
+}
+
+/**
+ * The AI's proposal to split a question that asks several things (screens.md §6). Split
+ * replaces the item with one Inbox question per part; approving learns it as one.
+ */
+export function SplitOffer(props: {
+  parts: readonly string[];
+  splitting: boolean;
+  /** Another write or AI change is running. */
+  disabled: boolean;
+  online: boolean;
+  onSplit: () => void;
+}) {
+  const titleId = createUniqueId();
+  return (
+    <section class={styles.split} aria-labelledby={titleId}>
+      <p id={titleId} class={styles.splitTitle}>
+        This asks several things. Learn them as separate questions?
+      </p>
+      <ol class={styles.parts}>
+        <For each={props.parts}>{(part) => <li class={styles.part}>{part}</li>}</For>
+      </ol>
+      <div class={styles.retry}>
+        <Button
+          size="small"
+          variant="secondary"
+          icon="split"
+          busy={props.splitting}
+          disabled={!props.online || (props.disabled && !props.splitting)}
+          onClick={() => props.onSplit()}
+        >
+          Split
+        </Button>
+        <Show when={!props.online}>
+          <span class={styles.hint}>{needsConnection('Splitting')}</span>
+        </Show>
+      </div>
+    </section>
   );
 }
 

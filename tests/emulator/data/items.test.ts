@@ -24,6 +24,7 @@ import {
   restoreItem,
   setKind,
   setTopics,
+  splitItem,
   updateContent,
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
@@ -401,6 +402,77 @@ describe('approval and level', () => {
     const grammar = { kind: 'grammar' as const, content: grammarContent() as GrammarContent };
     await expect(updateContent(store(), id, grammar, later(2))).rejects.toThrow('different kind');
     expect(await item(id)).toMatchObject({ kind: 'vocab', content: { term: 'regard' } });
+  });
+});
+
+describe('split', () => {
+  const PARTS = ['What is a serving engine?', 'What is batching?', 'What is a KV cache?'];
+
+  it('replaces a question with one Inbox question per part, in its place and in order', async () => {
+    const older = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const context = { sentence: 'From the talk.', source: 'https://ex.com/llm' };
+    const question = await captureItem(
+      store(),
+      { text: 'Explain LLM serving', source: 'voice', context, kind: 'question' },
+      later(1),
+    );
+    const newer = await captureItem(store(), { text: 'put off', source: 'text' }, later(2));
+
+    const ids = await splitItem(store(), question, PARTS, 0, later(3));
+
+    expect(await storedItem(store(), question)).toBeNull();
+    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 5);
+    expect(inbox.map((entry) => entry.id)).toEqual([newer, ...ids, older]);
+    const [head] = ids as [string];
+    expect(inbox.slice(1, 4)).toEqual(
+      PARTS.map((text, index) =>
+        expect.objectContaining({
+          kind: 'question',
+          text,
+          source: 'voice',
+          context,
+          status: 'inbox',
+          draft: expect.objectContaining({ state: 'pending', revision: 0 }),
+          // Siblings: practice never shows two parts in one session.
+          parentId: index === 0 ? null : head,
+          siblingKey: head,
+          updatedAt: later(3),
+        }),
+      ),
+    );
+  });
+
+  it('keeps the parts in the sibling group the question belonged to', async () => {
+    const parent = await capturedAndApproved();
+    const [question] = await captureRelated(
+      store(),
+      { id: parent, siblingKey: parent },
+      ['Why regard?'],
+      NOW,
+    );
+    const ids = await splitItem(store(), question as string, PARTS.slice(0, 2), 0, later(1));
+    for (const id of ids) {
+      expect(await item(id)).toMatchObject({ parentId: parent, siblingKey: parent });
+    }
+  });
+
+  it('refuses a draft restarted since the learner saw it, and an item no longer in the Inbox', async () => {
+    const id = await captureItem(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
+    await redraft(store(), id, later(1));
+    await expect(splitItem(store(), id, PARTS, 0, later(2))).rejects.toThrow(DraftChangedError);
+    expect((await item(id)).text).toBe('Explain LLM serving');
+    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(1);
+
+    const kept = await capturedAndApproved();
+    await expect(splitItem(store(), kept, PARTS, 0, later(2))).rejects.toThrow(NotInInboxError);
+  });
+
+  it('refuses an empty part before writing anything', async () => {
+    const id = await captureItem(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
+    await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
+      new CaptureError('empty'),
+    );
+    expect((await item(id)).status).toBe('inbox');
   });
 });
 

@@ -21,6 +21,7 @@ import {
   redraft,
   restoreItem,
   setKind,
+  splitItem,
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
@@ -33,7 +34,7 @@ import { AskSection } from './Ask';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { createConversation } from './conversation';
 import { ActionBar, DecideChoices, type TopicChoice } from './Decide';
-import { CardSkeleton, CHANGED, DraftSection } from './Draft';
+import { CardSkeleton, CHANGED, DraftSection, SplitOffer } from './Draft';
 import { contentOf, type DraftView, draftView, knownKind } from './draft-view';
 import styles from './InboxItem.module.css';
 
@@ -51,10 +52,12 @@ const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you appr
 const RELATED_FAILED = 'Could not add the related words to your Inbox.';
 const relatedAdded = (count: number) =>
   `Added ${count} related ${count === 1 ? 'word' : 'words'} to your Inbox.`;
+const splitDone = (count: number) =>
+  `Split into ${count} questions. The AI is drafting their cards.`;
 const relatedPartly = (saved: number, total: number) =>
   `Added ${saved} of ${total} related words to your Inbox.`;
 
-type Action = 'approve' | 'discard' | 'edit' | 'restart';
+type Action = 'approve' | 'discard' | 'edit' | 'restart' | 'split';
 
 /** Inbox item (screens.md §6): check the draft, then approve or change it. */
 export function InboxItem() {
@@ -390,6 +393,46 @@ function ItemScreen(props: { id: string }) {
     if (terms.length > 0) void addRelated(item, terms);
   };
 
+  /** The parts the AI proposes for a question that asks several things. */
+  const splitParts = () => {
+    const ready = proposal();
+    return ready?.kind === 'question' ? ready.split : undefined;
+  };
+
+  // Split: the parts replace the item, and the first one opens in its place. Edits, choices
+  // and marks belong to the question as one, so they go with it.
+  const [opening, setOpening] = createSignal<string | null>(null);
+  const split = async () => {
+    const item = current();
+    const parts = splitParts();
+    if (!idle() || changing() || item === undefined || parts === undefined) return;
+    setLeaving(true);
+    let ids: string[] = [];
+    const done = await attempt('split', async () => {
+      ids = await splitItem(app.store, item.id, parts, item.draft.revision, app.now());
+    });
+    if (!done) {
+      setLeaving(false);
+      return;
+    }
+    // Still busy until the first part opens, so nothing else starts on the item now gone.
+    inFlight = true;
+    setWorking('split');
+    setOpening(ids[0] ?? null);
+    showToast({ message: splitDone(ids.length) });
+  };
+  // The first part opens once the Inbox listener has it: before that, its address would say
+  // that the item is not in the Inbox.
+  createEffect(
+    () => {
+      const id = opening();
+      return id !== null && app.inbox().some((entry) => entry.id === id) ? id : null;
+    },
+    (id) => {
+      if (id !== null) navigate(`/inbox/${encodeURIComponent(id)}`, { replace: true });
+    },
+  );
+
   const undoDiscard = (itemId: string) => {
     resolve(() => app.practice.schedulers())
       .then((schedulers) =>
@@ -523,7 +566,19 @@ function ItemScreen(props: { id: string }) {
                 retrying={working() === 'restart'}
                 online={app.online()}
                 onRetry={() => void draftAgain()}
-              />
+              >
+                <Show when={splitParts()}>
+                  {(parts) => (
+                    <SplitOffer
+                      parts={parts()}
+                      splitting={working() === 'split'}
+                      disabled={working() !== null || changing()}
+                      online={app.online()}
+                      onSplit={() => void split()}
+                    />
+                  )}
+                </Show>
+              </DraftSection>
               <Show when={card()}>
                 <AskSection
                   conversation={conversation}

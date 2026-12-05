@@ -15,6 +15,7 @@ import {
   redraft,
   restoreItem,
   setKind,
+  splitItem,
 } from '~/data/items';
 import type { Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
@@ -41,6 +42,7 @@ vi.mock('~/data/items', async (original) => ({
   redraft: vi.fn(),
   restoreItem: vi.fn(),
   setKind: vi.fn(),
+  splitItem: vi.fn(),
 }));
 
 const schedulers = createSchedulers();
@@ -77,7 +79,7 @@ function item(id: string, draft: Partial<Draft> = {}, change: Partial<Item> = {}
   } as Item;
 }
 
-const ready = (id: string, change: Partial<Item> = {}, proposal = PROPOSAL) =>
+const ready = (id: string, change: Partial<Item> = {}, proposal: Proposal = PROPOSAL) =>
   item(id, { state: 'ready', revision: 3, proposal }, change);
 
 interface Start {
@@ -1059,5 +1061,78 @@ describe('Inbox item: word family', () => {
 
     snapshot([item('a', { state: 'ready', revision: 4, proposal: FAMILY })]);
     expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('Inbox item: split', () => {
+  const PARTS = ['What is batching?', 'What is a KV cache?'];
+  const SPLIT: Proposal = {
+    kind: 'question',
+    content: QUESTION,
+    level: 'recognize',
+    topics: [],
+    split: PARTS,
+  };
+  const OFFER = 'This asks several things. Learn them as separate questions?';
+  const part = (id: string, text: string) => item(id, {}, { kind: 'question', text });
+
+  it('replaces the question with one Inbox item per part, and opens the first', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('q', {}, SPLIT)] });
+    history.set({ value: '/inbox/q' });
+    const user = userEvent.setup();
+    const splitting = deferred();
+    vi.mocked(splitItem).mockImplementationOnce(async () => {
+      await splitting.promise;
+      return ['p1', 'p2'];
+    });
+
+    const offer = await screen.findByRole('region', { name: OFFER });
+    expect(
+      within(offer)
+        .getAllByRole('listitem')
+        .map((entry) => entry.textContent),
+    ).toEqual(PARTS);
+    await user.click(within(offer).getByRole('button', { name: 'Split' }));
+
+    expect(vi.mocked(splitItem)).toHaveBeenCalledWith(STORE, 'q', PARTS, 3, NOW);
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    splitting.settle();
+    expect(
+      await screen.findByText('Split into 2 questions. The AI is drafting their cards.'),
+    ).toBeTruthy();
+    // The parts arrive with the listener, which drops the question: this device did that.
+    expect(history.get()).toBe('/inbox/q');
+    snapshot([part('p1', PARTS[0] as string), part('p2', PARTS[1] as string)]);
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/p1'));
+    expect(await screen.findByText('What is batching?')).toBeTruthy();
+    expect(screen.queryByText('This item was handled on another device.')).toBeNull();
+    // The question left the history with the Inbox.
+    history.back();
+    expect(history.get()).toBe('/inbox');
+  });
+
+  it('keeps the question when the draft changed meanwhile, and waits for a connection', async () => {
+    const { setOnline } = setup({ inbox: [ready('q', {}, SPLIT)], path: '/inbox/q' });
+    vi.mocked(splitItem).mockRejectedValueOnce(new DraftChangedError());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Split' }));
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-busy')).toBeNull();
+
+    setOnline(false);
+    flush();
+    expect((screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('No connection. Splitting needs the internet.')).toBeTruthy();
+  });
+
+  it('offers no split for a question that asks one thing', async () => {
+    setup({ inbox: [ready('q', {}, { ...SPLIT, split: undefined })], path: '/inbox/q' });
+    expect(await screen.findByRole('heading', { name: QUESTION.question })).toBeTruthy();
+    expect(screen.queryByText(OFFER)).toBeNull();
   });
 });

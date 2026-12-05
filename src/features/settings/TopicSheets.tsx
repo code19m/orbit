@@ -188,12 +188,11 @@ export function DeleteTopicSheet(props: DeleteTopicSheetProps) {
       onOpenChange={props.onOpenChange}
       title={`Delete the topic ${props.topic?.name ?? ''}?`}
       // Start on Cancel, the choice that changes nothing. While the delete runs there is no
-      // Cancel, and the sheet starts on Close. The focus trap focuses a moment after the sheet
-      // opens: a sheet already closed by then, by a quick delete, takes no focus.
+      // Cancel, and the sheet starts on Close.
       onOpenAutoFocus={(event) => {
-        if (props.open && !cancel?.isConnected) return;
+        if (!cancel?.isConnected) return;
         event.preventDefault();
-        if (props.open) cancel?.focus();
+        cancel.focus();
       }}
       footer={
         <div class={styles.footer}>

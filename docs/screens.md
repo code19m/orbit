@@ -42,6 +42,7 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 
 - The app name, one line on what Orbit does ("Keep what you learn. Capture it, check the card, practise a few minutes at a time."), and **Continue with Google**.
 - While signing in, the button is busy. A closed popup does nothing. A network failure shows "Could not sign in. Check your connection and try again."; any other failure shows "Could not sign in. Try again in a moment."
+- Sign-in waits at most 15 s while the page has the focus. Then it stops waiting, shows the network message and frees the button (architecture.md §7). The popup takes the focus, so choosing an account has no time limit; when the page has the focus back, the 15-second wait starts again. A sign-in that works after that still signs in and clears the message; one that fails after that adds nothing.
 - Offline, the button is disabled with "No connection. Signing in needs the internet."
 - **No access:** "This account does not have access to this copy of Orbit." with the account's email and **Use another account**. Orbit is allowlisted (ADR 0009); there is no request-access flow.
 

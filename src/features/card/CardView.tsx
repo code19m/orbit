@@ -41,7 +41,12 @@ export type QuestionPart = 'question' | 'summary' | 'keyPoints' | 'example' | 'n
 
 type HeadingLevel = 2 | 3 | 4;
 
-/** Content by kind, and the parts to show: every part when `parts` is left out. */
+/**
+ * Content by kind, and the parts to show: every part when `parts` is left out. The card's
+ * heading is its first part (the term, the title or the question). A card shown without it,
+ * as Recall shows a word before the answer, has no heading of its own, because a hidden
+ * heading would read out the answer: the screen puts its own heading above the card.
+ */
 export type CardViewProps = (
   | { kind: 'vocab'; content: VocabContent; parts?: readonly VocabPart[] | undefined }
   | { kind: 'grammar'; content: GrammarContent; parts?: readonly GrammarPart[] | undefined }
@@ -392,9 +397,10 @@ function Question(props: KindProps<QuestionContent>) {
         {(example) => (
           <Section title="Example" level={props.level}>
             <Show when={example().code} fallback={<p class={styles.example}>{example().text}</p>}>
-              {/* Long lines scroll inside the block; it takes focus so the keyboard can scroll. */}
-              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region must be reachable by keyboard (WCAG 2.1.1). */}
-              <pre class={styles.code} tabindex={0}>
+              {/* Long lines scroll inside the block; it takes focus so the keyboard can scroll,
+                  and a name so a screen reader says what took focus. */}
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex lint/a11y/useSemanticElements: a scrolling region must be reachable by keyboard (WCAG 2.1.1); it stays a pre for its whitespace. */}
+              <pre class={styles.code} tabindex={0} role="region" aria-label="Code example">
                 <code>{example().text}</code>
               </pre>
             </Show>

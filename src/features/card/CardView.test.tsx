@@ -162,8 +162,9 @@ describe('CardView: grammar and questions', () => {
     expect(screen.getByText(QUESTION.summary)).toBeTruthy();
     const points = within(screen.getByRole('article')).getAllByRole('listitem');
     expect(points.map((point) => point.textContent)).toEqual(QUESTION.keyPoints);
-    const code = screen.getByText('messages = [*history, new_message]');
-    expect(code.tagName).toBe('CODE');
-    expect(code.closest('pre')?.tabIndex).toBe(0);
+    const block = screen.getByRole('region', { name: 'Code example' });
+    expect(block.tagName).toBe('PRE');
+    expect(block.tabIndex).toBe(0);
+    expect(within(block).getByText('messages = [*history, new_message]').tagName).toBe('CODE');
   });
 });

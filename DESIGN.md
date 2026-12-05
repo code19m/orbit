@@ -269,7 +269,7 @@ A dropdown of actions from an icon button. Destructive items are red; put them l
 
 ### Toast
 
-One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
+One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. Their region is named "Notifications". 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
 
 A toast never covers a screen's bottom bar, and keeps 12 px from it: when the screen has one that comes within 12 px of the toasts' usual place, toasts sit 12 px above it, on phones and laptops. A bar that ends higher, such as Practice's actions under a short card on a laptop, leaves the toasts there: lifted above it, they would cover the card. They move up at once when a bar comes or grows, so they never pass over it, and glide down (250 ms, `--ease-smooth-out`) when a bar goes or gets shorter. When toasts that stood above such a higher bar no longer reach it, as when one of two goes, they move back below it at once, for the same reason. When scrolling or the page's layout moves the bar, as when it rises off its edge at the end of the page, they follow it at once. With reduced motion they always move at once. The lift is a `translate` above the usual place, so the move needs no layout.
 

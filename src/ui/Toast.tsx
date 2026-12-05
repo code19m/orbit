@@ -1,4 +1,4 @@
-import { Toast, toaster } from '@kobalte/core/toast';
+import { Toast, toaster, useToastContext } from '@kobalte/core/toast';
 import { Portal } from '@solidjs/web';
 import { onCleanup, onSettled, Show } from 'solid-js';
 import { bottomBarPlace, watchToasts } from './BottomBar';
@@ -33,18 +33,7 @@ export function showToast(options: ToastOptions): number {
       >
         <Toast.Title class={styles.message}>{options.message}</Toast.Title>
         <Show when={options.action}>
-          {(action) => (
-            <button
-              type="button"
-              class={styles.action}
-              onClick={() => {
-                action().onAction();
-                toaster.dismiss(props.toastId);
-              }}
-            >
-              {action().label}
-            </button>
-          )}
+          {(action) => <ToastAction label={action().label} onAction={action().onAction} />}
         </Show>
       </Toast>
     ),
@@ -52,6 +41,31 @@ export function showToast(options: ToastOptions): number {
   );
 }
 
+/**
+ * A toast's one action. It closes its toast as the timer does, through the toast itself:
+ * `toaster.dismiss` would replace the toast's entry in Kobalte's store with a copy, which
+ * Solid's dev build reports (IMMUTABLE_UPDATE_IN_STORE).
+ */
+function ToastAction(props: { label: string; onAction: () => void }) {
+  const toast = useToastContext();
+  return (
+    <button
+      type="button"
+      class={styles.action}
+      onClick={() => {
+        props.onAction();
+        toast.close();
+      }}
+    >
+      {props.label}
+    </button>
+  );
+}
+
+/**
+ * Closes a toast from outside it. Kobalte then copies the toast's store entry, which Solid's dev
+ * build reports (IMMUTABLE_UPDATE_IN_STORE); a toast's own action closes it without that.
+ */
 export function dismissToast(id: number): void {
   toaster.dismiss(id);
 }
@@ -77,10 +91,15 @@ export function ToastRegion() {
   return (
     <Portal>
       {/* Kobalte sets an inline pointer-events: auto on the region while toasts show; the
-          region spans the screen width, so this keeps clicks beside a toast working. */}
+          region spans the screen width, so this keeps clicks beside a toast working.
+          Kobalte's default name, "Notifications (alt+T)", offers a shortcut that Kobalte 2.0.0
+          never sets up: ToastList adds its key listener only if its element is already set,
+          and it is not yet. Working, it would take focus from a field as the learner types
+          (screens.md §1); Toast.test.tsx checks that it does not. */}
       <Toast.Region
         ref={region}
         regionId="app"
+        aria-label="Notifications"
         class={styles.region}
         style={{
           'pointer-events': 'none',

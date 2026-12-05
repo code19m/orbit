@@ -1,5 +1,5 @@
 import { createUniqueId, For, onSettled, Show } from 'solid-js';
-import { Button, ButtonLink, Surface } from '~/ui';
+import { BottomBar, Button, ButtonLink, Surface } from '~/ui';
 import styles from './Summary.module.css';
 import type { Outcome } from './session';
 
@@ -61,7 +61,8 @@ export function Summary(props: SummaryProps) {
           </section>
         </Show>
       </Surface>
-      <div class={styles.actions}>
+      {/* At the bottom of the screen, where the card's actions were: toasts show above it. */}
+      <BottomBar class={styles.actions}>
         <Show when={props.more}>
           <Button onClick={() => props.onMore()}>Practise more</Button>
         </Show>
@@ -69,7 +70,7 @@ export function Summary(props: SummaryProps) {
         <ButtonLink href="/" variant={props.more ? 'secondary' : 'primary'}>
           Done
         </ButtonLink>
-      </div>
+      </BottomBar>
     </div>
   );
 }

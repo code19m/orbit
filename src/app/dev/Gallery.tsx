@@ -1,7 +1,8 @@
-import { createSignal, For } from 'solid-js';
+import { createSignal, For, Show } from 'solid-js';
 import {
   Badge,
   Banner,
+  BottomBar,
   Button,
   Chip,
   ChipRow,
@@ -38,10 +39,18 @@ export default function Gallery() {
   const [done, setDone] = createSignal(7);
   const [voice, setVoice] = createSignal<'samantha' | 'daniel' | 'google-uk'>('daniel');
   const [target, setTarget] = createSignal(0.85);
+  const [bar, setBar] = createSignal(false);
+  const [barHint, setBarHint] = createSignal(false);
   const [examples, setExamples] = createSignal([
     'She keeps meticulous notes of every experiment.',
     'The report was meticulous.',
   ]);
+
+  const toast = () =>
+    showToast({
+      message: 'Saved to Inbox.',
+      action: { label: 'Undo', onAction: () => {} },
+    });
 
   const toggleTheme = (on: boolean) => {
     setDark(on);
@@ -271,21 +280,28 @@ export default function Gallery() {
             <Button variant="secondary" size="medium" onClick={() => setSheet(true)}>
               Open sheet
             </Button>
-            <Button
-              variant="secondary"
-              size="medium"
-              onClick={() =>
-                showToast({
-                  message: 'Saved to Inbox.',
-                  action: { label: 'Undo', onAction: () => {} },
-                })
-              }
-            >
+            <Button variant="secondary" size="medium" onClick={toast}>
               Show toast
             </Button>
           </div>
+          <Switch label="Bottom bar" checked={bar()} onChange={setBar} />
         </section>
       </div>
+
+      {/* A screen's bar of actions. Toasts show above it, and move when it grows or goes. */}
+      <Show when={bar()}>
+        <BottomBar class={styles.bar}>
+          <Show when={barHint()}>
+            <p class={styles.barHint}>A second line makes the bar taller.</p>
+          </Show>
+          <div class={styles.row}>
+            <Button variant="secondary" onClick={() => setBarHint(!barHint())}>
+              {barHint() ? 'Remove line' : 'Add line'}
+            </Button>
+            <Button onClick={toast}>Show toast</Button>
+          </div>
+        </BottomBar>
+      </Show>
 
       <Sheet
         open={sheet()}

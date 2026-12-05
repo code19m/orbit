@@ -1,0 +1,8 @@
+/* The bottom edge of the viewport, measured as the toasts see it (BottomBar.tsx). */
+.edge {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

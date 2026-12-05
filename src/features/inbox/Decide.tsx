@@ -2,7 +2,16 @@ import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import { type ItemKind, type Level, LIMITS } from '~/domain/model';
 import { LEVEL_OPTIONS, levelNote } from '~/features/card';
 import { VoiceTextField } from '~/features/voice';
-import { Button, Chip, ChipRow, Menu, type MenuItem, SegmentedControl, Sheet } from '~/ui';
+import {
+  BottomBar,
+  Button,
+  Chip,
+  ChipRow,
+  Menu,
+  type MenuItem,
+  SegmentedControl,
+  Sheet,
+} from '~/ui';
 import styles from './Decide.module.css';
 
 /** A topic the learner can give the item: one of theirs, or a new name to create on approval. */
@@ -137,11 +146,11 @@ export interface ActionBarProps {
   onApprove: () => void;
 }
 
-/** The sticky bar: the item's menu and Approve, always within reach. */
+/** The sticky bar: the item's menu and Approve, always within reach. Toasts show above it. */
 export function ActionBar(props: ActionBarProps) {
   const hintId = createUniqueId();
   return (
-    <div class={styles.bar}>
+    <BottomBar class={styles.bar}>
       <div class={styles.actions}>
         <Menu label="More actions" items={props.menu} />
         <Button
@@ -162,6 +171,6 @@ export function ActionBar(props: ActionBarProps) {
           </p>
         )}
       </Show>
-    </div>
+    </BottomBar>
   );
 }

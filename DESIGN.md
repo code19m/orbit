@@ -270,6 +270,12 @@ A dropdown of actions from an icon button. Destructive items are red; put them l
 
 One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
 
+A toast never covers a screen's bottom bar: when the screen has one, toasts sit 12 px above it, on phones and laptops. They move up at once when a bar comes or grows, so they never pass over it, and glide down (250 ms, `--ease-smooth-out`) when a bar goes or gets shorter. When scrolling or the page's layout moves the bar, as when it rises off its edge at the end of the page, they follow it at once. With reduced motion they always move at once. The lift is a `translate` above the usual place, so the move needs no layout.
+
+### Bottom bar
+
+The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. It tells the toasts how high it reaches, so they show above it (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
+
 ### Banner and empty state
 
 - **Banner:** a calm full-width notice (update ready, no connection). It slides in and stays until resolved.

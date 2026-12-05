@@ -13,7 +13,12 @@ import {
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
 import { readItems } from '~/data/items';
-import { newReviewId, ReviewedElsewhereError, recordReview } from '~/data/reviews';
+import {
+  CardUnavailableError,
+  newReviewId,
+  ReviewedElsewhereError,
+  recordReview,
+} from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { type Exercise, Rating } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
@@ -52,6 +57,8 @@ const NOT_STARTED = 'Could not start the session.';
 const NOTHING_LEFT = 'Nothing to practise now.';
 /** The card's stored schedule moved on after the session read it (learning-model.md §6). */
 const REVIEWED_ELSEWHERE = 'This card was practised on another device, so it is skipped here.';
+/** The stored card is gone or damaged. */
+const CARD_UNAVAILABLE = 'This card could not be read, so it is skipped.';
 
 type Phase = 'loading' | 'failed' | 'empty' | 'running' | 'summary';
 
@@ -147,8 +154,10 @@ export function Practice() {
     // Today's time, which moves each minute, not the device clock: the plan is Today's.
     const now = app.clock();
     if (early && ahead === undefined) {
-      ahead = await cardsAhead(app.store, now, { topicId });
+      // From the server: offline, the cache may hold only some of them.
+      const read = await cardsAhead(app.store, now, { topicId, fromServer: true });
       if (!current(mine)) return;
+      ahead = read;
     }
     const { session: length } = inputs.settings;
     const mode = early ? 'ahead' : 'due';
@@ -206,10 +215,10 @@ export function Practice() {
 
   /**
    * Starts a session: shows the loading state, then the first card. When a try fails, it tries
-   * again after each of the `retries` delays, then says it could not start.
+   * again after each of the `retries` delays, then says it could not start. Started after the
+   * screen is gone, it stops before it reads anything, as `current` says.
    */
   const start = async (retries: readonly number[] = []) => {
-    if (gone) return;
     const mine = ++starts;
     clearTimeout(retry);
     setPhase('loading');
@@ -294,7 +303,8 @@ export function Practice() {
         sessionId: run.id,
         device: run.device,
       };
-      const schedule = await recordReview(app.store, review, scheduler, app.now());
+      // The stored grade: a grade saved before, whose answer was lost, keeps its first rating.
+      const stored = await recordReview(app.store, review, scheduler, app.now());
       // The first grade of a card in this sitting keeps the card as the plan knew it.
       setPractised((cards) =>
         cards.has(turn.card.id) ? cards : new Map([...cards, [turn.card.id, turn.card]]),
@@ -302,17 +312,22 @@ export function Practice() {
       run.graded += 1;
       // A later session has started: this grade is not part of it.
       if (run !== session) return;
-      setGrades((list) => [...list, { cardId: turn.card.id, title: titleOf(turn), rating }]);
+      const graded = { cardId: turn.card.id, title: titleOf(turn), rating: stored.rating };
+      setGrades((list) => [...list, graded]);
       // Stopped while the grade was saved: the summary counts it, and nothing moves on.
       if (run.stopped) return;
       const rest = queue().slice(1);
       setDone((count) => count + 1);
       // A forgotten card comes back after at least three others (learning-model.md §7).
-      moveOn(run, rating === Rating.Forgot ? requeue(rest, again(turn, schedule)) : rest);
+      const forgot = stored.rating === Rating.Forgot;
+      moveOn(run, forgot ? requeue(rest, again(turn, stored.schedule)) : rest);
     } catch (error) {
-      if (error instanceof ReviewedElsewhereError) {
-        // Not graded here and not counted: the other device's review stands.
-        showToast({ message: REVIEWED_ELSEWHERE });
+      const skipped = skipMessage(error);
+      if (skipped !== undefined) {
+        // Not graded here and not counted: the other device's review stands, or the card
+        // cannot be graded at all.
+        if (error instanceof CardUnavailableError) console.error('Orbit:', error);
+        showToast({ message: skipped });
         if (!run.stopped) moveOn(run, queue().slice(1));
       } else {
         // The card stays on screen to grade again; after Stop it stays due.
@@ -464,6 +479,13 @@ export function Practice() {
       </Switch>
     </div>
   );
+}
+
+/** The notice for a card that is skipped instead of graded, or undefined to grade it again. */
+function skipMessage(error: unknown): string | undefined {
+  if (error instanceof ReviewedElsewhereError) return REVIEWED_ELSEWHERE;
+  if (error instanceof CardUnavailableError) return CARD_UNAVAILABLE;
+  return undefined;
 }
 
 /** The bar above the card: the way out and the route line. */

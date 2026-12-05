@@ -6,7 +6,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { AiClient } from '~/ai/client';
 import { cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
 import { readItems } from '~/data/items';
-import { newReviewId, ReviewedElsewhereError, recordReview } from '~/data/reviews';
+import {
+  CardUnavailableError,
+  newReviewId,
+  ReviewedElsewhereError,
+  recordReview,
+} from '~/data/reviews';
 import type { Card, Item, KindContent } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { SentenceCheck } from '~/domain/content';
@@ -91,13 +96,16 @@ interface Start {
   online?: boolean;
   /** Seconds a card takes. */
   estimate?: number;
+  /** How far the device's time is past Today's clock, which moves on each minute. */
+  sinceTick?: number;
 }
 
 function setup(start: Start = {}) {
   const [due, setDue] = createSignal(start.due ?? []);
   const [fresh] = createSignal(start.fresh ?? []);
   const [online, setOnline] = createSignal(start.online ?? true);
-  let time = NOW.getTime();
+  // Today's clock does not tick in these tests; the device's time moves with `wait`.
+  let time = NOW.getTime() + (start.sinceTick ?? 0);
   const items = new Map((start.items ?? []).map((entry) => [entry.id, entry]));
   vi.mocked(readItems).mockImplementation(async (_store, ids) =>
     ids.flatMap((id) => items.get(id) ?? []),
@@ -105,7 +113,8 @@ function setup(start: Start = {}) {
   // As in the app, a graded card leaves the due list: its next review is later.
   vi.mocked(recordReview).mockImplementation(async (_store, review, scheduler, now) => {
     setDue((cards) => cards.filter((entry) => entry.id !== review.card.id));
-    return scheduler.review(review.card.fsrs, review.card.id, review.rating, now).schedule;
+    const { schedule } = scheduler.review(review.card.fsrs, review.card.id, review.rating, now);
+    return { rating: review.rating, schedule };
   });
   const checkSentence = vi.fn<AiClient['checkSentence']>();
   const refreshEstimate = vi.fn();
@@ -126,7 +135,7 @@ function setup(start: Start = {}) {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
       now: () => new Date(time),
-      clock: () => new Date(time),
+      clock: () => NOW,
       online,
       prefs: { voices: () => ({ us: undefined, uk: undefined }), setVoice: () => {} },
       ai: { checkSentence } as unknown as AiClient,
@@ -155,7 +164,7 @@ function setup(start: Start = {}) {
     setOnline,
     checkSentence,
     refreshEstimate,
-    /** Moves the clock on. */
+    /** Moves the device's time on. */
     wait: (ms: number) => {
       time += ms;
     },
@@ -310,8 +319,11 @@ describe('Practice: a session', () => {
       ['a', Rating.Remembered],
       ['e', Rating.Remembered],
     ]);
-    // Each showing is its own review, also when the card comes back.
+    // Each showing is its own review, also when the card comes back. The card comes back with
+    // the schedule its first grade stored, so its next save builds on that one.
     expect(new Set(reviewIds()).size).toBe(6);
+    const first = await vi.mocked(recordReview).mock.results[0]?.value;
+    expect(vi.mocked(recordReview).mock.calls[4]?.[1].card.fsrs).toEqual(first.schedule);
     // A card counts once, by its first grade.
     expect(shown('5 cards. You remembered 4.')).toBeTruthy();
     const forgot = screen.getByRole('region', { name: 'Forgot this time' });
@@ -598,9 +610,19 @@ describe('Practice: saving and stopping', () => {
     expect(shown('candid')).toBeTruthy();
     await vi.waitFor(() => expect(button('Remembered').getAttribute('aria-busy')).toBeNull());
 
-    press('2');
+    // The first save did land; only its answer was lost. Saved again, now with the other
+    // button, the stored grade stands, and the session goes on with it.
+    vi.mocked(recordReview).mockResolvedValueOnce({
+      rating: Rating.Remembered,
+      schedule: practiceCard('a').fsrs,
+    });
+    press('1');
     expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
-    expect(recordReview).toHaveBeenCalledTimes(2);
+    expect(shown('1 card. You remembered 1.')).toBeTruthy();
+    expect(grades()).toEqual([
+      ['a', Rating.Remembered],
+      ['a', Rating.Forgot],
+    ]);
     // The same review: if the first did reach the server, it is not stored twice.
     expect(reviewIds()).toEqual(['r1', 'r1']);
     consoleError.mockRestore();
@@ -623,6 +645,10 @@ describe('Practice: saving and stopping', () => {
 
     setOnline(true);
     flush();
+    // Back online, the session goes on where it was: it does not start again.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(shown(MEANING)).toBeTruthy();
+    expect(readItems).toHaveBeenCalledOnce();
     press('2');
     expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
   });
@@ -700,7 +726,7 @@ describe('Practice: saving and stopping', () => {
     // Duration estimates are read again once, when the last grade is saved.
     expect(refreshEstimate).not.toHaveBeenCalled();
 
-    write.settle(practiceCard('b').fsrs);
+    write.settle({ rating: Rating.Remembered, schedule: practiceCard('b').fsrs });
     expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
     expect(refreshEstimate).toHaveBeenCalledOnce();
     // The rest is still there for Practise more.
@@ -724,6 +750,9 @@ describe('Practice: saving and stopping', () => {
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(shown('No cards were graded.')).toBeTruthy();
     expect(refreshEstimate).not.toHaveBeenCalled();
+    // The card is due still, so Practise more offers it again.
+    await userEvent.click(await screen.findByRole('button', { name: 'Practise more' }));
+    expect(await findShown('candid')).toBeTruthy();
     consoleError.mockRestore();
   });
 
@@ -743,7 +772,7 @@ describe('Practice: saving and stopping', () => {
     expect(await route('Card 1 of 2')).toBeTruthy();
     await cardReady(RECOGNIZE);
 
-    write.settle(practiceCard('a').fsrs);
+    write.settle({ rating: Rating.Remembered, schedule: practiceCard('a').fsrs });
     await vi.waitFor(() => expect(refreshEstimate).toHaveBeenCalledOnce());
     flush();
     expect(await route('Card 1 of 2')).toBeTruthy();
@@ -753,22 +782,36 @@ describe('Practice: saving and stopping', () => {
     expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
   });
 
-  it('skips a card practised on another device since the session read it', async () => {
+  it.each([
+    {
+      reason: 'it was practised on another device since the session read it',
+      error: () => new ReviewedElsewhereError(),
+      notice: 'This card was practised on another device, so it is skipped here.',
+      logged: 0,
+    },
+    {
+      reason: 'it is gone or damaged',
+      error: () => new CardUnavailableError('users/u1/cards/a-recognize'),
+      notice: 'This card could not be read, so it is skipped.',
+      // Damaged data is reported.
+      logged: 1,
+    },
+  ])('skips a card when $reason, and does not count it', async ({ error, notice, logged }) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({
       due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
       items: [item('a', word('candid')), item('b', word('diligent'))],
     });
-    vi.mocked(recordReview).mockRejectedValueOnce(new ReviewedElsewhereError());
+    vi.mocked(recordReview).mockRejectedValueOnce(error());
 
     await recognize('candid', '2');
-    expect(
-      await screen.findByText('This card was practised on another device, so it is skipped here.'),
-    ).toBeTruthy();
+    expect(await screen.findByText(notice)).toBeTruthy();
     expect(await route('Card 1 of 1')).toBeTruthy();
     await recognize('diligent', '2');
 
-    // Not graded here, so not counted.
     expect(await findShown('1 card. You remembered 1.')).toBeTruthy();
+    expect(consoleError).toHaveBeenCalledTimes(logged);
+    consoleError.mockRestore();
   });
 
   it('stops a sentence check that is still running when the learner stops', async () => {
@@ -880,17 +923,39 @@ describe('Practice: building the session', () => {
     expect(newCardsAfter).not.toHaveBeenCalled();
   });
 
+  it('plans with Today’s time, which moves on each minute, not the device’s', async () => {
+    setup({
+      // The device is 40 s past Today's clock, and b fell due in between: Today does not show
+      // it yet, so the session and Practise more leave it out too.
+      sinceTick: 40_000,
+      due: [
+        practiceCard('a', { due: minutes(-50) }),
+        practiceCard('b', { due: new Date(NOW.getTime() + 20_000) }),
+      ],
+      items: [item('a', word('candid')), item('b', word('diligent'))],
+    });
+
+    expect(await route('Card 1 of 1')).toBeTruthy();
+    await recognize('candid', '2');
+    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Practise more' })).toBeNull();
+  });
+
   it('practises ahead with the cards not due yet', async () => {
     vi.mocked(cardsAhead).mockResolvedValue([practiceCard('x', { due: minutes(60) })]);
     setup({ path: '/practice?ahead=1', items: [item('x', word('candid'))] });
 
     expect(await findShown('candid')).toBeTruthy();
-    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, { topicId: undefined });
+    // From the server, so the list is whole or the start fails and tries again.
+    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, { topicId: undefined, fromServer: true });
   });
 });
 
 describe('Practice: states', () => {
   it('shows a skeleton while loading, then says when nothing is left to practise', async () => {
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
     const { promise, settle } = deferred<void>();
     const { history } = setup({
       loading: promise,
@@ -900,15 +965,31 @@ describe('Practice: states', () => {
     });
 
     const loading = await screen.findByText('Loading');
+    changes.push(...observer.takeRecords());
+    observer.disconnect();
     expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
     // Said by the page, not from inside the busy region, which screen readers wait out.
     expect(loading.closest('[aria-busy="true"]')).toBeNull();
+    // The region was on the page, empty, before it spoke: only a change to it is announced.
+    expect(changes.some((change) => loading.contains(change.target))).toBe(true);
 
     settle();
     expect(await findShown('Nothing to practise now.')).toBeTruthy();
     expect(announced()).toContain('Nothing to practise now.');
     await userEvent.click(screen.getByRole('link', { name: 'Back to Today' }));
     expect(history.get()).toBe('/');
+  });
+
+  it('reads nothing more after the learner leaves while the session loads', async () => {
+    const { promise, settle } = deferred<void>();
+    setup({ loading: promise, due: [practiceCard('a')], items: [item('a', word('candid'))] });
+
+    await screen.findByText('Loading');
+    await userEvent.click(screen.getByRole('link', { name: 'Today' }));
+    expect(await findShown('Today screen')).toBeTruthy();
+    settle();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readItems).not.toHaveBeenCalled();
   });
 
   it('says at once that the session cannot start offline, and starts when the connection returns', async () => {
@@ -992,6 +1073,52 @@ describe('Practice: states', () => {
       await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
       await vi.advanceTimersByTimeAsync(1000);
       expect(await findShown('candid')).toBeTruthy();
+    });
+
+    it('lets a start that a newer one replaced fail quietly', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { setOnline } = setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
+      const first = deferred<Item[]>();
+      vi.mocked(readItems).mockReturnValueOnce(first.promise);
+      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
+
+      // The connection drops and returns while the first start reads: a new start replaces it.
+      setOnline(false);
+      flush();
+      setOnline(true);
+      expect(await findShown('candid')).toBeTruthy();
+      first.fail(unavailable);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(shown('candid')).toBeTruthy();
+      expect(shown(NOT_STARTED)).toBeNull();
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it('keeps the cards ahead that the current start read, not a replaced one', async () => {
+      const x = practiceCard('x', { due: minutes(60) });
+      const y = practiceCard('y', { due: minutes(90) });
+      const first = deferred<Card[]>();
+      vi.mocked(cardsAhead).mockReturnValueOnce(first.promise).mockResolvedValueOnce([x, y]);
+      const { setOnline } = setup({
+        path: '/practice?ahead=1',
+        items: [item('x', word('candid')), item('y', word('diligent'))],
+      });
+      await waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
+
+      setOnline(false);
+      flush();
+      setOnline(true);
+      expect(await route('Card 1 of 2')).toBeTruthy();
+      // The replaced start's read answers late, with fewer cards.
+      first.settle([x]);
+      await recognize('candid', '2');
+      expect(await route('Card 2 of 2')).toBeTruthy();
+      press('Escape');
+
+      expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+      // Practise more goes on with the rest of the current list.
+      expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
     });
 
     it('leaves no try waiting after a newer start, or after leaving the screen', async () => {

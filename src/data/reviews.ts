@@ -33,29 +33,51 @@ export class ReviewedElsewhereError extends Error {
   }
 }
 
+/** The stored card is gone (deleted on another device) or damaged, so it cannot be graded. */
+export class CardUnavailableError extends Error {
+  constructor(path: string) {
+    super(`The card is missing or damaged and cannot be graded: ${path}`);
+    this.name = 'CardUnavailableError';
+  }
+}
+
 /** An id for a review log entry, made on the device. */
 export function newReviewId(store: UserStore): string {
   return doc(reviewsRef(store)).id;
 }
 
-const sameTime = (a: Date | null, b: Date | null) => a?.getTime() === b?.getTime();
+/** A grade as it is stored. */
+export interface StoredReview {
+  rating: Rating;
+  /** The card's schedule after the review, for relearning within the session. */
+  schedule: Schedule;
+}
+
+/**
+ * Whether the stored schedule is still the one this copy was read with. Every review adds 1
+ * to `reps`, also one a device with a clock behind makes at the time of the last review, which
+ * keeps `lastReviewAt` as it was.
+ */
+const sameSchedule = (stored: Schedule, read: Schedule) =>
+  stored.reps === read.reps && stored.lastReviewAt?.getTime() === read.lastReviewAt?.getTime();
 
 /**
  * Grades a card: its new schedule and the review log entry are written together, in a
  * transaction that reads the card first. The card's rotation moves on, so the next review
  * shows a different example. `scheduler` must be the one for the card's memory target.
- * Returns the new schedule, for relearning within the session.
  *
- * Throws {@link ReviewedElsewhereError}, and writes nothing, when the stored card was reviewed
- * since the session read it. When the entry `reviewId` is already stored, this grade was saved
- * before: it returns the stored schedule and writes nothing.
+ * Throws, and writes nothing, {@link ReviewedElsewhereError} when the stored card was reviewed
+ * since the session read it, and {@link CardUnavailableError} when it is gone or damaged.
+ * When the entry `reviewId` is already stored, this grade was saved before and only its answer
+ * was lost: it writes nothing and returns what is stored, whichever button was pressed this
+ * time.
  */
 export async function recordReview(
   store: UserStore,
   input: ReviewInput,
   scheduler: Scheduler,
   now: Date,
-): Promise<Schedule> {
+): Promise<StoredReview> {
   const { card } = input;
   const { schedule, before } = scheduler.review(card.fsrs, card.id, input.rating, now);
   const cardDoc = cardRef(store, card.itemId, card.template);
@@ -63,12 +85,12 @@ export async function recordReview(
   return runTransaction(store.db, async (tx) => {
     const [storedCard, storedReview] = await Promise.all([tx.get(cardDoc), tx.get(reviewDoc)]);
     const current = readDoc(storedCard, parseCard);
-    if (current === null) throw new Error('The card is missing or damaged and cannot be graded.');
-    if (storedReview.exists()) return current.fsrs;
-    // Each review sets lastReviewAt, so a different one means a review this copy has not seen.
-    if (!sameTime(current.fsrs.lastReviewAt, card.fsrs.lastReviewAt)) {
-      throw new ReviewedElsewhereError();
+    if (current === null) throw new CardUnavailableError(cardDoc.path);
+    if (storedReview.exists()) {
+      const stored = readDoc(storedReview, parseReview);
+      return { rating: stored?.rating ?? input.rating, schedule: current.fsrs };
     }
+    if (!sameSchedule(current.fsrs, card.fsrs)) throw new ReviewedElsewhereError();
     tx.update(cardDoc, { fsrs: schedule, rotation: increment(1) });
     tx.set(reviewDoc, {
       cardId: card.id,
@@ -81,7 +103,7 @@ export async function recordReview(
       sessionId: input.sessionId,
       device: input.device,
     });
-    return schedule;
+    return { rating: input.rating, schedule };
   });
 }
 

@@ -1,5 +1,12 @@
-import { doc, getDocFromServer, writeBatch } from 'firebase/firestore';
-import { describe, expect, it } from 'vitest';
+import {
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { describe, expect, it, vi } from 'vitest';
 import { PartialSaveError } from '~/data/batch';
 import {
   cardsAhead,
@@ -11,6 +18,7 @@ import {
 import { exportData } from '~/data/export';
 import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
 import {
+  CardUnavailableError,
   newReviewId,
   ReviewedElsewhereError,
   type ReviewInput,
@@ -86,8 +94,9 @@ describe('reviews', () => {
     const card = await approvedCard();
     const scheduler = await schedulers.get(card.retention);
     const input = review(card, { elapsedMs: 7_400.6, sessionId: 'session-1', device: 'mobile' });
-    const schedule = await recordReview(store(), input, scheduler, later(1));
+    const { rating, schedule } = await recordReview(store(), input, scheduler, later(1));
 
+    expect(rating).toBe(Rating.Remembered);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
       rotation: 1,
       fsrs: { reps: 1, dueAt: schedule.dueAt },
@@ -120,7 +129,7 @@ describe('reviews', () => {
     ).rejects.toBeInstanceOf(ReviewedElsewhereError);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
       rotation: 1,
-      fsrs: { reps: 1, dueAt: first.dueAt, lastReviewAt: later(1) },
+      fsrs: { reps: 1, dueAt: first.schedule.dueAt, lastReviewAt: later(1) },
     });
     expect(await recentReviews(store())).toHaveLength(1);
 
@@ -130,19 +139,61 @@ describe('reviews', () => {
     expect(await recentReviews(store())).toHaveLength(2);
   });
 
+  it('writes nothing when a device whose clock is behind reviewed the card meanwhile', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    await recordReview(store(), review(card), scheduler, later(10));
+    const read = (await storedCards(store(), card.itemId)).recognize as Card;
+
+    // Another device, whose clock is 5 minutes behind, grades the card. Its review counts as
+    // made at the last one, so lastReviewAt stays as this session read it.
+    await recordReview(store(), review(read), scheduler, later(5));
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      fsrs: { reps: 2, lastReviewAt: later(10) },
+    });
+
+    await expect(
+      recordReview(store(), review(read, { rating: Rating.Forgot }), scheduler, later(11)),
+    ).rejects.toBeInstanceOf(ReviewedElsewhereError);
+    expect(await recentReviews(store())).toHaveLength(2);
+  });
+
   it('stores a grade once when it is saved again after a lost answer', async () => {
     const card = await approvedCard();
     const scheduler = await schedulers.get(card.retention);
     const input = review(card);
     const saved = await recordReview(store(), input, scheduler, later(1));
 
-    // The same grade, sent again a minute later with the card as the session had it.
-    expect(await recordReview(store(), input, scheduler, later(2))).toEqual(saved);
+    // Sent again a minute later with the card as the session had it, and the other button:
+    // the stored grade stands, and the session goes on with it.
+    const again = { ...input, rating: Rating.Forgot };
+    expect(await recordReview(store(), again, scheduler, later(2))).toEqual({
+      rating: Rating.Remembered,
+      schedule: saved.schedule,
+    });
     expect(await recentReviews(store())).toHaveLength(1);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
       rotation: 1,
       fsrs: { reps: 1, lastReviewAt: later(1) },
     });
+  });
+
+  it('writes nothing for a card that is gone or damaged, and says so', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `users/alice/cards/${card.id}`), { fsrs: 'damaged' });
+    });
+    const gone = { ...card, id: 'gone-recognize', itemId: 'gone' };
+
+    for (const unreadable of [card, gone]) {
+      await expect(
+        recordReview(store(), review(unreadable), scheduler, later(1)),
+      ).rejects.toBeInstanceOf(CardUnavailableError);
+    }
+    expect(await recentReviews(store())).toEqual([]);
+    consoleError.mockRestore();
   });
 
   it('follows new cards apart from due ones; a reviewed card leaves the new cards', async () => {
@@ -186,6 +237,27 @@ describe('reviews', () => {
     ]);
     expect(ids(await cardsAhead(store(), NOW, { topicId: 't1', max: 1 }))).toEqual(['c-recognize']);
     expect(await cardsAhead(store(), NOW, { topicId: 't2' })).toEqual([]);
+  });
+
+  it('reads cards ahead from the server when asked, so offline it fails instead', async () => {
+    await seed({
+      'cards/a-recognize': storedCard({
+        itemId: 'a',
+        siblingKey: 'a',
+        fsrs: schedule({ state: 2, dueAt: later(30) }),
+      }),
+    });
+    await disableNetwork(store().db);
+    try {
+      // The cache answers, with what it happens to hold.
+      await expect(cardsAhead(store(), NOW)).resolves.toBeInstanceOf(Array);
+      await expect(cardsAhead(store(), NOW, { fromServer: true })).rejects.toMatchObject({
+        code: 'unavailable',
+      });
+    } finally {
+      await enableNetwork(store().db);
+    }
+    expect(ids(await cardsAhead(store(), NOW, { fromServer: true }))).toEqual(['a-recognize']);
   });
 
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {

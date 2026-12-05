@@ -1,6 +1,7 @@
 import {
   documentId,
   getDocs,
+  getDocsFromServer,
   limit,
   orderBy,
   type QueryConstraint,
@@ -109,16 +110,18 @@ export const AHEAD_LIMIT = 200;
 /**
  * Cards that are not due yet, soonest first, for "Practise ahead"; only a topic's own with
  * `topicId`. Read once, not followed. Today asks for one card (`max: 1`) to know whether to
- * offer it.
+ * offer it. A session reads `fromServer`: offline, the cache may hold only some of the cards,
+ * so the read fails instead of answering with a partial list.
  */
 export async function cardsAhead(
   store: UserStore,
   now: Date,
-  options: { topicId?: string | undefined; max?: number } = {},
+  options: { topicId?: string | undefined; max?: number; fromServer?: boolean } = {},
 ): Promise<Card[]> {
-  const { topicId, max = AHEAD_LIMIT } = options;
+  const { topicId, max = AHEAD_LIMIT, fromServer = false } = options;
   const topic = topicId === undefined ? [] : [where('topicIds', 'array-contains', topicId)];
-  const snapshot = await getDocs(
+  const read = fromServer ? getDocsFromServer : getDocs;
+  const snapshot = await read(
     query(
       cardsRef(store),
       where('suspended', '==', false),

@@ -111,7 +111,7 @@ Some exercises grade themselves:
 
 **Feedback is always shown** after an answer. Retrieval without feedback lets errors persist (Butler & Roediger, 2008).
 
-**A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, the card is skipped with a short notice, and the summary does not count it. A grade saved again after a lost answer is stored once.
+**A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, the card is skipped with a short notice, and the summary does not count it. A grade saved again after a lost answer is stored once, with the rating it was stored with first.
 
 ## 7. Sessions
 

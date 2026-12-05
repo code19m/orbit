@@ -114,7 +114,7 @@ The item is processed on one screen, top to bottom:
 
 A focus screen: the route line on top (DESIGN.md, the signature element), the card in the middle, actions at the bottom within thumb reach. **Stop** sits before the route line, with the count ("3 of 12") after it.
 
-**Starting.** Today's **Start** opens `/practice`; `?topic=<id>` keeps to one topic and `?ahead=1` is Practise ahead. Nothing else is handed over: Practice builds the session from the same lists with the same rules and Today's time (`buildPlan` in `features/practice`), so it is the session Today showed. One difference: when big sibling groups fill the first page of new cards, so that the plan runs out of new cards before it runs out of time or reaches the new-card limit, Practice reads further pages (architecture.md §3, read budget) and the session can have more new cards than Today showed, never fewer. It then reads the items of the chosen cards once, from the server, so every card shows its item's current content; a card whose item was archived meanwhile is left out.
+**Starting.** Today's **Start** opens `/practice`; `?topic=<id>` keeps to one topic and `?ahead=1` is Practise ahead. Nothing else is handed over: Practice builds the session from the same lists with the same rules and Today's time (`buildPlan` in `features/practice`), so it is the session Today showed, unless the lists changed in between: a card fell due on the next minute, or a card was graded or its item archived on another device. One difference: when big sibling groups fill the first page of new cards, so that the plan runs out of new cards before it runs out of time or reaches the new-card limit, Practice reads further pages (architecture.md §3, read budget), so the session can have more new cards than Today showed. Practise ahead reads its cards from the server, so without a connection it cannot start (below) instead of starting with only the few cards the device holds. It then reads the items of the chosen cards once, from the server, so every card shows its item's current content; a card whose item was archived meanwhile is left out.
 
 - While it builds, a skeleton in the card's shape shows, with **Today** to leave.
 - Nothing left to practise: "Nothing to practise now." with **Back to Today**.
@@ -135,7 +135,8 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - A new card starts with focus in its answer field, or on its heading, so the keys work at once. Answer fields have the microphone, and nothing changes or marks what is typed: no spelling marks, autocorrect, automatic capitals or suggestions.
 - Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
 - A grade is stored before the next card shows. While it saves, its button is busy and a second press does nothing. A failed save shows "Could not save. Try again." and the card stays on screen to grade again; it is never skipped. Saving again never stores the grade twice.
-- A card practised on another device after the session started is skipped: the grade is not stored, "This card was practised on another device, so it is skipped here." shows, and the summary does not count it (learning-model.md §6).
+- A card practised on another device after the session started is skipped: the grade is not stored, "This card was practised on another device, so it is skipped here." shows, and the summary does not count it (learning-model.md §6). A card that is gone or damaged in storage is skipped the same way, with "This card could not be read, so it is skipped.", and reported in the console.
+- When a grade is saved again after a lost answer, the grade stored first stands, also when the other button was pressed the second time; the summary and relearning follow it.
 - A card graded Forgot comes back after at least three other cards (at once, when fewer are left), with its next example.
 - **Stop** (Escape, also while typing an answer) ends the session at once and shows the summary; unfinished cards stay due. A grade still saving when the learner stops counts in the summary; if it then fails, "Could not save. Try again." shows and the card stays due.
 - When the session length has passed, the card in progress finishes, then the summary shows (learning-model.md §7).
@@ -217,6 +218,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Save failed | "Could not save. Try again." |
 | Session could not start | "Could not start the session. Check your connection and try again." |
 | Card practised on another device | "This card was practised on another device, so it is skipped here." |
+| Card gone or damaged | "This card could not be read, so it is skipped." |
 | Sentence check failed | "Could not check your sentence. Fill the gap instead." |
 | Export failed | "Could not export your data. Try again." |
 | Sign-out failed | "Could not sign out. Try again in a moment." |

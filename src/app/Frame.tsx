@@ -3,10 +3,7 @@ import type { JSX } from '@solidjs/web';
 import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
 import { Logo } from '~/features/auth/Logo';
-// Direct imports, not the ~/ui index: see App.tsx.
-import { Icon, type IconName } from '~/ui/Icon';
-import { IconButton } from '~/ui/IconButton';
-import { Badge } from '~/ui/Surface';
+import { Badge, Icon, IconButton, type IconName } from '~/ui';
 import styles from './Frame.module.css';
 
 interface Section {

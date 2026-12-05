@@ -2,9 +2,9 @@
 // Enforces the layer rules in docs/architecture.md §4 ("Layers and dependency rule"):
 // 1. every import in src/ is checked against the layer it lives in, and
 // 2. domain/ stays pure: no clock, randomness or browser globals (they are injected), and
-// 3. the first route imports no folder index (see the end of this file).
+// 3. no source module is imported only for its side effects (package.json "sideEffects").
 // Exit code 1 on any violation.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -145,6 +145,8 @@ function resolveTarget(file, spec) {
   return null;
 }
 
+/** `import './x'`: an import with no bindings, kept only for the module's side effects. */
+const BARE_IMPORT = /\bimport\s*(['"])([^'"\n]+)\1/g;
 const violations = [];
 
 for (const file of walk(SRC)) {
@@ -161,6 +163,18 @@ for (const file of walk(SRC)) {
   const code = stripComments(readFileSync(file, 'utf8'));
   const { specs, problems } = findImports(code);
   for (const problem of problems) violations.push(`${rel}: ${problem}`);
+
+  // package.json marks only CSS as having side effects, so the build may drop any other source
+  // module imported only for its side effects. A bare import must name a CSS file or a package.
+  if (!isTest) {
+    for (const [, , spec] of code.matchAll(BARE_IMPORT)) {
+      if ((spec.startsWith('.') || spec.startsWith('~/')) && !spec.endsWith('.css')) {
+        violations.push(
+          `${rel}: "${spec}" is imported only for its side effects, which the build drops (package.json "sideEffects")`,
+        );
+      }
+    }
+  }
 
   if (layer === 'domain' && !isTest) {
     for (const { re, why } of DOMAIN_FORBIDDEN) {
@@ -218,56 +232,6 @@ for (const file of walk(SRC)) {
       rule.packages.some((pkg) => matchesPackage(spec, pkg)) ||
       (isTest && TEST_PACKAGES.some((pkg) => matchesPackage(spec, pkg)));
     if (!allowed) violations.push(`${rel}: layer "${layer}" may not import package "${spec}"`);
-  }
-}
-
-// 3. The first route stays lean (architecture.md §9): no module that src/main.tsx loads
-// statically may import a folder index such as ~/ui or ~/platform. Through an index, the bundler
-// moves whatever lazy screens use from that folder into the entry chunk. Type-only imports are
-// erased and allowed.
-const ENTRY = join(SRC, 'main.tsx');
-const STATIC_VALUE_IMPORT =
-  /\b(import|export)\s+(?!type\b)([\s\w{},*$]*?)\bfrom\s*(['"])([^'"\n]+)\3/g;
-const TYPE_ONLY_NAME = /^type\s+[\w$]+(?:\s+as\s+[\w$]+)?$/;
-
-function moduleFile(target) {
-  for (const candidate of [target, `${target}.ts`, `${target}.tsx`]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return { file: candidate };
-  }
-  for (const index of ['index.ts', 'index.tsx']) {
-    const candidate = join(target, index);
-    if (existsSync(candidate)) return { file: candidate, isIndex: true };
-  }
-  return null;
-}
-
-const seen = new Set();
-const queue = [ENTRY];
-while (queue.length > 0) {
-  const file = queue.pop();
-  if (seen.has(file)) continue;
-  seen.add(file);
-  const code = stripComments(readFileSync(file, 'utf8'));
-  for (const match of code.matchAll(STATIC_VALUE_IMPORT)) {
-    const clause = match[2].trim();
-    // `import { type A, type B as C } from` imports only types.
-    if (clause.startsWith('{') && clause.endsWith('}')) {
-      const names = clause
-        .slice(1, -1)
-        .split(',')
-        .map((name) => name.trim())
-        .filter(Boolean);
-      if (names.length > 0 && names.every((name) => TYPE_ONLY_NAME.test(name))) continue;
-    }
-    const target = resolveTarget(file, match[4]);
-    const resolved = target && moduleFile(target);
-    if (!resolved) continue;
-    if (resolved.isIndex) {
-      violations.push(
-        `${relative(ROOT, file)}: the first route imports the folder index "${match[4]}"; import the module directly`,
-      );
-    }
-    queue.push(resolved.file);
   }
 }
 

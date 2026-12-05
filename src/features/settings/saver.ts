@@ -103,8 +103,8 @@ export function createSaver(app: AppServices): Saver {
     },
     savedHere(section) {
       latest = section;
-      // While a write is on its way, its end shows the status.
-      setSaved(sending === null ? section : null);
+      // Saved already, whatever happens to a write still on its way.
+      setSaved(section);
     },
   };
 }

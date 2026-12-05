@@ -1,4 +1,4 @@
-import { createSignal, For, Loading, Show } from 'solid-js';
+import { createEffect, createSignal, For, Loading, onSettled, Show } from 'solid-js';
 import { exportData } from '~/data/export';
 import {
   NEW_CARD_LIMITS,
@@ -11,7 +11,7 @@ import { useApp } from '~/features/context';
 import { downloadFile } from '~/platform';
 import { Button, SegmentedControl, Skeleton, Stepper, Surface, showToast } from '~/ui';
 import { AboutMe } from './AboutMe';
-import { percent } from './format';
+import { PERCENT } from './format';
 import { Pronunciation } from './Pronunciation';
 import { Section } from './Section';
 import styles from './Settings.module.css';
@@ -34,6 +34,12 @@ const THEME_OPTIONS: { value: SettingsValue['theme']; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
+/** What the chosen theme does. */
+const THEME_DESCRIPTIONS: Readonly<Record<SettingsValue['theme'], string>> = {
+  system: 'Orbit follows the light or dark setting of your device.',
+  light: "Orbit stays light, whatever your device's setting.",
+  dark: "Orbit stays dark, whatever your device's setting.",
+};
 
 /** Settings (screens.md §9): one page of groups, each change saved at once. */
 export function Settings() {
@@ -42,8 +48,10 @@ export function Settings() {
   return (
     <div class={styles.page}>
       <Loading fallback={<SettingsSkeleton />}>
-        {/* Kobalte controls read their value once, untracked, when they are created: a value
-            still on its way would throw there. The groups start once the settings are here. */}
+        {/* Kobalte's SegmentedControl reads its value once in its body, untracked, for its
+            default value (merge({ defaultValue: props.value }) in SegmentedControlRoot); after
+            that the value stays reactive. A value still loading would throw there, so the
+            groups start once the settings are here. */}
         <Show when={saver.shown()}>
           <Translations saver={saver} />
           <AboutMe saver={saver} />
@@ -137,7 +145,7 @@ function MemoryTargets(props: { saver: Saver }) {
         min={RETENTION_RANGE.min}
         max={RETENTION_RANGE.max}
         step={0.01}
-        format={percent}
+        formatOptions={PERCENT}
         onChange={(recognize) => void props.saver.save('memory', { retention: { recognize } })}
         disabled={!app.online()}
       />
@@ -148,7 +156,7 @@ function MemoryTargets(props: { saver: Saver }) {
         min={RETENTION_RANGE.min}
         max={RETENTION_RANGE.max}
         step={0.01}
-        format={percent}
+        formatOptions={PERCENT}
         onChange={(master) => void props.saver.save('memory', { retention: { master } })}
         disabled={!app.online()}
       />
@@ -158,6 +166,11 @@ function MemoryTargets(props: { saver: Saver }) {
 
 function Appearance(props: { saver: Saver }) {
   const app = useApp();
+  const theme = () => props.saver.shown().theme;
+  // A new theme shows at once, even when its write waits for an earlier one: the stored
+  // settings would have it only once it is sent.
+  createEffect(theme, (value) => app.showTheme(value));
+  onSettled(() => () => app.showTheme(undefined));
   return (
     <Section
       title="Appearance"
@@ -166,10 +179,10 @@ function Appearance(props: { saver: Saver }) {
     >
       <SegmentedControl
         label="Theme"
-        description="System follows the setting of your device."
+        description={THEME_DESCRIPTIONS[theme()]}
         options={THEME_OPTIONS}
-        value={props.saver.shown().theme}
-        onChange={(theme) => void props.saver.save('appearance', { theme })}
+        value={theme()}
+        onChange={(value) => void props.saver.save('appearance', { theme: value })}
         disabled={!app.online()}
       />
     </Section>

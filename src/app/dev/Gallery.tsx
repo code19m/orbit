@@ -124,7 +124,7 @@ export default function Gallery() {
             min={0.7}
             max={0.97}
             step={0.01}
-            format={(value) => `${Math.round(value * 100)}%`}
+            formatOptions={{ style: 'percent' }}
             onChange={setTarget}
           />
         </section>

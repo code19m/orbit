@@ -31,17 +31,23 @@
   background: var(--color-surface-2);
 }
 
+/* The value is a text field (a typed value also works), drawn as plain text on the track. */
 .value {
-  display: grid;
-  place-items: center;
-  min-width: calc(var(--size-touch) + var(--space-4));
+  width: calc(var(--size-touch) + var(--space-4));
   height: var(--size-touch);
   padding: 0 var(--space-1);
+  border: 0;
   border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-ink);
+  /* 16 px stops iOS Safari from zooming into the field. */
+  font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
+  text-align: center;
+  caret-color: var(--color-accent);
 }
 
-.value[aria-disabled="true"] {
+.value:disabled {
   opacity: var(--opacity-disabled);
 }

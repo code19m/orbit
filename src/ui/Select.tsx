@@ -37,24 +37,30 @@ export function Select<T extends string>(props: SelectProps<T>) {
         {props.label}
       </label>
       <div class={styles.field}>
+        {/* Each option says whether it is chosen. A value set once on the select is lost when
+            the options are rebuilt, such as when the device's voices load, and the browser then
+            shows the first option. Options are keyed by value, so a rebuilt list keeps them. */}
         <select
           id={id}
           ref={props.ref}
           class={styles.control}
-          value={props.value}
           disabled={props.disabled ?? false}
           aria-describedby={props.description ? descriptionId : undefined}
           onChange={(event) => props.onChange(event.currentTarget.value as T)}
         >
           <Show when={props.placeholder}>
             {(placeholder) => (
-              <option value="" disabled>
+              <option value="" disabled selected={props.value === ''}>
                 {placeholder()}
               </option>
             )}
           </Show>
-          <For each={props.options}>
-            {(option) => <option value={option.value}>{option.label}</option>}
+          <For each={props.options} keyed={(option) => option.value}>
+            {(option) => (
+              <option value={option().value} selected={option().value === props.value}>
+                {option().label}
+              </option>
+            )}
           </For>
         </select>
         <Icon name="chevron-down" class={styles.chevron} />

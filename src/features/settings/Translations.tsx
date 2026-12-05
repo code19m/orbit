@@ -57,8 +57,8 @@ export function Translations(props: { saver: Saver }) {
     const next = before.filter((other) => other !== code);
     write(next);
     rows.delete(code);
-    // Focus goes to the language that took its place, else the one above, else the picker.
-    const neighbour = next[at] ?? next[at - 1];
+    // Focus goes to the language that took its place, else on to the picker after the list.
+    const neighbour = next[at];
     (neighbour === undefined ? picker : rows.get(neighbour)?.remove)?.focus();
   };
 

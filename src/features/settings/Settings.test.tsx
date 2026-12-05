@@ -55,6 +55,8 @@ interface Start {
   /** The settings arrive once this settles, as the first snapshot does. */
   loading?: Promise<void>;
   signOut?: () => Promise<void>;
+  /** The voices saved on this device. */
+  voices?: Partial<VoiceChoices>;
 }
 
 function setup(start: Start = {}) {
@@ -64,7 +66,11 @@ function setup(start: Start = {}) {
   });
   const [online, setOnline] = createSignal(true);
   const [open, setOpen] = createSignal(true);
-  const [voices, setVoices] = createSignal<VoiceChoices>({ us: undefined, uk: undefined });
+  const [voices, setVoices] = createSignal<VoiceChoices>({
+    us: undefined,
+    uk: undefined,
+    ...start.voices,
+  });
   const prefs: DevicePrefs = {
     voices,
     setVoice: vi.fn((accent, uri) => setVoices((current) => ({ ...current, [accent]: uri }))),
@@ -86,6 +92,7 @@ function setup(start: Start = {}) {
       }),
   );
   const signOut = vi.fn(start.signOut ?? (async () => {}));
+  const showTheme = vi.fn<AppServices['showTheme']>();
   renderTest(() => {
     const first = createMemo(async () => {
       const value = settings();
@@ -101,6 +108,7 @@ function setup(start: Start = {}) {
       prefs,
       ai: {} as AiClient,
       settings: start.loading ? first : settings,
+      showTheme,
       topics: () => [],
       inbox: () => [],
       practice: {} as AppServices['practice'],
@@ -120,7 +128,7 @@ function setup(start: Start = {}) {
     setOpen(false);
     flush();
   };
-  return { writes, setSettings, setOnline, leave, prefs, signOut };
+  return { writes, setSettings, setOnline, leave, prefs, signOut, showTheme };
 }
 
 const group = (name: string) => screen.getByRole('region', { name });
@@ -218,6 +226,47 @@ describe('Settings: saving', () => {
     expect(writes[1]?.change).toEqual({ session: { minutes: 20 } });
     expect(radio('20 min').checked).toBe(true);
   });
+
+  it('shows a new theme at once, even while its write waits for an earlier one', async () => {
+    const { writes, showTheme, leave } = setup({ hold: true });
+    const user = userEvent.setup();
+    expect(showTheme).toHaveBeenLastCalledWith('system');
+    const description = () =>
+      within(group('Appearance')).getByText(/^Orbit (follows|stays)/).textContent;
+    expect(description()).toBe('Orbit follows the light or dark setting of your device.');
+
+    await user.click(radio('20 min'));
+    await user.click(radio('Dark'));
+
+    expect(writes).toHaveLength(1);
+    expect(showTheme).toHaveBeenLastCalledWith('dark');
+    expect(description()).toBe("Orbit stays dark, whatever your device's setting.");
+
+    writes[0]?.land();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    writes[1]?.fail();
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(showTheme).toHaveBeenLastCalledWith('system');
+
+    // Away from Settings, the app shows the stored theme.
+    leave();
+    expect(showTheme).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('says a voice is saved at once, even when a write on its way fails', async () => {
+    speechWith([voice('daniel', 'en-GB'), voice('google-uk', 'en-GB')]);
+    const { writes } = setup({ hold: true });
+    const user = userEvent.setup();
+
+    await user.click(radio('UK'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'UK voice' }), 'google-uk');
+    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+
+    writes[0]?.fail();
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(radio('US').checked).toBe(true);
+    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+  });
 });
 
 describe('Settings: translations', () => {
@@ -269,9 +318,15 @@ describe('Settings: translations', () => {
     expect(document.activeElement).toBe(up);
   });
 
-  it('removes languages down to none', async () => {
-    setup();
+  it('removes languages down to none; focus moves to the next row, else the picker', async () => {
+    setup({ settings: { translationLanguages: ['uz', 'ru', 'de'] } });
     const user = userEvent.setup();
+    const picker = () => screen.getByRole('combobox', { name: 'Add a language' });
+
+    // No row follows the last one, so focus moves on to the picker, which shows again.
+    await user.click(screen.getByRole('button', { name: 'Remove German' }));
+    expect(languageNames()).toEqual(['Uzbek (Latin script)', 'Russian']);
+    expect(document.activeElement).toBe(picker());
 
     await user.click(screen.getByRole('button', { name: 'Remove Uzbek (Latin script)' }));
     expect(languageNames()).toEqual(['Russian']);
@@ -284,7 +339,7 @@ describe('Settings: translations', () => {
       NOW,
     );
     expect(screen.getByText('No languages. New drafts will have no translations.')).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a language' }));
+    expect(document.activeElement).toBe(picker());
   });
 });
 
@@ -392,6 +447,52 @@ describe('Settings: About me', () => {
     await pause();
     expect(writes[1]?.change).toEqual({ aboutMe: 'I write code.' });
   });
+
+  it('saves words typed back to the stored text while another text is on its way', async () => {
+    const user = typing();
+    const { writes } = setup({ hold: true, settings: { aboutMe: 'Hi' } });
+
+    await user.type(aboutMe(), '!');
+    await pause();
+    await user.type(aboutMe(), '{Backspace}');
+    await pause();
+    writes[0]?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    // The older text is stored now; it does not replace the newer one on its way.
+    expect(aboutMe().value).toBe('Hi');
+    writes[1]?.land();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(writes.map((write) => write.change)).toEqual([{ aboutMe: 'Hi!' }, { aboutMe: 'Hi' }]);
+    expect(aboutMe().value).toBe('Hi');
+  });
+
+  it('saves the words of a failed save when the learner leaves the screen', async () => {
+    const user = typing();
+    const { writes, leave } = setup({ hold: true });
+
+    await user.type(aboutMe(), 'I write code');
+    await pause();
+    writes[0]?.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    leave();
+
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.change).toEqual({ aboutMe: 'I write code' });
+  });
+
+  it('does not send the text on its way again when the learner leaves the field', async () => {
+    const user = typing();
+    const { writes } = setup({ hold: true });
+
+    await user.type(aboutMe(), 'I write code');
+    await pause();
+    await user.tab();
+    writes[0]?.land();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(writes.map((write) => write.change)).toEqual([{ aboutMe: 'I write code' }]);
+  });
 });
 
 describe('Settings: memory targets', () => {
@@ -405,10 +506,25 @@ describe('Settings: memory targets', () => {
       { retention: { recognize: 0.86 } },
       NOW,
     );
-    expect(screen.getByRole('spinbutton', { name: 'Recognize' }).textContent).toBe('86%');
+    expect((screen.getByRole('spinbutton', { name: 'Recognize' }) as HTMLInputElement).value).toBe(
+      '86%',
+    );
     // The highest target the scheduler accepts.
     const raise = screen.getByRole('button', { name: 'Increase Master' }) as HTMLButtonElement;
     expect(raise.disabled).toBe(true);
+  });
+
+  it('shows the stored target again when its save fails', async () => {
+    const { writes } = setup({ hold: true });
+    const spin = screen.getByRole('spinbutton', { name: 'Recognize' }) as HTMLInputElement;
+    expect(spin.value).toBe('85%');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Recognize' }));
+    expect(spin.value).toBe('86%');
+    writes[0]?.fail();
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    await vi.waitFor(() => expect(spin.value).toBe('85%'));
   });
 });
 
@@ -433,7 +549,7 @@ class FakeSynth extends FakeEventSource<{ voiceschanged: undefined }> {
   spoken: FakeUtterance[] = [];
   failure: SpeechSynthesisErrorCode | null = null;
 
-  constructor(readonly voices: SpeechSynthesisVoice[]) {
+  constructor(public voices: SpeechSynthesisVoice[]) {
     super();
   }
   getVoices() {
@@ -483,6 +599,54 @@ describe('Settings: pronunciation', () => {
     synth.failure = 'synthesis-failed';
     await user.click(screen.getByRole('button', { name: 'Play a sample of the US voice' }));
     expect(await screen.findByText('Could not play the sample. Try another voice.')).toBeTruthy();
+  });
+
+  it('keeps showing the saved voice when the device lists its voices again', () => {
+    const synth = speechWith([voice('daniel', 'en-GB'), voice('google-uk', 'en-GB')]);
+    setup({ voices: { uk: 'google-uk' } });
+    const ukVoice = screen.getByRole('combobox', { name: 'UK voice' }) as HTMLSelectElement;
+    expect(ukVoice.value).toBe('google-uk');
+
+    synth.voices = [
+      voice('arthur', 'en-GB'),
+      voice('daniel', 'en-GB'),
+      voice('google-uk', 'en-GB'),
+    ];
+    synth.emit('voiceschanged', undefined);
+    flush();
+
+    expect(ukVoice.value).toBe('google-uk');
+    expect([...ukVoice.options].map((option) => option.value)).toEqual([
+      'arthur',
+      'daniel',
+      'google-uk',
+    ]);
+  });
+
+  it('waits for the device to list its voices before saying an accent has none', () => {
+    const synth = speechWith([]);
+    setup();
+    const missing = () => screen.queryByText(/^This device has no (US|UK) English voice/);
+    expect(missing()).toBeNull();
+
+    synth.voices = [voice('samantha', 'en-US')];
+    synth.emit('voiceschanged', undefined);
+    flush();
+
+    expect(screen.getByRole('combobox', { name: 'US voice' })).toBeTruthy();
+    expect(missing()?.textContent).toContain('UK English');
+  });
+
+  it('says the device has no voices once it has had time to list them', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    speechWith([]);
+    setup();
+    const missing = () => screen.queryAllByText(/^This device has no (US|UK) English voice/);
+
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(missing()).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(missing()).toHaveLength(2);
   });
 
   it('explains an accent the device has no voice for', () => {

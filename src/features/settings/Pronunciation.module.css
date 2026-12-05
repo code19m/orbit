@@ -25,3 +25,14 @@
 .play {
   min-height: var(--size-control);
 }
+
+/* The shape of a voice picker, while the device lists its voices. */
+.voiceLoading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.fieldSkeleton {
+  border-radius: var(--radius-lg);
+}

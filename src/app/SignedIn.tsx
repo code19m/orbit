@@ -14,6 +14,7 @@ import { createFakeClient } from '~/ai/fake';
 import { createGeminiClient } from '~/ai/gemini';
 import type { Account } from '~/data/auth';
 import type { Services } from '~/data/firebase';
+import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
 import { Shortcuts } from '~/features/shortcuts';
@@ -48,6 +49,7 @@ export interface SignedInProps {
 
 /** The app for one signed-in account: shared services, the draft worker and the frame. */
 export default function SignedIn(props: SignedInProps) {
+  const [shownTheme, setShownTheme] = createSignal<Settings['theme']>();
   const app = createAppServices({
     firebase: props.firebase,
     uid: props.uid,
@@ -55,14 +57,16 @@ export default function SignedIn(props: SignedInProps) {
     online: props.online,
     prefs: props.prefs,
     ai: createAi(),
+    showTheme: (theme) => setShownTheme(theme),
   });
   startDrafting(app);
   // A toast's Undo writes to this account: it must not outlive the sign-out.
   onCleanup(clearToasts);
-  createEffect(
-    () => app.settings().theme,
-    (theme) => applyTheme(theme),
-  );
+  // One place applies the theme. Settings shows a choice before it is stored; the memo then
+  // ignores the stored settings catching up, so each new theme is applied once. (An effect
+  // alone runs again whenever its sources change, even to the same theme.)
+  const theme = createMemo(() => shownTheme() ?? app.settings().theme);
+  createEffect(theme, (value) => applyTheme(value));
 
   const location = useLocation();
   const readyCount = createMemo(

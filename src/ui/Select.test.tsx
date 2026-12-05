@@ -32,4 +32,23 @@ describe('Select', () => {
     await Promise.resolve();
     expect(select.value).toBe('de');
   });
+
+  it('keeps showing the value when the options are rebuilt', async () => {
+    const options = (...values: string[]) => values.map((value) => ({ value, label: value }));
+    const [list, setList] = createSignal(options('alex', 'daniel'));
+    renderTest(() => (
+      <Select label="UK voice" options={list()} value="daniel" onChange={() => {}} />
+    ));
+    const select = screen.getByRole('combobox', { name: 'UK voice' }) as HTMLSelectElement;
+    expect(select.value).toBe('daniel');
+
+    // New objects for the same voices, and one more at the start, as voiceschanged gives.
+    setList(options('fiona', 'alex', 'daniel'));
+    await Promise.resolve();
+    expect(select.value).toBe('daniel');
+
+    setList(options('daniel', 'moira'));
+    await Promise.resolve();
+    expect(select.value).toBe('daniel');
+  });
 });

@@ -89,6 +89,15 @@ describe('ListEditor', () => {
     expect(screen.queryByRole('button', { name: 'Remove Example 1' })).toBeNull();
   });
 
+  it('moves focus into the next entry when a removal reaches the fewest entries', async () => {
+    const { items, field, button } = setup(['One.', 'Two.'], { min: 1 });
+
+    await userEvent.click(button('Remove Example 1'));
+
+    expect(items()).toEqual(['Two.']);
+    expect(document.activeElement).toBe(field(1));
+  });
+
   it('follows a list changed from outside', () => {
     const { setItems, field } = setup(['One.']);
     setItems(['Uno.', 'Dos.']);

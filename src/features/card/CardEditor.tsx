@@ -30,8 +30,11 @@ export interface CardEditorProps {
   card: CardContent;
   /** Every edit, as the whole card. Nothing is saved here: the caller decides when. */
   onChange: (card: CardContent) => void;
-  /** The level the card's title would have; sections use the next one, as in CardView. */
-  headingLevel?: 2 | 3 | undefined;
+  /**
+   * The level of its section headings ("Meanings", "Examples"). The title is a field, not a
+   * heading, so they follow the heading above the editor. Default 3.
+   */
+  headingLevel?: 2 | 3 | 4 | undefined;
   disabled?: boolean | undefined;
   class?: string | undefined;
 }
@@ -43,7 +46,7 @@ interface EditorContext {
   hasIssue: (path: string) => boolean;
   disabled: () => boolean;
   /** The level of section headings. */
-  level: () => 3 | 4;
+  level: () => 2 | 3 | 4;
 }
 
 const Editor = createContext<EditorContext>();
@@ -65,7 +68,7 @@ export function CardEditor(props: CardEditorProps) {
     hasIssue: (path) =>
       issues().some((issue) => issue.path === path || issue.path.startsWith(`${path}.`)),
     disabled: () => props.disabled ?? false,
-    level: () => ((props.headingLevel ?? 2) + 1) as 3 | 4,
+    level: () => props.headingLevel ?? 3,
   };
   return (
     <Editor value={context}>
@@ -159,7 +162,7 @@ function ListIssue(props: { path: string }) {
   );
 }
 
-const HEADINGS = { 3: 'h3', 4: 'h4' } as const;
+const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4' } as const;
 
 /** A titled part of the card, as in CardView. */
 function Group(props: { title: string; children: JSX.Element }) {

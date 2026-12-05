@@ -45,6 +45,8 @@ describe('CardEditor', () => {
     const { card, field, term } = setup({ kind: 'vocab', content: VOCAB });
 
     expect(term().value).toBe('meticulous');
+    // The title is a field, so sections follow the heading above the editor.
+    expect(screen.getByRole('heading', { level: 3, name: 'Meanings' })).toBeTruthy();
     expect(field('Register').value).toBe('formal');
     expect(field('American pronunciation').value).toBe(VOCAB.ipa.us);
     expect(field('Meaning in simple English').value).toBe(VOCAB.senses[0]?.definition);

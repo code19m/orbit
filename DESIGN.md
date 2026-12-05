@@ -240,7 +240,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 ### List editor
 
-A list the learner edits, such as a card's examples. Each entry has its name ("Example 2") in small grey type, with compact **Move up**, **Move down** and **Remove** icon buttons on the same line, and its fields below; a hairline separates entries. **Add** is a small ghost button after the last entry. Remove hides at the fewest entries a list allows, and Add at the most. Each entry is a group named after it, so its fields read as "Example 2". An entry keeps its fields while it moves, and focus follows it: after a move, focus stays on the entry; after Remove, it goes to the entry that took its place, else to Add; after Add, into the new entry's first field.
+A list the learner edits, such as a card's examples. Each entry has its name ("Example 2") in small grey type, with compact **Move up**, **Move down** and **Remove** icon buttons on the same line, and its fields below; a hairline separates entries. **Add** is a small ghost button after the last entry. Remove hides at the fewest entries a list allows, and Add at the most. Each entry is a group named after it, so its fields read as "Example 2". An entry keeps its fields while it moves, and focus follows it: after a move, focus stays on the entry; after Remove, it goes to the entry that took its place (to its first field once the list is at its fewest and Remove is gone), else to Add; after Add, into the new entry's first field.
 
 ### Segmented control
 

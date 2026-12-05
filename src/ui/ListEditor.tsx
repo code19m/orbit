@@ -99,9 +99,18 @@ export function ListEditor<T>(props: ListEditorProps<T>) {
     const nextKeys = keys().filter((_, at) => at !== index);
     controls.delete(keys()[index] as string);
     change(items, nextKeys);
-    // Focus goes to the entry that took its place, else on to Add.
+    // Focus goes to the entry that took its place, else on to Add. At the fewest entries the
+    // Remove buttons are gone: then it goes to that entry's first field.
     const neighbour = nextKeys[index];
-    (neighbour === undefined ? addButton : controls.get(neighbour)?.remove)?.focus();
+    if (neighbour === undefined) {
+      addButton?.focus();
+      return;
+    }
+    const entry = controls.get(neighbour);
+    const target = entry?.remove?.isConnected
+      ? entry.remove
+      : entry?.root?.querySelector<HTMLElement>('input, textarea');
+    target?.focus();
   };
 
   const add = () => {

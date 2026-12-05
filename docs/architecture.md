@@ -123,7 +123,7 @@ One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards
 
 ### Review
 
-Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exercise`, `reviewedAt`, `elapsedMs`, `before` (`{ s, d, r }` before the review), `sessionId`, `device`. It is used for duration estimates, future FSRS parameter optimisation and the export.
+Append-only log: `cardId`, `itemId`, `rating` (1 = Forgot, 3 = Remembered), `exercise`, `reviewedAt`, `elapsedMs`, `before` (`{ s, d, r }` before the review), `sessionId`, `device`. It is used for duration estimates, future FSRS parameter optimisation and the export. Its id is made on the device, once for each showing of a card (`newReviewId`), so a grade saved again after a lost answer is stored once.
 
 ### Topic and settings
 
@@ -160,8 +160,9 @@ The topic filter runs on the client over the due cards, so it needs no index of 
 **Read budget.** The Spark plan allows 50,000 document reads a day, and a listener reads every matching document when it starts. So practice follows two small queries, not the whole library, and a session reads its items once:
 
 - studied cards due before a horizon (the end of the day), soonest first. The horizon is fixed when the listener starts, so practice starts a new listener when the day changes;
-- the first page of new cards, oldest first, at most `NEW_CARDS_LIMIT` (50). A session takes at most 20 new cards and one card per sibling group, and a Master word's two cards are siblings, so 40 usually cover a full session; 10 more leave room for cards whose sibling was practised earlier in the sitting. Big sibling groups ("Learn this too") can fill the page with few groups, so when the page is full and the session plan is still short, practice reads further pages with `newCardsAfter`, at most four (200 cards), when the session starts. A card leaves the page once it is reviewed.
+- the first page of new cards, oldest first, at most `NEW_CARDS_LIMIT` (50). A session takes at most 20 new cards and one card per sibling group, and a Master word's two cards are siblings, so 40 usually cover a full session; 10 more leave room for cards whose sibling was practised earlier in the sitting. Big sibling groups ("Learn this too") can fill the page with few groups, so when the page is full and the session plan ran out of new cards (not out of time, and not at the new-card limit: `SessionPlan.end` says which), practice reads further pages with `newCardsAfter`, at most four (200 cards), when the session starts. Today reads only the first page, so then the session has more new cards than Today showed. A card leaves the page once it is reviewed.
 - the items of the session's cards, read once from the server when the session starts (`readItems`, in groups of 30 ids, the most an `in` filter takes). A session therefore reads at most one item per card it shows, and never from a partial cache.
+- each grade reads two documents in its transaction: the card and the review id (§7, two devices grade the same card).
 
 New cards are due at once, so without this split an unstudied backlog would be read again on every app start. "Practise ahead" reads at most 200 cards once. Features keep the Library's item listener and the recent-reviews read alive for the app session, instead of reading them again on every visit to a screen.
 
@@ -172,7 +173,7 @@ New cards are due at once, so without this split an unstudied backlog would be r
 - Writes that can grow (Paste many, Learn this too, deleting a topic) go in batches of `WRITES_PER_BATCH` = (20 − 5) / 1 = 15 writes (`data/batch.ts`): the limit, less a margin of 5 calls, divided by the calls per write. A change to the rules that adds an access call must update this count.
 - Each batch is all or nothing. The items of Paste many are independent, so when a later batch fails, the earlier ones stay saved and a `PartialSaveError` tells the app how many lines were saved. When the first batch fails, nothing was saved and the original error is passed on.
 - Deleting a topic changes each item together with its cards in one batch, so they never disagree about the topic, and removes the topic document last, so repeating an interrupted delete finishes it.
-- Transactions stay below the limit: approval writes one item, at most two cards and at most 10 new topics, so 13 calls. Its new topics are created in the same transaction, so a refused approval leaves no empty topic behind.
+- Transactions stay below the limit: approval writes one item, at most two cards and at most 10 new topics, so 13 calls. Its new topics are created in the same transaction, so a refused approval leaves no empty topic behind. A grade writes one card and one review, so 2 calls.
 - Current Firestore documentation lists no limit on the number of writes in a batch; the access calls are the binding limit.
 - **Check once on a real project**, because the emulator cannot: a Paste many of 200 lines saves every line, and approving, archiving and restoring a Master word work.
 
@@ -282,7 +283,9 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 - **Share target opened offline:** the one screen that saves by itself when the connection returns. Nothing is queued: what was shared stays in the page's history entry, with the item id made on arrival, and the page starts its single write once it is back online, while it is open. The write creates the item only if that id is still free, in a transaction, so it never makes a second item (screens.md §5).
 - **Service worker** (vite-plugin-pwa, Workbox): precaches the app files for a fast start and clean updates. It caches no data.
 - **Two devices change the same item:** a change to an existing item is a transaction that reads the stored item and decides from it, never from the copy on screen, which may be old. Inbox changes (edit, kind, Draft again, discard, approve) fail with `NotInInboxError` ("The item is no longer in the Inbox.") once another device approved, discarded or deleted it (Undo of a capture), so the screen can say the item was handled there; restoring and setting topics follow the stored approval.
-- **Conflicts:** last write wins per document. If both devices grade the same card at the same moment, the later write wins the card state, and the review log keeps both reviews. Accepted, because it is rare and harmless.
+- **Two devices grade the same card:** a grade is a transaction (`recordReview`) that reads the stored card and writes its new schedule and the review together. When the stored `fsrs.lastReviewAt` is not the one the session read, another device reviewed the card since: nothing is written, `ReviewedElsewhereError` tells the screen, and the session skips the card (learning-model.md §6). When the review id is already stored, an earlier try landed and only its answer was lost: nothing is written again, and the stored schedule is returned.
+- **A grade sent as the connection drops:** the SDK repeats a transaction while the server is unreachable and then gives up with an error, so the grade ends saved or with "Could not save. Try again." and the card on screen. Grading again uses the same review id, so a write that did land is not stored twice.
+- **Other conflicts:** last write wins per document.
 - **Clock:** due dates use the device clock. Small skew is harmless for intervals measured in days.
 
 ## 8. Platform features

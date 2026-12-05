@@ -114,11 +114,11 @@ The item is processed on one screen, top to bottom:
 
 A focus screen: the route line on top (DESIGN.md, the signature element), the card in the middle, actions at the bottom within thumb reach. **Stop** sits before the route line, with the count ("3 of 12") after it.
 
-**Starting.** Today's **Start** opens `/practice`; `?topic=<id>` keeps to one topic and `?ahead=1` is Practise ahead. Nothing else is handed over: Practice builds the session from the same lists with the same rules (`buildPlan` in `features/practice`), so it is the session Today showed. It then reads the items of the chosen cards once, from the server, so every card shows its item's current content; a card whose item was archived meanwhile is left out.
+**Starting.** Today's **Start** opens `/practice`; `?topic=<id>` keeps to one topic and `?ahead=1` is Practise ahead. Nothing else is handed over: Practice builds the session from the same lists with the same rules and Today's time (`buildPlan` in `features/practice`), so it is the session Today showed. One difference: when big sibling groups fill the first page of new cards, so that the plan runs out of new cards before it runs out of time or reaches the new-card limit, Practice reads further pages (architecture.md §3, read budget) and the session can have more new cards than Today showed, never fewer. It then reads the items of the chosen cards once, from the server, so every card shows its item's current content; a card whose item was archived meanwhile is left out.
 
 - While it builds, a skeleton in the card's shape shows, with **Today** to leave.
 - Nothing left to practise: "Nothing to practise now." with **Back to Today**.
-- It cannot start: "Could not start the session. Check your connection and try again." with **Try again**.
+- It cannot start: "Could not start the session. Check your connection and try again." with **Try again**. Opened without a connection, it says so at once instead of waiting, and starts by itself when the connection returns.
 
 **Each card** follows learning-model.md §8:
 
@@ -132,15 +132,16 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 | Answer (question) | The question | Answers from memory, **Show answer** | Summary and key points; grade |
 
 - The card above the answer has a heading of its own on the screen, the exercise's instruction: "What does it mean in this sentence?", "Which word or phrase has this meaning?", "Fill the gap", "Use it in a sentence", "Use the rule", "Answer from memory". The card's title (the word, the rule or the question) can be the answer, so the card view leaves it out until then.
-- A new card starts with focus in its answer field, or on its heading, so the keys work at once. Answer fields have the microphone and no spelling marks.
+- A new card starts with focus in its answer field, or on its heading, so the keys work at once. Answer fields have the microphone, and nothing changes or marks what is typed: no spelling marks, autocorrect, automatic capitals or suggestions.
 - Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
-- A grade is stored before the next card shows. While it saves, its button is busy and a second press does nothing. A failed save shows "Could not save. Try again." and the card stays on screen to grade again; it is never skipped.
+- A grade is stored before the next card shows. While it saves, its button is busy and a second press does nothing. A failed save shows "Could not save. Try again." and the card stays on screen to grade again; it is never skipped. Saving again never stores the grade twice.
+- A card practised on another device after the session started is skipped: the grade is not stored, "This card was practised on another device, so it is skipped here." shows, and the summary does not count it (learning-model.md §6).
 - A card graded Forgot comes back after at least three other cards (at once, when fewer are left), with its next example.
-- **Stop** (Escape, also while typing an answer) ends the session at once and shows the summary; unfinished cards stay due. A grade still saving when the learner stops counts in the summary.
+- **Stop** (Escape, also while typing an answer) ends the session at once and shows the summary; unfinished cards stay due. A grade still saving when the learner stops counts in the summary; if it then fails, "Could not save. Try again." shows and the card stays due.
 - When the session length has passed, the card in progress finishes, then the summary shows (learning-model.md §7).
 - Losing the connection pauses the session with the banner: grading and the sentence check wait, and the line under the actions says "No connection. Saving needs the internet." (or "Checking"). It continues where it was.
 
-**Summary:** "Session done." The numbers in plain words ("14 cards. You remembered 11.", or "No cards were graded."), the time ("It took 8 minutes.", "It took less than a minute."), and the cards graded Forgot as a short list, "Forgot this time". A card that came back counts once, by its first grade. Actions: **Practise more** (primary, if the next session would have cards; it leaves out the cards practised in this sitting and their siblings), **Done** (back to Today). No praise, no score colours.
+**Summary:** "Session done." The numbers in plain words ("14 cards. You remembered 11.", or "No cards were graded."), the time ("It took 8 minutes.", "It took less than a minute."), and the cards graded Forgot as a short list, "Forgot this time". A card that came back counts once, by its first grade. Actions: **Practise more** (primary, if the next session would have cards; it leaves out the cards practised in this sitting and their siblings, and a card whose grade is still saving), **Done** (back to Today). No praise, no score colours.
 
 ## 8. Library
 
@@ -215,6 +216,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Nothing heard | "Nothing was heard. Try again a little closer to the microphone." |
 | Save failed | "Could not save. Try again." |
 | Session could not start | "Could not start the session. Check your connection and try again." |
+| Card practised on another device | "This card was practised on another device, so it is skipped here." |
 | Sentence check failed | "Could not check your sentence. Fill the gap instead." |
 | Export failed | "Could not export your data. Try again." |
 | Sign-out failed | "Could not sign out. Try again in a moment." |

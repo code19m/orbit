@@ -10,7 +10,13 @@ import {
 } from '~/data/cards';
 import { exportData } from '~/data/export';
 import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
-import { recentReviews, recordReview } from '~/data/reviews';
+import {
+  newReviewId,
+  ReviewedElsewhereError,
+  type ReviewInput,
+  recentReviews,
+  recordReview,
+} from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { userRef } from '~/data/store';
@@ -61,18 +67,25 @@ async function approvedCard(): Promise<Card> {
   return (await storedCards(store(), id)).recognize as Card;
 }
 
+/** A grade of `card`, as a session sends it. */
+function review(card: Card, change: Partial<ReviewInput> = {}): ReviewInput {
+  return {
+    reviewId: newReviewId(store()),
+    card,
+    rating: Rating.Remembered,
+    exercise: 'recognize',
+    elapsedMs: 1,
+    sessionId: 's',
+    device: 'desktop',
+    ...change,
+  };
+}
+
 describe('reviews', () => {
   it('stores the new schedule and the review log entry together', async () => {
     const card = await approvedCard();
     const scheduler = await schedulers.get(card.retention);
-    const input = {
-      card,
-      rating: Rating.Remembered,
-      exercise: 'recognize' as const,
-      elapsedMs: 7_400.6,
-      sessionId: 'session-1',
-      device: 'mobile' as const,
-    };
+    const input = review(card, { elapsedMs: 7_400.6, sessionId: 'session-1', device: 'mobile' });
     const schedule = await recordReview(store(), input, scheduler, later(1));
 
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
@@ -81,6 +94,7 @@ describe('reviews', () => {
     });
     expect(await recentReviews(store())).toMatchObject([
       {
+        id: input.reviewId,
         cardId: card.id,
         itemId: card.itemId,
         rating: 3,
@@ -94,20 +108,49 @@ describe('reviews', () => {
     ]);
   });
 
+  it('writes nothing when the card was reviewed after the session read it', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    // Another device grades the card first.
+    const first = await recordReview(store(), review(card), scheduler, later(1));
+
+    // This session still has the card as it was before that review.
+    await expect(
+      recordReview(store(), review(card, { rating: Rating.Forgot }), scheduler, later(2)),
+    ).rejects.toBeInstanceOf(ReviewedElsewhereError);
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      rotation: 1,
+      fsrs: { reps: 1, dueAt: first.dueAt, lastReviewAt: later(1) },
+    });
+    expect(await recentReviews(store())).toHaveLength(1);
+
+    // With the card as stored now, the grade is saved.
+    const now = (await storedCards(store(), card.itemId)).recognize as Card;
+    await recordReview(store(), review(now, { rating: Rating.Forgot }), scheduler, later(3));
+    expect(await recentReviews(store())).toHaveLength(2);
+  });
+
+  it('stores a grade once when it is saved again after a lost answer', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    const input = review(card);
+    const saved = await recordReview(store(), input, scheduler, later(1));
+
+    // The same grade, sent again a minute later with the card as the session had it.
+    expect(await recordReview(store(), input, scheduler, later(2))).toEqual(saved);
+    expect(await recentReviews(store())).toHaveLength(1);
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      rotation: 1,
+      fsrs: { reps: 1, lastReviewAt: later(1) },
+    });
+  });
+
   it('follows new cards apart from due ones; a reviewed card leaves the new cards', async () => {
     const card = await approvedCard();
     expect(ids(await nextValue(newCardsStream(store())))).toEqual([card.id]);
     expect(await nextValue(dueCardsStream(store(), later(60)))).toEqual([]);
     const scheduler = await schedulers.get(card.retention);
-    const input = {
-      card,
-      rating: Rating.Remembered,
-      exercise: 'recognize' as const,
-      elapsedMs: 1,
-      sessionId: 's',
-      device: 'desktop' as const,
-    };
-    await recordReview(store(), input, scheduler, NOW);
+    await recordReview(store(), review(card), scheduler, NOW);
     expect(await nextValue(newCardsStream(store()))).toEqual([]);
     // Graded Remembered as a new card: due again in 10 minutes.
     expect(await nextValue(dueCardsStream(store(), later(5)))).toEqual([]);

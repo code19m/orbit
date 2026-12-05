@@ -101,6 +101,8 @@ export function Step(props: StepProps) {
   let checking: AbortController | null = null;
   let heading: HTMLHeadingElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  // Leaving the card stops its sentence check. What the check writes after that changes
+  // nothing: the card and its state are gone.
   onCleanup(() => checking?.abort());
 
   const exercise = (): Exercise =>
@@ -149,15 +151,13 @@ export function Step(props: StepProps) {
         { term: content.term, definition: sense.definition, sentence },
         { signal: controller.signal },
       );
-      if (!controller.signal.aborted) setStage({ name: 'judged', check, sentence });
+      setStage({ name: 'judged', check, sentence });
     } catch {
-      // Left the card meanwhile: nothing to show.
-      if (controller.signal.aborted) return;
       setText('');
       setFellBack(true);
       setStage({ name: 'asking' });
     } finally {
-      if (checking === controller) checking = null;
+      checking = null;
     }
   };
 
@@ -336,7 +336,10 @@ export function Step(props: StepProps) {
             multiline={exercise() === 'use-it'}
             rows={2}
             disabled={stage().name === 'checking'}
+            // The answer is the learner's own: no past answers, corrections or capitals.
             autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
             spellcheck={false}
             enterKeyHint="done"
             onKeyDown={onFieldKey}

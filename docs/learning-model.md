@@ -111,6 +111,8 @@ Some exercises grade themselves:
 
 **Feedback is always shown** after an answer. Retrieval without feedback lets errors persist (Butler & Roediger, 2008).
 
+**A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, the card is skipped with a short notice, and the summary does not count it. A grade saved again after a lost answer is stored once.
+
 ## 7. Sessions
 
 **One tap starts a session.** There is no daily quota and no setup screen. The only choice on Home is the topic: all topics (the default) or one. Before it starts, Home shows the session's size, for example *16 cards · about 10 min*. A finished session offers **Practise more**, which builds the next session from what is left. Cards practised in this sitting and their siblings are left out.

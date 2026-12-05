@@ -11,10 +11,9 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import { cardsAhead, NEW_CARDS_LIMIT, newCardsAfter, newCardsStream } from '~/data/cards';
+import { cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
 import { readItems } from '~/data/items';
-import { live, type Source } from '~/data/live';
-import { recordReview } from '~/data/reviews';
+import { newReviewId, ReviewedElsewhereError, recordReview } from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { type Exercise, Rating } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
@@ -23,17 +22,12 @@ import { SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { type DeviceKind, deviceKind } from '~/platform';
 import { Button, ButtonLink, EmptyState, RouteLine, Skeleton, Surface, showToast } from '~/ui';
+import { createFreshCards } from './fresh';
 import styles from './Practice.module.css';
 import { buildPlan, type PlanInput } from './plan';
 import { Step } from './Step';
 import { Summary } from './Summary';
 import { again, type Graded, outcomeOf, type Turn, titleOf, turnFor } from './session';
-
-/** No topic chosen: the app-wide list of new cards is used instead. */
-const NO_CARDS: Source<Card[]> = (next) => {
-  next([]);
-  return () => {};
-};
 
 /**
  * Any duration. Whether a plan is empty does not depend on how long cards take: a plan always
@@ -49,6 +43,8 @@ const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="lis
 
 const NOT_STARTED = 'Could not start the session.';
 const NOTHING_LEFT = 'Nothing to practise now.';
+/** The card's stored schedule moved on after the session read it (learning-model.md §6). */
+const REVIEWED_ELSEWHERE = 'This card was practised on another device, so it is skipped here.';
 
 type Phase = 'loading' | 'failed' | 'empty' | 'running' | 'summary';
 
@@ -64,12 +60,14 @@ interface Session {
   graded: number;
   /** A grade is being saved; another waits until it is done. */
   saving: boolean;
+  /** The session has ended: after Stop, the last card, or when the time is up. */
+  stopped: boolean;
 }
 
 /**
  * Practice (screens.md §7): runs the session Today showed, one card at a time, then the
  * summary. The address carries the filter (`?topic=`, `?ahead=1`). The session is built from
- * the shared listeners with Today's rules, so it is the one Today sized.
+ * the shared listeners with Today's rules and time, so it is the one Today sized.
  */
 export function Practice() {
   const app = useApp();
@@ -78,12 +76,8 @@ export function Practice() {
     const query = new URLSearchParams(location.search);
     return { topicId: query.get('topic') || undefined, ahead: query.get('ahead') === '1' };
   });
-  // A topic's new cards come from their own query: the app-wide list holds only the oldest.
-  const topicFresh = live(() => {
-    const { topicId, ahead } = filter();
-    return topicId === undefined || ahead ? NO_CARDS : newCardsStream(app.store, topicId);
-  });
-  const fresh = () => (filter().topicId === undefined ? app.practice.fresh() : topicFresh());
+  // Practise ahead takes no new cards, so it follows no topic's new cards either.
+  const fresh = createFreshCards(app, () => (filter().ahead ? undefined : filter().topicId));
 
   const [phase, setPhase] = createSignal<Phase>('loading');
   const [queue, setQueue] = createSignal<Turn[]>([]);
@@ -95,9 +89,16 @@ export function Practice() {
   // Cards graded in this sitting, as they were before. Practise more leaves them and their
   // siblings out (learning-model.md §7): the plan finds the siblings through these cards.
   const [practised, setPractised] = createSignal<ReadonlyMap<string, Card>>(new Map());
+  // Cards whose grade is being saved. Practise more leaves them out too: their grade may land
+  // after the next session has started.
+  const [inFlight, setInFlight] = createSignal<ReadonlyMap<string, Card>>(new Map());
+  // The live region starts empty, so that what it says later is announced.
+  const [announcing, setAnnouncing] = createSignal(false);
 
   // Read by the handlers; a signal shows a new value only after the next flush.
   let session: Session | undefined;
+  // One review id per showing of a card, so saving a grade again never logs it twice.
+  const reviewIds = new WeakMap<Turn, string>();
   // Cards not due yet, read once for Practise ahead; Practise more takes the rest of them.
   let ahead: Card[] | undefined;
   // Each start counts: a start that a newer one replaced stops. So does one that outlived the
@@ -111,8 +112,8 @@ export function Practice() {
 
   /** The cards a plan chooses from, and what it leaves out. */
   const candidates = (cards: readonly Card[]) => {
-    const before = practised();
-    return { cards: [...cards, ...before.values()], exclude: new Set(before.keys()) };
+    const before = [...practised().values(), ...inFlight().values()];
+    return { cards: [...cards, ...before], exclude: new Set(before.map((card) => card.id)) };
   };
 
   /** Builds the session and reads its cards' items, then shows the first card. */
@@ -128,7 +129,8 @@ export function Practice() {
         fresh: early ? [] : fresh(),
       }));
       if (!current(mine)) return;
-      const now = app.now();
+      // Today's time, which moves each minute, not the device clock: the plan is Today's.
+      const now = app.clock();
       if (early && ahead === undefined) {
         ahead = await cardsAhead(app.store, now, { topicId });
         if (!current(mine)) return;
@@ -144,13 +146,13 @@ export function Practice() {
         schedulers: inputs.schedulers,
       };
       let plan = buildPlan(input, mode);
-      // The page of new cards is full and the session has room for more of them: large sibling
-      // groups can fill a page with few usable cards, so read on (architecture.md §3, reads).
+      // The plan used up a full page of new cards before the time or the new-card limit ran
+      // out: large sibling groups fill a page with few usable cards, so read on (architecture.md
+      // §3, reads). Today does not, so then the session has more new cards than Today showed.
       let page: readonly Card[] = inputs.fresh;
       for (let pages = 0; pages < MORE_PAGES; pages += 1) {
         const last = page.at(-1);
-        const short = plan.fresh < length.newCards && plan.seconds < length.minutes * 60;
-        if (last === undefined || page.length < NEW_CARDS_LIMIT || !short) break;
+        if (last === undefined || page.length < NEW_CARDS_LIMIT || plan.end !== 'cards') break;
         page = await newCardsAfter(app.store, last, { topicId, limit: NEW_CARDS_LIMIT });
         if (!current(mine)) return;
         input.cards = [...input.cards, ...page];
@@ -178,6 +180,7 @@ export function Practice() {
         device: deviceKind(),
         graded: 0,
         saving: false,
+        stopped: false,
       };
       setQueue(turns);
       setDone(0);
@@ -199,18 +202,44 @@ export function Practice() {
 
   // After the first render, outside it: the start waits for data, which a render must not.
   onSettled(() => {
-    queueMicrotask(() => void prepare());
+    queueMicrotask(() => {
+      setAnnouncing(true);
+      void prepare();
+    });
   });
 
-  /** Ends the session and shows the summary. Cards not graded stay due. */
+  /**
+   * Duration estimates follow the reviews just stored (learning-model.md §7, step 4). They are
+   * read again once per session: when it has ended, or after, when the grade that was saving
+   * then is done.
+   */
+  const refreshEstimate = (run: Session) => {
+    if (run.stopped && !run.saving && run.graded > 0) app.practice.refreshEstimate();
+  };
+
+  /** Ends the session, once, and shows the summary. Cards not graded stay due. */
   const finish = () => {
     const run = session;
-    if (run === undefined || phase() !== 'running') return;
+    if (run === undefined || run.stopped) return;
+    run.stopped = true;
     setElapsed(app.now().getTime() - run.startedAt);
     setPhase('summary');
-    // Duration estimates follow the reviews just stored (learning-model.md §7, step 4).
-    if (run.graded > 0) app.practice.refreshEstimate();
+    refreshEstimate(run);
   };
+
+  /** Shows the next card, or the summary when none is left or the time is up (§7, step 8). */
+  const moveOn = (run: Session, next: Turn[]) => {
+    if (next.length === 0 || app.now().getTime() - run.startedAt >= run.lengthMs) finish();
+    else setQueue(next);
+  };
+
+  const markInFlight = (card: Card, saving: boolean) =>
+    setInFlight((cards) => {
+      const next = new Map(cards);
+      if (saving) next.set(card.id, card);
+      else next.delete(card.id);
+      return next;
+    });
 
   const grade = async (rating: Rating, exercise: Exercise, elapsedMs: number) => {
     const run = session;
@@ -218,9 +247,13 @@ export function Practice() {
     if (run === undefined || run.saving || turn === undefined || !app.online()) return;
     run.saving = true;
     setSaving(rating);
+    markInFlight(turn.card, true);
+    const reviewId = reviewIds.get(turn) ?? newReviewId(app.store);
+    reviewIds.set(turn, reviewId);
     try {
       const scheduler = await run.schedulers.get(turn.card.retention);
       const review = {
+        reviewId,
         card: turn.card,
         rating,
         exercise,
@@ -233,35 +266,32 @@ export function Practice() {
       setPractised((cards) =>
         cards.has(turn.card.id) ? cards : new Map([...cards, [turn.card.id, turn.card]]),
       );
+      run.graded += 1;
       // A later session has started: this grade is not part of it.
       if (run !== session) return;
-      run.graded += 1;
       setGrades((list) => [...list, { cardId: turn.card.id, title: titleOf(turn), rating }]);
       // Stopped while the grade was saved: the summary counts it, and nothing moves on.
-      if (phase() !== 'running') {
-        app.practice.refreshEstimate();
-        return;
-      }
+      if (run.stopped) return;
       const rest = queue().slice(1);
-      // A forgotten card comes back after at least three others (learning-model.md §7).
-      const next = rating === Rating.Forgot ? requeue(rest, again(turn, schedule)) : rest;
       setDone((count) => count + 1);
-      // When time runs out, the card just graded was the last one (§7, step 8).
-      if (next.length === 0 || app.now().getTime() - run.startedAt >= run.lengthMs) {
-        finish();
-      } else {
-        setQueue(next);
-      }
+      // A forgotten card comes back after at least three others (learning-model.md §7).
+      moveOn(run, rating === Rating.Forgot ? requeue(rest, again(turn, schedule)) : rest);
     } catch (error) {
-      // The card stays on screen to grade again. After Stop it stays due, as unfinished
-      // cards do.
-      if (run === session && phase() === 'running') {
+      if (error instanceof ReviewedElsewhereError) {
+        // Not graded here and not counted: the other device's review stands.
+        showToast({ message: REVIEWED_ELSEWHERE });
+        if (!run.stopped) moveOn(run, queue().slice(1));
+      } else {
+        // The card stays on screen to grade again; after Stop it stays due.
         console.error('Orbit:', error);
         showToast({ message: SAVE_FAILED });
       }
     } finally {
       run.saving = false;
+      markInFlight(turn.card, false);
       if (run === session) setSaving(null);
+      // The session ended with this grade, or while it was saving: its last grade is done.
+      refreshEstimate(run);
     }
   };
 
@@ -278,6 +308,17 @@ export function Practice() {
       if (!running) return;
       document.addEventListener('keydown', onEscape);
       return () => document.removeEventListener('keydown', onEscape);
+    },
+  );
+
+  // Offline, the lists wait for the server, so the start would wait without end. Say so at
+  // once; the start goes on by itself when the connection returns.
+  const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
+  // A start that failed while offline starts again when the connection returns.
+  createEffect(
+    () => ({ online: app.online(), failed: phase() === 'failed' }),
+    (now, before) => {
+      if (now.online && now.failed && before?.online === false) queueMicrotask(restart);
     },
   );
 
@@ -299,10 +340,12 @@ export function Practice() {
     );
     return plan.cards.length > 0;
   });
-  // Said once when the session cannot start; focus stays where it was.
+  // Said once, outside the busy region; focus stays where it was.
   const status = () => {
-    if (phase() === 'failed') return NOT_STARTED;
-    if (phase() === 'empty') return NOTHING_LEFT;
+    if (!announcing()) return '';
+    if (view() === 'loading') return 'Loading';
+    if (view() === 'failed') return NOT_STARTED;
+    if (view() === 'empty') return NOTHING_LEFT;
     return '';
   };
 
@@ -313,10 +356,10 @@ export function Practice() {
         {status()}
       </p>
       <Switch>
-        <Match when={phase() === 'loading'}>
+        <Match when={view() === 'loading'}>
           <SessionSkeleton />
         </Match>
-        <Match when={phase() === 'failed'}>
+        <Match when={view() === 'failed'}>
           <TopBar>
             <BackToToday />
           </TopBar>
@@ -331,7 +374,7 @@ export function Practice() {
             Check your connection and try again.
           </EmptyState>
         </Match>
-        <Match when={phase() === 'empty'}>
+        <Match when={view() === 'empty'}>
           <EmptyState
             title={NOTHING_LEFT}
             action={
@@ -343,7 +386,7 @@ export function Practice() {
             Cards come back here when they are due.
           </EmptyState>
         </Match>
-        <Match when={phase() === 'running'}>
+        <Match when={view() === 'running'}>
           <TopBar>
             <Button
               variant="ghost"
@@ -374,7 +417,7 @@ export function Practice() {
             )}
           </Show>
         </Match>
-        <Match when={phase() === 'summary'}>
+        <Match when={view() === 'summary'}>
           <Summary
             outcome={outcomeOf(grades())}
             elapsedMs={elapsed()}
@@ -400,13 +443,10 @@ function BackToToday() {
   );
 }
 
-/** The session while it is built, in the card's shape. */
+/** The session while it is built, in the card's shape. The page's live region says so. */
 function SessionSkeleton() {
   return (
     <div class={styles.loading} aria-busy="true">
-      <span class="visually-hidden" role="status">
-        Loading
-      </span>
       <TopBar>
         <BackToToday />
         <div class={styles.route}>

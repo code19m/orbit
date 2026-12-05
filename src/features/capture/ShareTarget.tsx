@@ -90,8 +90,8 @@ export function ShareTarget() {
   let started: string | null = null;
   let undoInFlight = false;
   let gone = false;
-  // The line that says where the share is. Set by the ref before any button can be pressed.
-  let title!: HTMLParagraphElement;
+  // The line that says where the share is. Set by its ref before any button can be pressed.
+  let title: HTMLParagraphElement | undefined;
   onCleanup(() => {
     gone = true;
   });
@@ -116,7 +116,7 @@ export function ShareTarget() {
    */
   const focusTitle = (from: Element | null = document.activeElement) => {
     const active = document.activeElement;
-    if (active === from || active === document.body) title.focus();
+    if (active === from || active === document.body) title?.focus();
   };
 
   // Arrival: the share moves from the address into its history entry, with its item id.
@@ -213,7 +213,13 @@ export function ShareTarget() {
         role="status"
         aria-busy={view().status === 'saving' ? 'true' : undefined}
       >
-        <p ref={title} class={styles.title} tabindex={-1}>
+        <p
+          ref={(node: HTMLParagraphElement) => {
+            title = node;
+          }}
+          class={styles.title}
+          tabindex={-1}
+        >
           {TITLES[view().status]}
         </p>
         <Show when={savedItem()}>{(saved) => <p class={styles.text}>{saved().text}</p>}</Show>

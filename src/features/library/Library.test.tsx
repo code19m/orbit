@@ -24,6 +24,7 @@ import { NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
+import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-session';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
@@ -34,7 +35,6 @@ import { ToastRegion } from '~/ui';
 import { Library } from './Library';
 import styles from './Library.module.css';
 import { LibraryItem } from './LibraryItem';
-import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from './session';
 
 vi.mock('~/data/items', async (original) => ({
   ...(await original<typeof import('~/data/items')>()),

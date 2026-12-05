@@ -20,7 +20,6 @@ export const EXERCISES = ['recognize', 'recall', 'fill-gap', 'use-it', 'apply', 
 export type Exercise = (typeof EXERCISES)[number];
 
 export const ITEM_STATUSES = ['inbox', 'active', 'archived'] as const;
-export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 export const CAPTURE_SOURCES = ['text', 'voice', 'share'] as const;
 export type CaptureSource = (typeof CAPTURE_SOURCES)[number];

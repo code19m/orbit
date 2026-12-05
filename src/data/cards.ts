@@ -134,11 +134,6 @@ export async function cardsAhead(
   return snapshot.docs.flatMap((doc) => readDoc(doc, parseCard) ?? []);
 }
 
-/** An item's cards, for its detail page. */
-export function itemCardsStream(store: UserStore, itemId: string): Source<Card[]> {
-  return queryStream(query(cardsRef(store), where('itemId', '==', itemId)), parseCard);
-}
-
 /**
  * How many items one card query may name: Firestore combines at most 30 values in an `in`
  * filter.

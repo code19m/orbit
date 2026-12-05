@@ -2,7 +2,7 @@ import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
-import { Logo } from '~/features/auth/Logo';
+import { Logo } from '~/features/auth';
 import { Badge, Icon, IconButton, type IconName } from '~/ui';
 import styles from './Frame.module.css';
 

@@ -1,6 +1,7 @@
 import { createEffect, createSignal, Match, Show, Switch, untrack } from 'solid-js';
 import { captureItem, removeItem } from '~/data/items';
-import { type ItemKind, LIMITS } from '~/domain/model';
+import { ITEM_KINDS, type ItemKind, LIMITS } from '~/domain/model';
+import { KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
@@ -12,9 +13,7 @@ type KindChoice = 'auto' | ItemKind;
 
 const KINDS: readonly SegmentOption<KindChoice>[] = [
   { value: 'auto', label: 'Let the AI decide' },
-  { value: 'vocab', label: 'Word or phrase' },
-  { value: 'grammar', label: 'Grammar' },
-  { value: 'question', label: 'Question' },
+  ...ITEM_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] })),
 ];
 
 /** The form the footer's Save button submits; the sheet is on the page once. */

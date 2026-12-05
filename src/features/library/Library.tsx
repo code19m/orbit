@@ -21,6 +21,19 @@ import { ITEM_KINDS, LEVELS } from '~/domain/model';
 import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
+import {
+  chosenFilters,
+  type Filters,
+  filtersKey,
+  isFiltered,
+  kindOf,
+  matcher,
+  nextDue,
+  PAGE_SIZE,
+  readFilters,
+  titleOf,
+  useLibrary,
+} from '~/features/library-session';
 import { VoiceTextField } from '~/features/voice';
 import {
   Badge,
@@ -33,18 +46,8 @@ import {
   Skeleton,
   Surface,
 } from '~/ui';
-import {
-  chosenFilters,
-  type Filters,
-  filtersKey,
-  isFiltered,
-  matcher,
-  readFilters,
-} from './filters';
 import styles from './Library.module.css';
 import { LoadFailed } from './LoadFailed';
-import { PAGE_SIZE, useLibrary } from './session';
-import { kindOf, nextDue, titleOf } from './words';
 
 const NOTHING_MATCHES = 'Nothing matches.';
 const EMPTY = 'Your Library is empty.';

@@ -18,7 +18,7 @@ How Firestore bills a listener (firebase.google.com/docs/firestore/pricing):
 ## Decision
 
 - **When a search or filter needs older items, the list follows every item of the state.** That is when it finds fewer matches than the rows it shows and older items exist. The page's listener becomes one for the whole state (`libraryStream(store, status, 'all')`). This amends ADR 0008's "one page of the library" for this case only; everything else in ADR 0008 stands.
-- **It is held only while the Library needs it:** while the list shows a search or filter, and while an item opened from the list is open, so that Back to the search reads nothing again (`holdAll` and `stay` in `features/library/session.tsx`).
+- **It is held only while the Library needs it:** while the list shows a search or filter, and while an item opened from the list is open, so that Back to the search reads nothing again (`holdAll` and `stay` in `features/library-session/session.tsx`).
 - **It is let go after 30 seconds** (`LET_GO_AFTER_MS`), once the search and filters are cleared or the learner leaves the Library. The state then goes back to one page, long enough for the rows the list without filters shows. A search within those 30 seconds reads nothing more. Clearing a search to type another is common, and changing filters can pass through "no filter"; the 30 seconds keep both from reading the state again.
 - Until a new page arrives, the list keeps the page it has, and a search typed meanwhile shows its matches there.
 

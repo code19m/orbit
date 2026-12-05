@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { ITEM_KINDS, LEVELS, LIMITS } from './model';
+import { LEVELS, LIMITS } from './model';
 
 /**
  * Card content per item kind (learning-model.md §2), and the shapes of AI results.
@@ -240,8 +240,6 @@ export const ProposalSchema = v.variant('kind', [
   }),
 ]);
 export type Proposal = v.InferOutput<typeof ProposalSchema>;
-
-export const ItemKindSchema = v.picklist(ITEM_KINDS);
 
 /** Result of the AI check of a "use it in a sentence" answer. */
 export const SentenceCheckSchema = v.object({

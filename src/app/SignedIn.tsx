@@ -9,7 +9,7 @@ import type { Services } from '~/data/firebase';
 import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
-import { LibraryProvider } from '~/features/library/session';
+import { LibraryProvider } from '~/features/library-session';
 import { Shortcuts } from '~/features/shortcuts';
 import type { DevicePrefs } from '~/platform';
 import { clearToasts } from '~/ui';

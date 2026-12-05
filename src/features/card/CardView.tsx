@@ -8,7 +8,6 @@ import {
   type QuestionContent,
   type VocabContent,
 } from '~/domain/content';
-import type { ItemKind } from '~/domain/model';
 import { Disclosure } from '~/ui';
 import styles from './CardView.module.css';
 import { languageName, useLanguageOrder } from './languages';
@@ -70,13 +69,6 @@ export type CardViewProps = (
   /** One line under the word family, about `familyAction`. */
   familyHint?: string | undefined;
   class?: string | undefined;
-};
-
-/** What each kind is called in the interface (screens.md §5, Capture). */
-export const KIND_LABELS: Readonly<Record<ItemKind, string>> = {
-  vocab: 'Word or phrase',
-  grammar: 'Grammar',
-  question: 'Question',
 };
 
 /**

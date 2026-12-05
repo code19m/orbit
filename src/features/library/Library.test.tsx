@@ -2,7 +2,7 @@ import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush, Loading } from 'solid-js';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { itemsCardsStream } from '~/data/cards';
 import {
@@ -13,9 +13,10 @@ import {
   libraryStream,
   restoreItem,
   setTopics,
+  updateContent,
 } from '~/data/items';
 import type { Source } from '~/data/live';
-import type { Card, Item, Topic } from '~/data/schemas';
+import { type Card, type Item, itemContent, type Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Proposal } from '~/domain/content';
 import { NEW_DRAFT } from '~/domain/draft';
@@ -25,7 +26,9 @@ import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
+import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
 import { LibraryItem } from './LibraryItem';
@@ -40,6 +43,7 @@ vi.mock('~/data/items', async (original) => ({
   libraryStream: vi.fn(),
   restoreItem: vi.fn(),
   setTopics: vi.fn(),
+  updateContent: vi.fn(),
 }));
 vi.mock('~/data/cards', async (original) => ({
   ...(await original<typeof import('~/data/cards')>()),
@@ -286,6 +290,11 @@ beforeEach(() => {
   vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(restoreItem).mockResolvedValue();
   vi.mocked(setTopics).mockResolvedValue();
+  // As stored: it returns the content it replaced.
+  vi.mocked(updateContent).mockImplementation(async (_store, itemId) => {
+    const stored = db.items.find((each) => each.id === itemId);
+    return stored ? itemContent(stored) : null;
+  });
 });
 
 afterEach(() => {
@@ -1132,5 +1141,316 @@ describe('Library item', () => {
     expect(await screen.findByText('Could not load this item.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+  });
+});
+
+describe('Library item: Edit', () => {
+  failOnStrictReads();
+
+  /** The content `approved('regard')` stores. */
+  const STORED = { ...VOCAB, term: 'regard' };
+  const regard = (change: Partial<Item> = {}) => approved('regard', 0, change);
+  const EXAMPLE = 'She keeps meticulous notes of every experiment.';
+  const EDITED = `${EXAMPLE} Always.`;
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  /** The card's own term field: related words have a "Word or phrase" field too. */
+  const termField = () =>
+    screen.getAllByRole('textbox', { name: 'Word or phrase' })[0] as HTMLInputElement;
+  const exampleField = () =>
+    screen.getByRole('textbox', { name: 'Example 1' }) as HTMLTextAreaElement;
+  const findExampleField = async () =>
+    (await screen.findByRole('textbox', { name: 'Example 1' })) as HTMLTextAreaElement;
+  const toast = (message: string) => screen.findByRole('status', { name: message });
+  /** What a screen reader reads with a control, after its name. */
+  const description = (element: Element) =>
+    (element.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join('');
+  /** Edit card opens the fields in place of the card, and the learner starts in the first. */
+  const openEdit = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    expect(document.activeElement).toBe(termField());
+  };
+
+  it('saves the card as tidied and shows it at once; Undo puts back the card it replaced', async () => {
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    expect(screen.queryByRole('heading', { name: 'regard' })).toBeNull();
+
+    await user.type(termField(), ' ');
+    await user.type(exampleField(), ' Always.');
+    // A second press before the screen shows the first one saves nothing again.
+    button('Save').click();
+    button('Save').click();
+
+    // Tidied: the space typed after the term is not kept.
+    const saved = { ...STORED, examples: [EDITED] };
+    expect(vi.mocked(updateContent)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: saved },
+      NOW,
+    );
+    // Shown at once, before the item's listener reports it; focus is back on Edit card.
+    expect(await screen.findByText(EDITED)).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Example 1' })).toBeNull();
+    expect(document.activeElement).toBe(button('Edit card'));
+    expect(vi.mocked(updateContent)).toHaveBeenCalledTimes(1);
+
+    // Later changes, from anywhere, show.
+    change({ items: [regard({ content: saved })] });
+    change({ items: [regard({ content: { ...STORED, examples: ['Changed elsewhere.'] } })] });
+    expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
+
+    // Undo puts back what the save replaced, as it was stored then.
+    vi.mocked(updateContent).mockRejectedValueOnce(new Error('offline'));
+    await user.click(within(await toast('Card saved.')).getByRole('button', { name: 'Undo' }));
+    expect(vi.mocked(updateContent)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: STORED },
+      NOW,
+    );
+    expect(
+      await screen.findByText('Could not undo. You can edit the card in the Library.'),
+    ).toBeTruthy();
+  });
+
+  it('never writes back a card another device changed unless the learner typed, and then says so', async () => {
+    const elsewhere = { ...STORED, examples: ['Changed elsewhere.'] };
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+
+    // Nothing typed: Save closes the fields and writes nothing; the other device's card shows.
+    await openEdit(user);
+    change({ items: [regard({ content: elsewhere })] });
+    await user.click(button('Save'));
+    expect(await screen.findByText('Changed elsewhere.')).toBeTruthy();
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+
+    // Nor does Cancel say that words were dropped.
+    await openEdit(user);
+    change({ items: [regard()] });
+    await user.keyboard('{Escape}');
+    expect(await findShown(EXAMPLE)).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.queryByRole('status', { name: 'Changes discarded.' })).toBeNull();
+
+    // Typed: the save replaces the other device's change (last write wins), and says so;
+    // Undo brings that change back.
+    await openEdit(user);
+    change({ items: [regard({ content: elsewhere })] });
+    await user.type(exampleField(), ' Always.');
+    await user.click(button('Save'));
+    expect(vi.mocked(updateContent)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: { ...STORED, examples: [EDITED] } },
+      NOW,
+    );
+    const said = await toast('Card saved. It replaced changes from another device.');
+    await user.click(within(said).getByRole('button', { name: 'Undo' }));
+    expect(vi.mocked(updateContent)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      { kind: 'vocab', content: elsewhere },
+      NOW,
+    );
+  });
+
+  it('keeps the fields waiting for a save that runs on after the learner left and came back', async () => {
+    const saving = deferred();
+    vi.mocked(updateContent).mockImplementationOnce(async () => {
+      await saving.promise;
+      return { kind: 'vocab', content: STORED };
+    });
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+    await user.click(button('Save'));
+
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    await user.click(await screen.findByRole('link', { name: /^regard/ }));
+    expect((await findExampleField()).disabled).toBe(true);
+    expect(button('Save').getAttribute('aria-busy')).toBe('true');
+    expect(button('Cancel').disabled).toBe(true);
+    // A second save, or a Cancel, waits for the first save to end.
+    await user.click(button('Save'));
+    pressKey('Enter', { ctrlKey: true }, button('Save'));
+    pressKey('Escape', {}, button('Save'));
+    flush();
+    expect(exampleField().value).toBe(EDITED);
+    expect(vi.mocked(updateContent)).toHaveBeenCalledTimes(1);
+
+    saving.settle();
+    await vi.waitFor(() => expect(screen.queryByRole('textbox', { name: 'Example 1' })).toBeNull());
+    expect(await toast('Card saved.')).toBeTruthy();
+    expect(vi.mocked(updateContent)).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the fields and the words when saving fails, and focus goes back to them', async () => {
+    blurWhenDisabled();
+    const saving = deferred();
+    vi.mocked(updateContent).mockImplementationOnce(async () => {
+      await saving.promise;
+      return null;
+    });
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+
+    pressKey('Enter', { ctrlKey: true }, exampleField());
+    // The fields wait while the card is saved, which takes focus from the one in use.
+    await vi.waitFor(() => expect(exampleField().disabled).toBe(true));
+    expect(button('Save').getAttribute('aria-busy')).toBe('true');
+    expect(button('Cancel').disabled).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+    // Escape waits too: the edit is on its way.
+    pressKey('Escape', {}, button('Save'));
+    saving.fail(new Error('offline'));
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(exampleField().value).toBe(EDITED);
+    expect(exampleField().disabled).toBe(false);
+    expect(document.activeElement).toBe(exampleField());
+    expect(screen.queryByText('Changes discarded.')).toBeNull();
+  });
+
+  it('goes to the field to fix, instead of saving, while the card needs a change', async () => {
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.clear(termField());
+    await user.click(exampleField());
+
+    expect(termField().getAttribute('aria-invalid')).toBe('true');
+    // The same check and words as in the Inbox (screens.md §6).
+    expect(description(button('Save'))).toBe('Fix the card first. Write the word or phrase.');
+    await user.click(button('Save'));
+    expect(document.activeElement).toBe(termField());
+    pressKey('Enter', { metaKey: true }, termField());
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+
+    await user.type(termField(), 'regarding');
+    expect(button('Save').getAttribute('aria-describedby')).toBeNull();
+    pressKey('Enter', { metaKey: true }, termField());
+    await vi.waitFor(() =>
+      expect(vi.mocked(updateContent)).toHaveBeenCalledWith(
+        STORE,
+        'regard',
+        { kind: 'vocab', content: { ...STORED, term: 'regarding' } },
+        NOW,
+      ),
+    );
+  });
+
+  it('leaves without saving on Cancel or Escape; Undo brings back the words it dropped', async () => {
+    setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+
+    // Nothing typed: the fields close, and nothing is said.
+    await openEdit(user);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Example 1' })).toBeNull();
+    expect(document.activeElement).toBe(button('Edit card'));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(screen.queryByRole('status', { name: 'Changes discarded.' })).toBeNull();
+
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+    await user.click(button('Cancel'));
+    expect(screen.getByText(EXAMPLE)).toBeTruthy();
+    expect(document.activeElement).toBe(button('Edit card'));
+    await user.click(
+      within(await toast('Changes discarded.')).getByRole('button', { name: 'Undo' }),
+    );
+    expect(exampleField().value).toBe(EDITED);
+    expect(document.activeElement).toBe(termField());
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByText(EXAMPLE)).toBeTruthy();
+    expect(await toast('Changes discarded.')).toBeTruthy();
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+  });
+
+  it('closes without a write when Save would store the card as it is', async () => {
+    setup({ path: '/library/regard', items: [regard({ status: 'archived' })] });
+    const user = userEvent.setup();
+    // An archived item's card can be edited too.
+    await openEdit(user);
+    await user.type(termField(), '  ');
+    await user.click(button('Save'));
+
+    expect(screen.queryByRole('textbox', { name: 'Example 1' })).toBeNull();
+    expect(document.activeElement).toBe(button('Edit card'));
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+    expect(screen.queryByText('Card saved.')).toBeNull();
+  });
+
+  it('keeps an open edit while the learner is on another screen', async () => {
+    const { history } = setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    await user.click(await screen.findByRole('link', { name: /^regard/ }));
+    expect((await findExampleField()).value).toBe(EDITED);
+
+    // Cancelled, then undone from another screen: the edit opens on its item again.
+    await user.click(button('Cancel'));
+    await user.click(screen.getByRole('link', { name: 'Library' }));
+    await screen.findByRole('list', { name: 'Library items' });
+    await user.click(
+      within(await toast('Changes discarded.')).getByRole('button', { name: 'Undo' }),
+    );
+    expect(history.get()).toBe('/library/regard');
+    expect((await findExampleField()).value).toBe(EDITED);
+    // The item's screen loaded first; then focus went into the fields, not to the page.
+    await vi.waitFor(() => expect(document.activeElement).toBe(termField()));
+  });
+
+  it('waits for a connection to edit or to save, and keeps what was typed', async () => {
+    const { goOffline } = setup({ path: '/library/regard', items: [regard()] });
+    const user = userEvent.setup();
+    await openEdit(user);
+    await user.type(exampleField(), ' Always.');
+    goOffline();
+
+    expect(button('Save').disabled).toBe(true);
+    expect(description(button('Save'))).toBe('No connection. Saving needs the internet.');
+    pressKey('Enter', { ctrlKey: true }, exampleField());
+    expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
+    expect(exampleField().value).toBe(EDITED);
+
+    await user.click(button('Cancel'));
+    expect(button('Edit card').disabled).toBe(true);
+    expect(description(button('Edit card'))).toBe(
+      'No connection. Changing this item needs the internet.',
+    );
+  });
+
+  it('has the microphone in every field', async () => {
+    vi.stubGlobal('MediaRecorder', class {});
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: () => Promise.reject(new Error('Not in tests.')) },
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, 'mediaDevices');
+    });
+    setup({ path: '/library/regard', items: [regard()] });
+    await openEdit(userEvent.setup());
+
+    const fields = screen.getAllByRole('textbox');
+    expect(fields.length).toBeGreaterThan(10);
+    expect(screen.getAllByRole('button', { name: 'Speak instead of typing' })).toHaveLength(
+      fields.length,
+    );
   });
 });

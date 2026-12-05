@@ -16,7 +16,7 @@ import {
   TEXT_LIMITS,
   type VocabContent,
 } from '~/domain/content';
-import { type CardContent, checkContent } from '~/domain/edit';
+import { type CardContent, type ContentCheck, checkContent } from '~/domain/edit';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Disclosure, ListEditor, Switch as Toggle } from '~/ui';
@@ -115,6 +115,16 @@ export function focusFirstIssue(root: HTMLElement): boolean {
   const first = root.querySelector<HTMLElement>('[aria-invalid="true"], [data-issue]');
   first?.focus();
   return first !== null;
+}
+
+/**
+ * Why an edited card cannot be approved or saved yet (screens.md §11): "Fix the card first."
+ * and the message of the first field to fix, the one {@link focusFirstIssue} goes to.
+ * Undefined when the card passes its checks.
+ */
+export function fixCardHint(check: ContentCheck | undefined): string | undefined {
+  const issue = check?.ok === false ? check.issues[0] : undefined;
+  return issue ? `Fix the card first. ${issue.message}` : undefined;
 }
 
 interface FieldProps {

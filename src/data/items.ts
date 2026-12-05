@@ -22,7 +22,7 @@ import { cutText } from '~/domain/text';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { parseDocs, queryStream, type Source, snapshotStream } from './live';
-import { type Item, type KindContent, parseItem, type Topic } from './schemas';
+import { type Item, itemContent, type KindContent, parseItem, type Topic } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
 import { topicIdsIn } from './topics';
 
@@ -318,6 +318,7 @@ export async function captureRelated(
 }
 
 const OTHER_KIND = 'The item has a different kind now.';
+const NOT_APPROVED = 'The item was never approved.';
 
 /**
  * The item left the Inbox before this change: another device approved, discarded or deleted it
@@ -509,19 +510,25 @@ export async function splitItem(
 }
 
 /**
- * Replaces approved content after an edit or a refinement. Fails when the stored item has
- * another kind, so content never mismatches its item's cards.
+ * Replaces an approved item's content: the learner's edit in the Library, or its Undo. Active
+ * and archived items alike. Returns the content it replaced, as stored (null when that could
+ * not be read), so Undo can put back exactly that, even when another device changed it after
+ * this screen read it. Fails when the item was never approved, or has another kind, so content
+ * never mismatches its item's cards. Nothing on the cards comes from the content, so they stay
+ * as they are.
  */
 export async function updateContent(
   store: UserStore,
   itemId: string,
   approved: KindContent,
   now: Date,
-): Promise<void> {
+): Promise<KindContent | null> {
   const content = v.parse(CONTENT_SCHEMAS[approved.kind], approved.content);
-  await changeItem(store, itemId, (tx, ref, item) => {
+  return changeItem(store, itemId, (tx, ref, item) => {
+    if (item.approvedAt === null) throw new Error(NOT_APPROVED);
     if (item.kind !== approved.kind) throw new Error(OTHER_KIND);
     tx.update(ref, { content, topicIds: item.topicIds, updatedAt: now });
+    return itemContent(item);
   });
 }
 

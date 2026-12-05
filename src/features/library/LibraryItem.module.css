@@ -23,6 +23,92 @@
   font-weight: var(--weight-semibold);
 }
 
+/* The kind, with Edit card at the end, as the Inbox's draft has it. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+}
+
+/* The card's fields and the bar with Save, which sticks to the screen's edge while they scroll. */
+.editing {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The marble strip lets the fields scroll under the bar without a third shadow height. */
+.bar {
+  position: sticky;
+  bottom: calc(var(--size-tabbar) + var(--safe-bottom));
+  z-index: var(--layer-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-block: var(--space-3);
+  background: var(--color-bg);
+  box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
+}
+
+@media (min-width: 64rem) {
+  .bar {
+    bottom: 0;
+    padding-bottom: var(--space-5);
+  }
+}
+
+.barActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.save {
+  flex: 1;
+}
+
+/*
+ * Focus Not Obscured (WCAG 2.4.11, technique C43): while the bar is on screen, a field scrolled
+ * into view for focus stops clear of what covers the page's edges: the sticky header and the
+ * tab bar on phones, and the bar itself. The bar is its padding and its buttons, plus a line
+ * when it shows a hint.
+ */
+:global(html):has(.bar) {
+  --bar-height: calc(var(--space-3) * 2 + var(--size-button));
+  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
+    calc(var(--size-tabbar) + var(--safe-bottom) + var(--bar-height));
+}
+
+:global(html):has(.bar .hint) {
+  --bar-height: calc(
+    var(--space-3) *
+    2 +
+    var(--size-button) +
+    var(--space-2) +
+    var(--text-meta) *
+    var(--leading-body)
+  );
+}
+
+@media (min-width: 64rem) {
+  :global(html):has(.bar) {
+    --bar-height: calc(var(--space-3) + var(--space-5) + var(--size-button));
+    scroll-padding-block: 0 var(--bar-height);
+  }
+
+  :global(html):has(.bar .hint) {
+    --bar-height: calc(
+      var(--space-3) +
+      var(--space-5) +
+      var(--size-button) +
+      var(--space-2) +
+      var(--text-meta) *
+      var(--leading-body)
+    );
+  }
+}
+
 .card {
   padding: var(--space-5);
 }

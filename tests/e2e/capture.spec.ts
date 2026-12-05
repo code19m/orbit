@@ -72,6 +72,7 @@ test.describe('the share target', () => {
     const status = page.getByRole('main').getByRole('status');
     await expect(status).toContainText('Saved to your Inbox.');
     await expect(status).toContainText('serendipity');
+    await expectAccessible(page);
     // The share leaves the address, so a reload or Back shows the result and saves nothing.
     await expect(page).toHaveURL(/\/capture$/);
     await page.reload();
@@ -103,5 +104,6 @@ test.describe('the share target', () => {
       'There was nothing to save in what you shared.',
     );
     await expect(page.getByRole('link', { name: 'Go to Today' })).toBeVisible();
+    await expectAccessible(page);
   });
 });

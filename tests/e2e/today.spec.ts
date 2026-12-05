@@ -19,6 +19,8 @@ test('quick capture saves, stays in the field, and Undo takes it back', async ({
   await expect(quickCaptureField(page)).toBeFocused();
   const saved = toast(page, 'Saved. The AI is drafting the card.');
   await expect(saved).toBeVisible();
+  // A toast stays while the pointer is on it, so it is still there for Undo below.
+  await saved.hover();
   // The fake AI drafts the card in the background; Today and the navigation count it.
   const inboxRow = page.getByRole('main').getByRole('link', { name: '1 card ready to check' });
   await expect(inboxRow).toBeVisible();

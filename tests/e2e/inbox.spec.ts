@@ -101,25 +101,32 @@ test('Discard opens the list, and Undo brings the item back', async ({ signedIn:
   await expect(inboxRow(page, 'ephemeral')).toBeVisible();
 });
 
-test('Draft again writes a new card and says when it is ready', async ({ signedIn: page }) => {
+test('Draft again asks the AI again and says when the card is ready', async ({
+  signedIn: page,
+}) => {
   await quickCapture(page, 'resilient');
   await goTo(page, 'Inbox');
   // Opened once its first draft is ready, so the item has nothing to announce yet.
   await expect(inboxRow(page, 'resilient')).toContainText('Ready');
   await inboxRow(page, 'resilient').click();
   await expect(draftCard(page, 'resilient')).toBeVisible();
-  // While the AI writes, a second status says so; once done, only the announcement is left.
-  const statuses = page.getByRole('main').getByRole('status');
-  await expect(statuses).toHaveText(['']);
+  // What a screen reader hears: no status says it yet.
+  const ready = page
+    .getByRole('main')
+    .getByRole('status')
+    .filter({ hasText: 'The card is ready.' });
+  await expect(ready).toHaveCount(0);
 
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: 'Draft again' }).click();
 
-  await expect(statuses).toHaveText(['The card is ready.']);
+  await expect(ready).toHaveCount(1);
   await expect(draftCard(page, 'resilient')).toBeVisible();
 });
 
-test('a draft the AI could not write says why and offers Try again', async ({ signedIn: page }) => {
+test('a draft the AI could not write says why and cannot be approved', async ({
+  signedIn: page,
+}) => {
   // The fake AI fails every text that contains "[fail]", as a busy AI would.
   await quickCapture(page, 'stubborn [fail]');
   await goTo(page, 'Inbox');

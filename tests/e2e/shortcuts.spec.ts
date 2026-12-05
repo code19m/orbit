@@ -1,6 +1,5 @@
 import {
   captureSheet,
-  draftCard,
   emptyInbox,
   openInboxItem,
   quickCapture,
@@ -68,7 +67,6 @@ test('G then I, S or T goes to that screen', async ({ signedIn: page }) => {
 test('⌘/Ctrl+Enter approves an Inbox item', async ({ signedIn: page }) => {
   await quickCapture(page, 'serendipity');
   await openInboxItem(page, 'serendipity');
-  await expect(draftCard(page, 'serendipity')).toBeVisible();
 
   await page.keyboard.press('ControlOrMeta+Enter');
 

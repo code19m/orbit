@@ -66,7 +66,9 @@ test.describe('without a connection', () => {
     await expect(approve).toHaveAccessibleDescription(
       'No connection. Approving needs the internet.',
     );
-    await expect(page.getByRole('button', { name: 'Edit' })).toBeDisabled();
+    // Editing the capture writes at once; edits to the card wait on the screen for Approve.
+    await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Edit card' })).toBeEnabled();
     // Reading what is on screen still works.
     await expect(draftCard(page, 'serendipity')).toBeVisible();
     await page.getByRole('button', { name: 'More actions' }).click();

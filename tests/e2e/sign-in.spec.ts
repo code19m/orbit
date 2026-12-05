@@ -15,8 +15,9 @@ test.describe('signed out', () => {
   test('opens the address it was given once signed in', async ({ page, learner }) => {
     await page.goto('/capture?text=serendipity');
     await signIn(page, learner);
-    await expect(page.getByRole('status')).toContainText('Saved to your Inbox.');
-    await expect(page.getByRole('status')).toContainText('serendipity');
+    const status = page.getByRole('main').getByRole('status');
+    await expect(status).toContainText('Saved to your Inbox.');
+    await expect(status).toContainText('serendipity');
   });
 });
 

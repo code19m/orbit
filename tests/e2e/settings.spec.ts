@@ -35,24 +35,18 @@ test('a new theme shows at once and stays after a reload', async ({ page }) => {
   expect(await background(page)).toBe(dark);
 });
 
-test('a memory target steps by one, and by ten with Page Up and Page Down', async ({ page }) => {
+test('a memory target changes with the keyboard and stays after a reload', async ({ page }) => {
   const recognize = page.getByRole('spinbutton', { name: 'Recognize' });
   await expect(recognize).toHaveValue('85%');
 
-  await recognize.press('ArrowUp');
-  await expect(recognize).toHaveValue('86%');
+  // Page Up moves ten steps; every key and the limits are unit-tested (Stepper.test.tsx).
   await recognize.press('PageUp');
-  await expect(recognize).toHaveValue('96%');
-  // The highest target is 97%.
-  await recognize.press('PageUp');
-  await expect(recognize).toHaveValue('97%');
-  await recognize.press('PageDown');
-  await expect(recognize).toHaveValue('87%');
+  await expect(recognize).toHaveValue('95%');
   await expect(saved(page, 'Memory targets')).toBeVisible();
 
   await page.reload();
 
-  await expect(recognize).toHaveValue('87%');
+  await expect(recognize).toHaveValue('95%');
   await expect(page.getByRole('spinbutton', { name: 'Master' })).toHaveValue('92%');
 });
 
@@ -83,14 +77,15 @@ test('translation languages can be removed and added, and new drafts use them', 
   await expect(card.getByText('serendipity (de)')).toBeVisible();
 });
 
-test('About me is saved when the learner leaves the field', async ({ page }) => {
+test('About me is saved and stays after a reload', async ({ page }) => {
   const aboutMe = page.getByRole('textbox', { name: 'About me' });
 
   await aboutMe.fill('I work as a nurse in Tashkent.');
+  // When it saves (after a pause in typing, or on leaving the field) is unit-tested in
+  // Settings.test.tsx.
   await aboutMe.press('Tab');
 
-  // A pause in typing saves after 1 s; leaving the field saves at once.
-  await expect(saved(page, 'About me')).toBeVisible({ timeout: 900 });
+  await expect(saved(page, 'About me')).toBeVisible();
   await page.reload();
   await expect(aboutMe).toHaveValue('I work as a nurse in Tashkent.');
 });

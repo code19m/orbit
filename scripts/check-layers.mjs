@@ -228,6 +228,7 @@ for (const file of walk(SRC)) {
 const ENTRY = join(SRC, 'main.tsx');
 const STATIC_VALUE_IMPORT =
   /\b(import|export)\s+(?!type\b)([\s\w{},*$]*?)\bfrom\s*(['"])([^'"\n]+)\3/g;
+const TYPE_ONLY_NAME = /^type\s+[\w$]+(?:\s+as\s+[\w$]+)?$/;
 
 function moduleFile(target) {
   for (const candidate of [target, `${target}.ts`, `${target}.tsx`]) {
@@ -249,8 +250,15 @@ while (queue.length > 0) {
   const code = stripComments(readFileSync(file, 'utf8'));
   for (const match of code.matchAll(STATIC_VALUE_IMPORT)) {
     const clause = match[2].trim();
-    // `import { type A, type B } from` imports only types.
-    if (clause.startsWith('{') && /^\{\s*(?:type\s+[\w$]+\s*,?\s*)+\}$/.test(clause)) continue;
+    // `import { type A, type B as C } from` imports only types.
+    if (clause.startsWith('{') && clause.endsWith('}')) {
+      const names = clause
+        .slice(1, -1)
+        .split(',')
+        .map((name) => name.trim())
+        .filter(Boolean);
+      if (names.length > 0 && names.every((name) => TYPE_ONLY_NAME.test(name))) continue;
+    }
     const target = resolveTarget(file, match[4]);
     const resolved = target && moduleFile(target);
     if (!resolved) continue;

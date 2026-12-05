@@ -1,6 +1,6 @@
 # 0008. Assume a connection, and draft in the open app
 
-- Status: Accepted. Amended by [0015](0015-library-search-follows-every-item.md)
+- Status: Accepted. Amended by [0015](0015-library-search-follows-every-item.md) and [0016](0016-first-grade-wins.md)
 - Date: 2026-12-05
 
 ## Context
@@ -38,4 +38,4 @@ Two other facts still hold:
 - Without a connection, Orbit cannot be used. A practice session pauses until the connection returns.
 - Each start loads data from the network. Screens query only what they show (due cards, the Inbox, one page of the library), so start-up stays fast.
 - Sharing text to Orbit on Android opens the app, and drafting starts at once.
-- Two devices grading the same card at the same moment would conflict. The later write wins the card state, and both reviews stay in the log. Accepted.
+- Two devices grading the same card at the same moment would conflict. The later write wins the card state, and both reviews stay in the log. Accepted. Amended by [ADR 0016](0016-first-grade-wins.md): the first stored grade wins, and the later one is not stored.

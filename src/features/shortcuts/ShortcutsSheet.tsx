@@ -53,11 +53,23 @@ const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
         action: 'Approve',
         ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
       },
+      {
+        action: 'Save the capture you are editing',
+        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
+      },
+      { action: 'Cancel editing the capture', ways: [[key('Escape')]] },
+      {
+        action: 'Ask, in the Ask the AI field',
+        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
+      },
     ],
   },
   {
     where: 'Library',
-    shortcuts: [{ action: 'Search', ways: [[key('/', 'Slash')]] }],
+    shortcuts: [
+      { action: 'Search', ways: [[key('/', 'Slash')]] },
+      { action: 'Clear the search, in its field', ways: [[key('Escape')]] },
+    ],
   },
 ];
 

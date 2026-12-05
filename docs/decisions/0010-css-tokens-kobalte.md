@@ -26,3 +26,7 @@ The interface must be minimal but production-grade. Every element must be design
 - Components look like Orbit, not like a library.
 - Theming (light and dark) is a token swap.
 - More CSS to write and review. `DESIGN.md` and the token file must stay in sync. The design phase owns both.
+
+## Notes
+
+- 2026-12-05: the body font also ships its Greek subset, because IPA uses θ (as in "think"). It loads only when a page shows a Greek letter (`unicode-range` in `src/styles/fonts.css`). This keeps the decision: still self-hosted and subset.

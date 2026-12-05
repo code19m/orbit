@@ -302,7 +302,7 @@ Motion tokens follow the transitions.dev scale (see the `transitions-dev` and `t
 - **Surfaces use `--ease-smooth-out`.** Bounce is for small entrances only (a badge appearing), never for a close.
 - **Hover-in is 150 ms**; press feedback is a 0.98 scale.
 - **Stagger** lists by 40 ms per item, for the first few items only.
-- **Reduced motion:** the tokens themselves change (distances, scales and blur become 0, durations at most 150 ms), so state changes become short fades. Shimmers stop, and the disclosure fades instead of growing. Components must use the tokens for this to work.
+- **Reduced motion:** the tokens themselves change (distances and blur become 0, scales become 1, durations at most 150 ms), so state changes become short fades. Shimmers stop, and the disclosure fades instead of growing. Components must use the tokens for this to work.
 
 ## Do's and Don'ts
 

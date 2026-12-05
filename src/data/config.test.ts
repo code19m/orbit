@@ -97,4 +97,14 @@ describe('deployProblems', () => {
       expect.stringContaining('VITE_APPCHECK_DEBUG_TOKEN is set'),
     ]);
   });
+
+  it('refuses a build for another project than the one the deploy goes to', () => {
+    expect(deployProblems(deployment, 'orbit-1')).toEqual([]);
+    expect(deployProblems(deployment, 'orbit-2')).toEqual([
+      'VITE_FIREBASE_PROJECT_ID is orbit-1, but this deploy goes to the project orbit-2. ' +
+        'Fix .env.local, or choose the project with `pnpm exec firebase use`.',
+    ]);
+    // A build outside a deploy, as in CI, knows no target.
+    expect(deployProblems(deployment, undefined)).toEqual([]);
+  });
 });

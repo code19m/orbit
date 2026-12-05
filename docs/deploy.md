@@ -71,7 +71,7 @@ What this means in practice:
 
 - **Gemini.** The Gemini documentation does not list the free numbers for each model. It points to the [AI Studio rate limit page](https://aistudio.google.com/rate-limit), which shows your project's current limits. When you paste many items at once, Orbit drafts two at a time and retries a draft that hits a limit. A draft that fails three times waits in the Inbox with **Try again**.
 - **Firestore.** Orbit reads only what a screen shows, to stay well within these limits for one person ([architecture.md §3](architecture.md#3-domain-model), "Read budget"). Exporting your data reads every document once.
-- **reCAPTCHA.** App Check (see [step 6](#6-app-check)) uses one reCAPTCHA **assessment** (one check of the visitor) each time it gets a new token: about twice an hour while Orbit is open, and once for each AI request, because each AI request needs a new single-use token ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check)). One person normally stays well below 10,000 a month. Without billing, reCAPTCHA refuses every assessment above 10,000 (HTTP 429) until the 1st of the next month. But a stranger who signs in can use them up in a few hours, and Orbit then most likely stops working for you too. See [App Check runs out of assessments](#app-check-runs-out-of-assessments).
+- **reCAPTCHA.** App Check (see [step 6](#6-app-check)) uses one reCAPTCHA **assessment** (one check of the visitor) each time it gets a new token ([App Check with reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider)): about twice an hour while Orbit is open, and once for each AI request, because each AI request needs a new single-use token ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check)). One person normally stays well below 10,000 a month. Without billing, reCAPTCHA refuses every assessment above 10,000 (HTTP 429) until the 1st of the next month. But a stranger who signs in can use them up in a few hours, and Orbit then most likely stops working for you too. See [App Check runs out of assessments](#app-check-runs-out-of-assessments).
 - **Everyone shares one project.** If you give other people access, they use the same free limits as you.
 
 ### Your data and Google
@@ -337,9 +337,10 @@ Before it sends the app, the deploy always builds it again (`pnpm build`, which 
 
 - a value in `.env.local` is empty, or
 - `VITE_USE_EMULATORS=true` or `VITE_AI=fake`: the app would use the local emulators or the test AI, or
-- `VITE_APPCHECK_DEBUG_TOKEN` is set: the build would contain the debug token ([step 6](#optional-run-orbit-on-your-computer-against-this-project)).
+- `VITE_APPCHECK_DEBUG_TOKEN` is set: the build would contain the debug token ([step 6](#optional-run-orbit-on-your-computer-against-this-project)), or
+- `VITE_FIREBASE_PROJECT_ID` is not the project you deploy to (the one `pnpm exec firebase use` chose).
 
-Nothing is sent until the check passes, not even the rules. Fix `.env.local` and run the deploy again.
+Nothing is sent until the check passes, not even the rules. Fix what the check names, and run the deploy again.
 
 ### First sign-in
 
@@ -396,21 +397,35 @@ The first must say `cache-control: public, max-age=31536000, immutable`; the sec
 
 ### Content security policy
 
-A **content security policy** (CSP) tells the browser which scripts, connections and frames the app may use, so injected code cannot run or send your data away. Orbit sends its full policy in **report-only** mode first (the `Content-Security-Policy-Report-Only` header in `firebase.json`): the browser blocks nothing, but writes a message to the console for each thing the policy would block. Check it, then make it enforced.
+A **content security policy** (CSP) tells the browser which scripts, connections, frames and images the app may use, so injected code cannot run or send your data away. Orbit sends its full policy in **report-only** mode first (the `Content-Security-Policy-Report-Only` header in `firebase.json`): the browser blocks nothing, but writes a message to the console for each thing the policy would block. Check it, then make it enforced.
 
-1. Open `https://<hosting-domain>/` in Chrome, open the developer tools, and keep the **Console** tab open.
-2. Use every part of Orbit once:
+The full policy is only for Orbit's own pages: every address except those under `/__/`. Firebase serves its sign-in pages there (`/__/auth/handler` and `/__/auth/iframe`). They run a script written into the page and call `www.googleapis.com`, which the full policy would block. So `firebase.json` gives `/__/` only the short policy that is already enforced (`frame-ancestors`, `base-uri`, `object-src`). Firebase does not say whether Hosting adds `firebase.json` headers to `/__/` pages at all, so step 1 checks it.
+
+**Open Orbit only at `https://<site-id>.web.app`**, the address in `VITE_FIREBASE_AUTH_DOMAIN`. The policy accepts frames only from the address the page came from, and sign-in uses a hidden frame from the auth domain. On `<site-id>.firebaseapp.com`, that frame comes from another address, so sign-in would fail there once the policy is enforced.
+
+1. Check which policy each kind of page gets:
+
+   ```bash
+   curl -sI https://<hosting-domain>/ | grep -i content-security
+   curl -sI https://<hosting-domain>/__/auth/handler | grep -i content-security
+   ```
+
+   - The first must print two lines: `content-security-policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'` and `content-security-policy-report-only: default-src 'self'; …`.
+   - The second must not print a `content-security-policy-report-only` line. It prints either nothing (Hosting adds no headers there) or only `content-security-policy: frame-ancestors 'self'; base-uri 'self'; object-src 'none'`.
+   - If the second prints the report-only line, Hosting does not keep the full policy off `/__/`. Do not make the policy enforced: sign-in would break. [Open an issue](https://github.com/code19m/orbit/issues).
+2. Open `https://<site-id>.web.app/` in Chrome, open the developer tools, and keep the **Console** tab open.
+3. Use every part of Orbit once:
    - Sign out and sign in again. Then sign in once more with the browser's pop-ups blocked for your address, so sign-in uses the full-page redirect.
    - Capture a word and a question, also with the microphone. Wait for the drafts, then refine one and ask about it in the Inbox, and approve it.
    - Practise, including a card where you write a sentence. Open the Library and an item. In Settings, change the theme and export your data.
-3. Look for console messages that start with `[Report Only]`. Each one names what would be blocked and the rule (the **directive**, such as `connect-src`) that blocks it.
-4. Run `curl -sI https://<hosting-domain>/__/auth/handler | grep -i content-security`. If it prints the report-only policy, the policy also covers Firebase's sign-in pages. Then sign in again, and in the sign-in pop-up, right-click, choose **Inspect**, and read its console too.
+   - Turn the connection off for a few seconds, then on again.
+4. Look for console messages that start with `[Report Only]`. Each one names what would be blocked and the rule (the **directive**, such as `connect-src`) that blocks it.
 
-If there are no messages, make the policy enforced. In `firebase.json`, delete the `Content-Security-Policy` entry (its value starts with `frame-ancestors`), rename the key `Content-Security-Policy-Report-Only` to `Content-Security-Policy`, and deploy again. Then repeat step 2 once, to see that everything still works.
+If there are no messages, make the policy enforced. In `firebase.json`, in the rule whose `source` is `!/__/**`, delete the `Content-Security-Policy` entry and rename the key `Content-Security-Policy-Report-Only` to `Content-Security-Policy`. Leave the rule for `/__/**` as it is. Deploy again. Then run the two commands of step 1 again: the first now prints one `content-security-policy` line that starts with `default-src`, and the second the same as before. Repeat step 3 once, to see that everything still works.
 
 If there are messages, add the address each one names to the directive it names, in the report-only policy. Then deploy and check again. Add only Google or Firebase addresses that you can explain. If a message names no address, or you are unsure, [open an issue](https://github.com/code19m/orbit/issues) with the messages.
 
-The policy allows the short script in `index.html`, which applies the saved theme before the first paint, by its **hash** (a fingerprint of its exact text). If you change that script, a unit test fails until you put its new hash into `firebase.json`.
+The policy allows the short script in `index.html`, which applies the saved theme before the first paint, by its **hash** (a fingerprint of its exact text). If you change that script, a unit test fails until you put its new hash into `firebase.json`. Another test fails if a policy that limits scripts or connections reaches the `/__/` pages.
 
 ## 11. Day-to-day tasks
 
@@ -482,21 +497,21 @@ When something fails, open the browser's developer tools and read the console. O
 
 | What you see | Cause | Fix |
 |---|---|---|
-| "This build must not be deployed:" and a list, then "hosting predeploy error" | The check after the build found a problem in `.env.local` ([step 8](#build-and-deploy)) | Fix each line of the list in `.env.local`, then deploy again. The deploy builds the app again by itself |
+| "This build must not be deployed:" and a list, then "hosting predeploy error" | The check after the build found a problem in `.env.local`, or the build is for another project than the one you deploy to ([step 8](#build-and-deploy)) | Fix each line of the list in `.env.local`, or choose the right project with `pnpm exec firebase use <project-id>`. Then deploy again. The deploy builds the app again by itself |
 | The deploy asks for a Hosting site name ("No Hosting site detected") | The project has no Hosting site yet | Stop with Ctrl+C. Create the site as in [step 2](#register-the-web-app-and-its-hosting-site), or run `pnpm exec firebase hosting:sites:create <site-id>`. Use that site's address in `.env.local` and everywhere in this guide |
 | "Invalid project selection" | The CLI is signed in with another account, or the project ID is wrong | Run `pnpm exec firebase login --reauth` and `pnpm exec firebase use <project-id>` again |
 | The database was created in `nam5`, but you wanted another location | `deploy --only firestore` ran before the database was created in the console | The location cannot change. If the database is still empty and the location matters to you, start again with a new project |
 
 ### App Check runs out of assessments
 
-**The risk.** Without billing, reCAPTCHA allows 10,000 assessments a calendar month, then refuses every request with HTTP 429 until the 1st of the next month ([reCAPTCHA billing](https://cloud.google.com/recaptcha/docs/billing-information)). Each AI request uses one assessment, because replay protection needs a new single-use token for each request ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check)). AI Logic does not check Orbit's allowlist ([step 5](#lower-the-per-person-ai-limit-to-20-requests-a-minute)), so a stranger who signs in on your address can send 20 AI requests a minute. At that rate, 10,000 assessments are gone in about 8 hours.
+**The risk.** Without billing, reCAPTCHA allows 10,000 assessments a calendar month, then refuses every request with HTTP 429 until the 1st of the next month ([reCAPTCHA billing](https://cloud.google.com/recaptcha/docs/billing-information)). App Check uses one assessment for each new token ([App Check with reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider)), and each AI request takes a new single-use token, because of replay protection ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check)). AI Logic does not check Orbit's allowlist ([step 5](#lower-the-per-person-ai-limit-to-20-requests-a-minute)), so a stranger who signs in on your address can send 20 AI requests a minute. At that rate, one account uses up 10,000 assessments in about 8 hours. Several accounts, or one person with several accounts, use them up faster: the limit is per user, and Google does not document how AI Logic tells one user from another.
 
 After that, App Check most likely cannot give out new tokens. Firestore, which enforces App Check, would then refuse your requests too, and Orbit stops working for you until the 1st. Google's documentation does not say this, so it is likely, not certain.
 
 **How to notice.**
 
 - In Orbit: "This account does not have access to this copy of Orbit." although your `access` document is correct, and "The AI could not answer. Try again later." for every AI action.
-- In the Google Cloud console, open the [Fraud Defense page](https://console.cloud.google.com/security/recaptcha) for your project. Its usage dashboard shows the assessments of the last 30 days. Look at it now and then, and soon after you see the symptoms above. Google also suggests the quota metrics in **Monitoring** and the platform logs in **Logging**, where a refused assessment shows as `RESOURCE_EXHAUSTED` ([reCAPTCHA billing](https://cloud.google.com/recaptcha/docs/billing-information)).
+- In the Google Cloud console, open the [Fraud Defense page](https://console.cloud.google.com/security/recaptcha) for your project. Its usage dashboard shows the assessments of the last 30 days. Look at it now and then, and soon after you see the symptoms above. Google also suggests its quota metrics and the platform logs in Cloud Logging, to look for `RESOURCE_EXHAUSTED` errors ([reCAPTCHA billing](https://cloud.google.com/recaptcha/docs/billing-information)).
 
 **How to recover.**
 

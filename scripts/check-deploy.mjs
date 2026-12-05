@@ -3,7 +3,8 @@
 // `pnpm build` and then this script before every Hosting deploy ("predeploy"), so what goes live
 // is always a fresh build. The build lists its problems in dist/.vite/deploy-check.json
 // (vite.config.ts, deployCheck), by the rules in src/data/config.ts (deployProblems): a missing
-// web config value or App Check site key, the emulators, the fake AI, or a debug token.
+// web config value or App Check site key, the emulators, the fake AI, a debug token, or a
+// project id other than the one being deployed to.
 // Exit code 1 when the build must not go live.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -26,7 +27,7 @@ if (!Array.isArray(report.problems)) {
 if (report.problems.length > 0) {
   console.error(
     `This build must not be deployed:\n  ${report.problems.join('\n  ')}\n` +
-      'Fix .env.local (docs/deploy.md, steps 2 and 6), then deploy again. ' +
+      'Fix each one (docs/deploy.md, step 8), then deploy again. ' +
       'The deploy builds the app again by itself.',
   );
   process.exit(1);

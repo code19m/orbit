@@ -83,9 +83,11 @@ export function readConfig(env: Env): ConfigResult {
  * Why a build made with this env must not go live; empty when it may. Every Hosting deploy
  * checks it on a fresh build (firebase.json "predeploy", vite.config.ts, scripts/check-deploy.mjs),
  * so a copy that would show "Orbit is not set up yet.", use the emulators or the fake AI
- * (`VITE_AI`, read in app/SignedIn.tsx), or carry an App Check debug token never ships.
+ * (`VITE_AI`, read in app/SignedIn.tsx), carry an App Check debug token, or talk to another
+ * Firebase project than the one it is deployed to never ships. `deployTarget` is that project's
+ * id, when known.
  */
-export function deployProblems(env: Env): string[] {
+export function deployProblems(env: Env, deployTarget?: string): string[] {
   const problems = missingValues(env, true).map((key) => `${key} is empty.`);
   if (read(env, 'VITE_USE_EMULATORS') === 'true') {
     problems.push('VITE_USE_EMULATORS is true: the app would use the local emulators.');
@@ -98,6 +100,14 @@ export function deployProblems(env: Env): string[] {
     problems.push(
       'VITE_APPCHECK_DEBUG_TOKEN is set: anyone could read it from the app and pass App Check. ' +
         'Keep it in .env.development.local only.',
+    );
+  }
+  const projectId = read(env, 'VITE_FIREBASE_PROJECT_ID');
+  const target = deployTarget?.trim() ?? '';
+  if (projectId !== '' && target !== '' && projectId !== target) {
+    problems.push(
+      `VITE_FIREBASE_PROJECT_ID is ${projectId}, but this deploy goes to the project ${target}. ` +
+        'Fix .env.local, or choose the project with `pnpm exec firebase use`.',
     );
   }
   return problems;

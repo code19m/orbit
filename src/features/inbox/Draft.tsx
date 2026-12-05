@@ -1,6 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import {
   createEffect,
+  createSignal,
   createUniqueId,
   For,
   flush,
@@ -36,12 +37,6 @@ import styles from './InboxItem.module.css';
 export const CHANGED = 'This item changed on another device. Check the new draft.';
 const SAVED_ON_APPROVE = 'Your changes are saved when you approve.';
 const OWN_SAVED_ON_APPROVE = 'Your card is saved when you approve.';
-/**
- * A draft that waits for its next automatic attempt. They come 30 s and 5 min after a failure
- * (domain/draft.ts, RETRY_DELAYS_MS), so "within a few minutes" holds for both.
- */
-const WAITING = ['The AI is busy.', 'Orbit tries again within a few minutes.'] as const;
-const FAILED = 'The AI could not write this card.';
 const PICK_KIND = 'Choose the kind of card to write.';
 const AI_TOO = 'The AI has written a card too.';
 const OWN_KEPT = "This is the AI's card. Your card is kept.";
@@ -77,11 +72,14 @@ export interface DraftSectionProps {
   onRetry: () => void;
   /**
    * The learner writes the card themselves (Write it yourself), of this kind; null until they
-   * pick one. Undefined while the card on screen is the AI's.
+   * pick one. `pick` when the item's kind was not known, so the learner chooses it. Undefined
+   * while the card on screen is the AI's.
    */
-  own: { kind: ItemKind | null } | undefined;
+  own: { kind: ItemKind | null; pick: boolean } | undefined;
   onWriteOwn: () => void;
   onOwnKind: (kind: ItemKind) => void;
+  /** Drops the learner's card: the draft shows again. */
+  onCancelOwn: () => void;
   /** Which card shows when the learner wrote one and the AI wrote one after it. */
   both: 'own' | 'ai' | undefined;
   /** Shows the other of the two cards. */
@@ -111,7 +109,7 @@ export function DraftSection(props: DraftSectionProps) {
   // on the notice that says so, else on the heading, not on the page. Focus the learner has
   // put elsewhere stays there.
   createEffect(
-    () => [props.view, props.card, props.editing],
+    () => [props.view, props.card, props.editing, props.own],
     () => {
       queueMicrotask(() => {
         if (!focusLost() || lastFocused === null || lastFocused.isConnected) return;
@@ -138,18 +136,27 @@ export function DraftSection(props: DraftSectionProps) {
     return props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
   };
   let kindChoice: HTMLDivElement | undefined;
+  // The kind of the learner's card on which Done showed every message. Until then a field of
+  // theirs says what it needs only once they changed or left it: a new card is all empty, and
+  // Approve's hint names the first thing to write. A kind they switch to starts quiet again.
+  const [revealed, setRevealed] = createSignal<ItemKind | null>(null);
+  const issues = (card: CardContent) => (props.own && revealed() !== card.kind ? 'touched' : 'all');
 
   // Write it yourself goes with the failed draft. The learner starts in the card's first field,
   // which the editor focuses when it opens, or at the kind, when it is not known yet.
   const writeOwn = () => {
+    setRevealed(null);
     props.onWriteOwn();
     flush();
     if (focusLost()) kindChoice?.querySelector<HTMLElement>('input')?.focus();
   };
 
-  // Done leaves the fields only once the card passes: else it goes to the first message.
+  // Done leaves the fields only once the card passes: else it shows every message and goes to
+  // the first.
   const done = () => {
     if (!props.valid) {
+      setRevealed(props.card?.kind ?? null);
+      flush();
       if (editor) focusFirstIssue(editor);
       return;
     }
@@ -177,37 +184,51 @@ export function DraftSection(props: DraftSectionProps) {
         >
           Draft
         </h2>
-        <Show when={props.card}>
-          <Show
-            when={props.editing}
-            fallback={
-              <Button
-                ref={(node: HTMLButtonElement) => {
-                  editButton = node;
-                }}
-                variant="ghost"
-                size="small"
-                icon="pencil"
-                disabled={props.locked}
-                onClick={() => props.onEdit()}
-              >
-                Edit card
-              </Button>
-            }
-          >
-            {/* Edit card is off while editing waits, so Done waits too: it would leave focus
-                nowhere. */}
+        <div class={styles.tools}>
+          {/* Back to the draft, also from the kind. Focus then goes to the heading. */}
+          <Show when={props.own}>
             <Button
               variant="ghost"
               size="small"
-              icon="check"
+              icon="x"
               disabled={props.locked}
-              onClick={done}
+              onClick={() => props.onCancelOwn()}
             >
-              Done
+              Cancel
             </Button>
           </Show>
-        </Show>
+          <Show when={props.card}>
+            <Show
+              when={props.editing}
+              fallback={
+                <Button
+                  ref={(node: HTMLButtonElement) => {
+                    editButton = node;
+                  }}
+                  variant="ghost"
+                  size="small"
+                  icon="pencil"
+                  disabled={props.locked}
+                  onClick={() => props.onEdit()}
+                >
+                  Edit card
+                </Button>
+              }
+            >
+              {/* Edit card is off while editing waits, so Done waits too: it would leave focus
+                  nowhere. */}
+              <Button
+                variant="ghost"
+                size="small"
+                icon="check"
+                disabled={props.locked}
+                onClick={done}
+              >
+                Done
+              </Button>
+            </Show>
+          </Show>
+        </div>
       </div>
       <Show when={props.changedElsewhere}>
         <p
@@ -239,7 +260,8 @@ export function DraftSection(props: DraftSectionProps) {
       <Show when={props.card !== undefined && (props.editing || props.edited)}>
         <p class={styles.hint}>{props.own ? OWN_SAVED_ON_APPROVE : SAVED_ON_APPROVE}</p>
       </Show>
-      <Show when={props.own}>
+      {/* Only for an item of no known kind: a known one is changed with Change kind. */}
+      <Show when={props.own?.pick ? props.own : undefined}>
         {(own) => (
           <div
             ref={(node) => {
@@ -281,6 +303,7 @@ export function DraftSection(props: DraftSectionProps) {
                       editor = node;
                     }}
                     card={card()}
+                    issues={issues(card())}
                     disabled={props.locked}
                     onChange={props.onChange}
                   />
@@ -293,14 +316,9 @@ export function DraftSection(props: DraftSectionProps) {
         <Match when={failed()}>
           {(failure) => (
             <Surface class={styles.failed}>
-              {/* Waiting: Orbit tries again by itself, so the reason's own advice to try again
-                  later is left out. Failed: the reason says why, and what can help. */}
-              <p class={styles.failedTitle}>
-                {failure().state === 'waiting' ? WAITING[0] : FAILED}
-              </p>
-              <p class={styles.reason}>
-                {failure().state === 'waiting' ? WAITING[1] : failure().reason}
-              </p>
+              {/* What happened, then what helps (draft-view.ts). */}
+              <p class={styles.failedTitle}>{failure().title}</p>
+              <p class={styles.reason}>{failure().reason}</p>
               <div class={styles.retry}>
                 <Button
                   size="small"
@@ -346,6 +364,7 @@ export function DraftSection(props: DraftSectionProps) {
 function EditorPanel(props: {
   ref: (node: HTMLDivElement) => void;
   card: CardContent;
+  issues: 'all' | 'touched';
   disabled: boolean;
   onChange: (card: CardContent) => void;
 }) {
@@ -362,6 +381,7 @@ function EditorPanel(props: {
     >
       <CardEditor
         card={props.card}
+        issues={props.issues}
         onChange={props.onChange}
         headingLevel={3}
         disabled={props.disabled}

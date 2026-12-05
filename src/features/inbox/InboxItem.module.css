@@ -27,6 +27,13 @@
   min-height: var(--size-touch);
 }
 
+/* Cancel, then Edit card or Done, while the learner writes their own card. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .label {
   color: var(--color-ink-2);
   font-size: var(--text-small);

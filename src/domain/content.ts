@@ -59,6 +59,9 @@ const SIZE = LIST_LIMITS;
 /** Trimmed, non-empty text of at most `max` characters. */
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(max));
 
+/** Trimmed text of at most `max` characters, which may be empty. */
+const emptyOrText = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
+
 /** Optional text. Empty text and null count as absent. */
 const optionalText = (max: number) =>
   v.pipe(
@@ -159,7 +162,8 @@ const notes = optionalText(MAX.notes);
 
 export const VocabContentSchema = v.object({
   term: text(MAX.term),
-  ipa: v.object({ us: text(MAX.ipa), uk: text(MAX.ipa) }),
+  /** Empty when not known, such as on a card the learner wrote: the card then shows none. */
+  ipa: v.object({ us: emptyOrText(MAX.ipa), uk: emptyOrText(MAX.ipa) }),
   /** For example "formal" or "informal"; absent when neutral. */
   register: optionalText(MAX.register),
   senses: list(SenseSchema, SIZE.senses),

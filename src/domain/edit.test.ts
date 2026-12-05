@@ -76,12 +76,19 @@ describe('checkContent', () => {
     expect(v.parse(CONTENT_SCHEMAS.vocab, tidy)).toEqual(tidy);
   });
 
+  it('lets a word card leave its IPA empty, and the schema keeps it so', () => {
+    const check = checkContent(vocab({ ipa: { us: ' ', uk: '' } }));
+    const content = { ...VOCAB, ipa: { us: '', uk: '' } };
+    expect(check).toEqual({ ok: true, card: { kind: 'vocab', content } });
+    expect(v.parse(CONTENT_SCHEMAS.vocab, content)).toEqual(content);
+  });
+
   it('says what to change, at the field it is about, in the order the editor shows them', () => {
     expect(
       issuesOf(
         vocab({
           term: ' ',
-          ipa: { us: '', uk: VOCAB.ipa.uk },
+          ipa: { us: 'i'.repeat(81), uk: VOCAB.ipa.uk },
           register: 'r'.repeat(41),
           senses: [
             {
@@ -103,7 +110,7 @@ describe('checkContent', () => {
     ).toEqual([
       { path: 'term', message: 'Write the word or phrase.' },
       { path: 'register', message: 'Use at most 40 characters.' },
-      { path: 'ipa.us', message: 'Write the American pronunciation.' },
+      { path: 'ipa.us', message: 'Use at most 80 characters.' },
       {
         path: 'senses.0.partOfSpeech',
         message: 'Write the part of speech, such as noun or verb.',
@@ -279,8 +286,6 @@ describe('blankCard', () => {
   it('starts each kind with the captured text in place and a field for every part it needs', () => {
     expect(blankCard('vocab', 'meticulous').content).toMatchObject({ term: 'meticulous' });
     expect(pathsToFill(blankCard('vocab', 'meticulous'))).toEqual([
-      'ipa.us',
-      'ipa.uk',
       'senses.0.definition',
       'examples.0',
       'gaps.0.sentence',

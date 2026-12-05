@@ -372,6 +372,27 @@ describe('approval and level', () => {
     expect('register' in stored).toBe(false);
   });
 
+  it('approves a word card the learner wrote without IPA, and reads it back', async () => {
+    // Write it yourself: the AI could not draft the item.
+    const id = await failedDraft();
+    const content = { ...vocabContent(), ipa: { us: '', uk: '' } } as VocabContent;
+    const { revision } = (await item(id)).draft;
+    await approveItem(
+      store(),
+      id,
+      { approved: { kind: 'vocab', content }, level: 'master', topicIds: [], revision },
+      retention,
+      schedulers,
+      NOW,
+    );
+    // Read through the item schema, which reads content it refuses as none.
+    expect(await item(id)).toMatchObject({
+      status: 'active',
+      content: { term: 'regard', ipa: { us: '', uk: '' } },
+    });
+    expect(Object.keys(await cardsOf(id)).sort()).toEqual(['recall', 'recognize']);
+  });
+
   it('refuses to approve a draft that was restarted after the learner saw it', async () => {
     const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
     const seen = (await item(id)).draft.revision;

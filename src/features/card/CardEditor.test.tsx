@@ -1,17 +1,24 @@
 import { getByRole, screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { type Accessor, createSignal, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import type { VocabContent } from '~/domain/content';
-import type { CardContent } from '~/domain/edit';
+import { blankCard, type CardContent } from '~/domain/edit';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { CardEditor, focusFirstIssue } from './CardEditor';
 
-function setup(start: CardContent, options: { languages?: string[]; disabled?: boolean } = {}) {
+interface Options {
+  languages?: string[];
+  disabled?: boolean;
+  issues?: Accessor<'all' | 'touched'>;
+}
+
+function setup(start: CardContent, options: Options = {}) {
   const app = {
     ai: {} as AiClient,
     online: () => true,
@@ -25,7 +32,12 @@ function setup(start: CardContent, options: { languages?: string[]; disabled?: b
   renderTest(() => (
     <AppContext value={app}>
       <div ref={root}>
-        <CardEditor card={card()} onChange={setCard} disabled={options.disabled} />
+        <CardEditor
+          card={card()}
+          onChange={setCard}
+          issues={options.issues?.()}
+          disabled={options.disabled}
+        />
       </div>
     </AppContext>
   ));
@@ -174,5 +186,49 @@ describe('CardEditor', () => {
       expect((button as HTMLButtonElement).disabled).toBe(true);
     }
     expect((screen.getByRole('switch') as HTMLInputElement).disabled).toBe(true);
+  });
+});
+
+describe('CardEditor: a new card', () => {
+  failOnStrictReads();
+
+  it('says what a field needs only once the learner changed or left it', async () => {
+    const { field, root } = setup(blankCard('question', 'Why?'), { issues: () => 'touched' });
+    const summary = field('Short answer');
+
+    // Nothing is written yet, so nothing is marked.
+    expect(screen.queryByText('Write a short answer.')).toBeNull();
+    expect(summary.getAttribute('aria-invalid')).not.toBe('true');
+    expect(focusFirstIssue(root())).toBe(false);
+
+    // Left empty.
+    await userEvent.click(summary);
+    await userEvent.tab();
+    expect(screen.getByText('Write a short answer.')).toBeTruthy();
+    expect(summary.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.queryByText('Write at least one key point.')).toBeNull();
+
+    // Changed, here written and cleared again.
+    await userEvent.type(field('Key point 1'), 'x');
+    await userEvent.clear(field('Key point 1'));
+    expect(screen.getByText('Write at least one key point.')).toBeTruthy();
+  });
+
+  it('shows every message when asked, opening the practice sentences to show theirs', () => {
+    const [issues, setIssues] = createSignal<'all' | 'touched'>('touched');
+    const { field, root } = setup(blankCard('vocab', 'meticulous'), { issues });
+    const practice = screen.getByRole('button', { name: 'Practice sentences (1)' });
+    expect(screen.queryByText('Write what it means.')).toBeNull();
+    expect(practice.getAttribute('aria-expanded')).toBe('false');
+
+    setIssues('all');
+    flush();
+    expect(screen.getByText('Write what it means.')).toBeTruthy();
+    expect(screen.getByText('Write at least one example.')).toBeTruthy();
+    expect(practice.getAttribute('aria-expanded')).toBe('true');
+    expect(focusFirstIssue(root())).toBe(true);
+    expect(document.activeElement).toBe(field('Meaning in simple English'));
+    // IPA is not needed: most learners cannot type it.
+    expect(field('American pronunciation').getAttribute('aria-invalid')).not.toBe('true');
   });
 });

@@ -265,6 +265,8 @@ describe('Inbox list', () => {
         item('c', { state: 'failed', error: 'quota', retryAt: minutes(1) }),
         item('d', { state: 'failed', error: 'blocked', retryAt: null }),
         item('e', abandoned),
+        // Drafted again: the last draft's kind is not known to be right any more.
+        item('f', { state: 'pending', proposal: PROPOSAL }),
       ],
     });
 
@@ -274,9 +276,11 @@ describe('Inbox list', () => {
     expect(rows.map((row) => row.textContent)).toEqual([
       'text of aWord or phraseReady',
       'text of bQuestionWriting the card',
-      'text of cWaiting to retry',
-      expect.stringContaining('text of dCould not write the card'),
-      expect.stringContaining('text of eCould not write the card'),
+      // In the item screen's words.
+      'text of cThe AI is busy.',
+      expect.stringContaining('text of dThe AI could not write this card.'),
+      expect.stringContaining('text of eThe AI could not write this card.'),
+      'text of fWriting the card',
     ]);
     expect(rows[3]?.textContent).toContain('The AI could not write this. Try different words.');
     // A claim abandoned after the last attempt has no reason stored.
@@ -331,6 +335,17 @@ describe('Inbox item: reading', () => {
     expect(await screen.findByText('The AI is busy.')).toBeTruthy();
     expect(screen.getByText('Orbit tries again within a few minutes.')).toBeTruthy();
     expect(screen.queryByText('The AI is busy. Try again later.')).toBeNull();
+    // Advice the learner can act on stays.
+    snapshot([item('a', { state: 'failed', error: 'blocked', retryAt: minutes(5) })]);
+    expect(await screen.findByText('The AI could not write this.')).toBeTruthy();
+    expect(
+      screen.getByText('Try different words. Orbit tries again within a few minutes.'),
+    ).toBeTruthy();
+    snapshot([item('a', { state: 'failed', error: 'network', retryAt: minutes(5) })]);
+    expect(await screen.findByText('Could not reach the AI.')).toBeTruthy();
+    expect(
+      screen.getByText('Check your connection. Orbit tries again within a few minutes.'),
+    ).toBeTruthy();
 
     snapshot([item('a', { state: 'failed', error: 'network', retryAt: null })]);
     expect(await screen.findByText('The AI could not write this card.')).toBeTruthy();
@@ -1050,6 +1065,14 @@ describe('Inbox item: writing the card yourself', () => {
   const field = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
   const checked = (name: string) =>
     (screen.getByRole('radio', { name }) as HTMLInputElement).checked;
+  /** The AI's draft of the question, when an automatic attempt succeeds after all. */
+  const theirs: Proposal = {
+    kind: 'question',
+    content: QUESTION,
+    level: 'master',
+    topics: ['APIs'],
+    split: undefined,
+  };
   /** A question the AI could not draft, with no automatic attempt left. */
   const failedQuestion = (draft: Partial<Draft> = {}) =>
     item(
@@ -1087,12 +1110,22 @@ describe('Inbox item: writing the card yourself', () => {
     // The fields of the item's kind, with the captured text; the learner starts there.
     await vi.waitFor(() => expect(document.activeElement).toBe(field('Question')));
     expect(field('Question').value).toBe(asked);
-    expect(checked('Question')).toBe(true);
+    // The kind is known, so it is not asked.
+    expect(screen.queryByRole('radiogroup', { name: 'Kind' })).toBeNull();
     expect(screen.queryByText('The AI could not write this card.')).toBeNull();
     expect(screen.getByText('Your card is saved when you approve.')).toBeTruthy();
     const approve = (await approveButton()) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
     expect(screen.getByText('Fix the card first. Write a short answer.')).toBeTruthy();
+    // Nothing is written yet, so no field says what it needs: Approve's hint names the first.
+    expect(screen.queryByText('Write a short answer.')).toBeNull();
+    expect(screen.queryByText('Write at least one key point.')).toBeNull();
+
+    // Done shows every message, and goes to the first.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(field('Short answer'));
+    expect(screen.getByText('Write a short answer.')).toBeTruthy();
+    expect(screen.getByText('Write at least one key point.')).toBeTruthy();
 
     await user.type(field('Short answer'), QUESTION.summary);
     await user.type(field('Key point 1'), point);
@@ -1119,9 +1152,42 @@ describe('Inbox item: writing the card yourself', () => {
     );
   });
 
+  it('hides the actions that would drop the learner’s card; Cancel goes back to the draft', async () => {
+    setup({ inbox: [failedQuestion()], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const entries = (menu: HTMLElement) =>
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((action) => action.textContent);
+    await writeQuestion(user);
+
+    // A new draft would replace their card without a word.
+    expect(entries(await openMenu())).toEqual(['Discard']);
+    await user.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('The AI could not write this card.')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Short answer' })).toBeNull();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Draft' })),
+    );
+    expect(entries(await openMenu())).toEqual([
+      'Change kind to Word or phrase',
+      'Change kind to Grammar',
+      'Draft again',
+      'Discard',
+    ]);
+  });
+
   it('asks for the kind first when the AI was to decide, and keeps what was written for each', async () => {
     const change = { text: 'meticulous' };
-    const waiting = item('a', { state: 'failed', error: 'quota', retryAt: minutes(5) }, change);
+    // The last draft, asked for again, found another kind: it does not count now.
+    const waiting = item(
+      'a',
+      { state: 'failed', error: 'quota', retryAt: minutes(5), proposal: PROPOSAL },
+      change,
+    );
     const { snapshot } = setup({ inbox: [waiting], path: '/inbox/a' });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Write it yourself' }));
@@ -1133,6 +1199,7 @@ describe('Inbox item: writing the card yourself', () => {
     expect(screen.getByText('Choose the kind of card to write.')).toBeTruthy();
     expect(screen.queryByText('The AI is busy.')).toBeNull();
     expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Choose the kind of card first.')).toBeTruthy();
     // The automatic attempt starts meanwhile: the learner's choice stays, with no shimmer.
     snapshot([item('a', { state: 'generating', attempts: 2 }, change)]);
     expect(screen.queryByText('Writing the card')).toBeNull();
@@ -1157,13 +1224,6 @@ describe('Inbox item: writing the card yourself', () => {
     await writeQuestion(user);
 
     // The automatic attempt succeeds, for the same draft: nothing of theirs is replaced.
-    const theirs: Proposal = {
-      kind: 'question',
-      content: QUESTION,
-      level: 'master',
-      topics: ['APIs'],
-      split: undefined,
-    };
     snapshot([ready('a', { kind: 'question', text: asked }, theirs)]);
     expect(await findShown('The AI has written a card too.')).toBeTruthy();
     expect(announced()).toEqual(['The AI has written a card too.']);
@@ -1178,10 +1238,13 @@ describe('Inbox item: writing the card yourself', () => {
     expect(screen.getByText(QUESTION.keyPoints[1] as string)).toBeTruthy();
     expect(checked('Master')).toBe(true);
     expect(pressed('APIs')).toBe('true');
+    // Switching is not news: screen readers heard of the AI's card once, when it came.
+    expect(announced()).toEqual(['The AI has written a card too.']);
 
     await user.click(screen.getByRole('button', { name: 'Use your card' }));
     expect(screen.getByText(point)).toBeTruthy();
     expect(screen.queryByText(QUESTION.keyPoints[1] as string)).toBeNull();
+    expect(announced()).toEqual(['The AI has written a card too.']);
     await user.click(await approveButton());
     expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
       STORE,
@@ -1190,6 +1253,51 @@ describe('Inbox item: writing the card yourself', () => {
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,
+    );
+  });
+
+  it('approves the AI’s card, with its level and topics, when the learner chose it', async () => {
+    const { snapshot } = setup({
+      inbox: [failedQuestion({ retryAt: minutes(1), revision: 3 })],
+      path: '/inbox/a',
+    });
+    const user = userEvent.setup();
+    await writeQuestion(user);
+    snapshot([ready('a', { kind: 'question', text: asked }, theirs)]);
+    await user.click(await screen.findByRole('button', { name: "Use the AI's card" }));
+
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        approved: { kind: 'question', content: QUESTION },
+        level: 'master',
+        topicIds: [],
+        newTopics: { names: ['APIs'], known: TOPICS },
+        revision: 3,
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('goes back from the kind to the waiting draft with Cancel', async () => {
+    setup({
+      inbox: [item('a', { state: 'failed', error: 'quota', retryAt: minutes(5) })],
+      path: '/inbox/a',
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Write it yourself' }));
+    expect(screen.getByRole('radiogroup', { name: 'Kind' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('The AI is busy.')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Kind' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Write it yourself' })).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Draft' })),
     );
   });
 

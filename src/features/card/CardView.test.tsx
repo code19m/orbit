@@ -127,6 +127,25 @@ describe('CardView: a word or phrase', () => {
     expect(screen.queryByRole('button', { name: /pronunciation/ })).toBeNull();
   });
 
+  it('shows no IPA line for a card without IPA; the word can still be played', () => {
+    const content = { ...VOCAB, ipa: { us: '', uk: '' } };
+    deviceVoices([voice('daniel', 'en-GB')]);
+    render(() => <CardView kind="vocab" content={content} />);
+
+    // Only the accent with a voice is left, with its play button and no IPA.
+    const accents = within(screen.getByRole('list', { name: 'Pronunciation' })).getAllByRole(
+      'listitem',
+    );
+    expect(accents.map((accent) => accent.textContent)).toEqual(['UKBritish']);
+    expect(screen.getByRole('button', { name: 'Play the British pronunciation' })).toBeTruthy();
+  });
+
+  it('shows no pronunciation at all without IPA or a voice', () => {
+    render(() => <CardView kind="vocab" content={{ ...VOCAB, ipa: { us: '', uk: '' } }} />);
+    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Pronunciation' })).toBeNull();
+  });
+
   it('shows only the parts it is given, as practice does before the answer', () => {
     render(() => <CardView kind="vocab" content={VOCAB} parts={['term', 'definitions']} />);
 

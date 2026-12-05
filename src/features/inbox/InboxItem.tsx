@@ -50,6 +50,7 @@ const DISCARDED = 'Item discarded.';
 /** Undo runs once the toast is gone: a discarded item can still be restored. */
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
+const PICK_FIRST = 'Choose the kind of card first.';
 const CHANGING = 'The AI is changing the card.';
 const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve.';
 const RELATED_FAILED = 'Could not add the related words to your Inbox.';
@@ -187,7 +188,7 @@ function ItemScreen(props: { id: string }) {
   const replaceCard = (next: CardContent) => {
     const mine = own();
     if (mine !== null && writingOwn()) {
-      setOwn({ kind: next.kind, cards: { ...mine.cards, [next.kind]: next } });
+      setOwn({ ...mine, kind: next.kind, cards: { ...mine.cards, [next.kind]: next } });
     } else {
       setEdits(next);
     }
@@ -205,7 +206,11 @@ function ItemScreen(props: { id: string }) {
     const item = shown();
     if (item === undefined) return;
     const kind = knownKind(item);
-    setOwn({ kind, cards: kind ? { [kind]: blankCard(kind, item.text) } : {} });
+    setOwn({
+      kind,
+      pick: kind === null,
+      cards: kind ? { [kind]: blankCard(kind, item.text) } : {},
+    });
     setAiChosen(false);
     if (kind) setEditingCard(true);
   };
@@ -214,9 +219,17 @@ function ItemScreen(props: { id: string }) {
     const mine = own();
     const item = shown();
     if (mine === null || item === undefined || mine.kind === kind || changing()) return;
-    setOwn({ kind, cards: { [kind]: blankCard(kind, item.text), ...mine.cards } });
+    setOwn({ ...mine, kind, cards: { [kind]: blankCard(kind, item.text), ...mine.cards } });
     setChanged(new Set<string>());
     setEditingCard(true);
+  };
+  /** Cancel: their card is dropped, and the draft shows again with its own actions. */
+  const cancelOwn = () => {
+    if (working() !== null || changing()) return;
+    setOwn(null);
+    setAiChosen(false);
+    setEditingCard(false);
+    setChanged(new Set<string>());
   };
   /** Shows the other card, when the learner has written one and the AI has too. */
   const switchCard = () => {
@@ -317,12 +330,13 @@ function ItemScreen(props: { id: string }) {
   // The draft was restarted while open. A restart from this device is expected; any other
   // came from another device, and the learner should know the draft is new.
   const [changedElsewhere, setChangedElsewhere] = createSignal(false, { ownedWrite: true });
-  // A draft that finishes while the learner waits is announced.
-  const [cardReady, setCardReady] = createSignal(false, { ownedWrite: true });
+  // A draft that finishes while the learner waits is announced, with what it was when it
+  // arrived: switching between the learner's card and the AI's later is not news.
+  const [arrival, setArrival] = createSignal<string | null>(null, { ownedWrite: true });
   const noteChangedElsewhere = () => {
     setChangedElsewhere(true);
     // The news is now the change, until the new draft is ready.
-    setCardReady(false);
+    setArrival(null);
   };
   let ownRestart = false;
   createEffect(
@@ -346,16 +360,18 @@ function ItemScreen(props: { id: string }) {
     },
   );
   createEffect(
-    () => view().state,
-    (state, previous) => {
-      setCardReady(state === 'ready' && previous !== undefined && previous !== 'ready');
+    () => ({ state: view().state, mine: ownCard() !== undefined }),
+    (now, before) => {
+      // Only a change of state is news; the learner's card coming or going is not.
+      if (before !== undefined && now.state === before.state) return;
+      const arrived = now.state === 'ready' && before !== undefined;
+      setArrival(arrived ? (now.mine ? AI_TOO : READY) : null);
     },
   );
   const announcement = () => {
     if (presence() === 'handled') return HANDLED;
     if (presence() === 'missing') return MISSING;
-    if (cardReady()) return both() === 'own' ? AI_TOO : READY;
-    return changedElsewhere() ? CHANGED : '';
+    return arrival() ?? (changedElsewhere() ? CHANGED : '');
   };
   const topicChoices = createMemo((): TopicChoice[] => {
     const byKey = new Map<string, TopicChoice>();
@@ -585,6 +601,16 @@ function ItemScreen(props: { id: string }) {
   const menu = (): MenuItem[] => {
     const item = shown();
     const disabled = !app.online() || working() !== null;
+    const discardEntry: MenuItem = {
+      label: 'Discard',
+      icon: 'trash',
+      danger: true,
+      disabled,
+      onSelect: () => void discard(),
+    };
+    // A new draft would drop the learner's card without a word: while they have one, Cancel
+    // drops it first, and these come back.
+    if (writingOwn() || ownCard() !== undefined) return [discardEntry];
     const kind = item ? knownKind(item) : null;
     return [
       ...ITEM_KINDS.filter((other) => other !== kind).map(
@@ -596,7 +622,7 @@ function ItemScreen(props: { id: string }) {
         }),
       ),
       { label: 'Draft again', icon: 'refresh', disabled, onSelect: () => void draftAgain() },
-      { label: 'Discard', icon: 'trash', danger: true, disabled, onSelect: () => void discard() },
+      discardEntry,
     ];
   };
 
@@ -626,6 +652,7 @@ function ItemScreen(props: { id: string }) {
     if (!app.online()) return needsConnection('Approving');
     if (editing() !== null) return FINISH_EDIT;
     if (changing()) return CHANGING;
+    if (writingOwn() && ownCard() === undefined) return PICK_FIRST;
     // The first thing to fix, as its field says it.
     return fixCardHint(cardCheck());
   };
@@ -677,9 +704,14 @@ function ItemScreen(props: { id: string }) {
                 retrying={working() === 'restart'}
                 online={app.online()}
                 onRetry={() => void draftAgain()}
-                own={writingOwn() ? { kind: own()?.kind ?? null } : undefined}
+                own={
+                  writingOwn()
+                    ? { kind: own()?.kind ?? null, pick: own()?.pick ?? false }
+                    : undefined
+                }
                 onWriteOwn={writeOwn}
                 onOwnKind={pickOwnKind}
+                onCancelOwn={cancelOwn}
                 both={both()}
                 onSwitch={switchCard}
               >
@@ -733,11 +765,13 @@ function ItemScreen(props: { id: string }) {
 }
 
 /**
- * The card the learner writes themselves. `kind` is null until they pick one; `cards` keeps
- * what they wrote for each kind they tried, so going back to one loses nothing.
+ * The card the learner writes themselves. `kind` is null until they pick one; `pick` says that
+ * the item's kind was not known, so they choose it. `cards` keeps what they wrote for each kind
+ * they tried, so going back to one loses nothing.
  */
 interface OwnCard {
   kind: ItemKind | null;
+  pick: boolean;
   cards: Partial<Record<ItemKind, CardContent>>;
 }
 

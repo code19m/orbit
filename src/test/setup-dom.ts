@@ -24,6 +24,8 @@ if (!Element.prototype.getAnimations) {
 // capture (Kobalte toasts use it for swipe). Nothing is laid out, so no-ops suffice.
 if (!globalThis.ResizeObserver) {
   globalThis.ResizeObserver = class {
+    // Same shape as the real constructor; nothing is laid out, so the callback never runs.
+    constructor(readonly callback: ResizeObserverCallback) {}
     observe() {}
     unobserve() {}
     disconnect() {}

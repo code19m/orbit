@@ -111,8 +111,9 @@ export interface BottomBarProps {
  * places and styles it (usually sticky); toasts then show above it instead of over it.
  */
 export function BottomBar(props: BottomBarProps) {
-  let bar: HTMLDivElement | undefined;
-  onSettled(() => (bar ? watch(bar) : undefined));
+  // Set by the ref before the component settles.
+  let bar!: HTMLDivElement;
+  onSettled(() => watch(bar));
   return (
     <div ref={bar} class={props.class}>
       {props.children}

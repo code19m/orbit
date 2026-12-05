@@ -91,6 +91,20 @@ export type Item = ItemFields & { id: string } & (
     | { kind: (typeof ITEM_KINDS)[number] | null; content: null }
   );
 
+/** An item's content with its kind; null in the Inbox, and when stored content cannot be read. */
+export function itemContent(item: Item): KindContent | null {
+  switch (item.kind) {
+    case 'vocab':
+      return item.content ? { kind: 'vocab', content: item.content } : null;
+    case 'grammar':
+      return item.content ? { kind: 'grammar', content: item.content } : null;
+    case 'question':
+      return item.content ? { kind: 'question', content: item.content } : null;
+    default:
+      return null;
+  }
+}
+
 export function parseItem(itemId: string, data: unknown): Item | null {
   const fields = v.safeParse(ItemFieldsSchema, data);
   if (!fields.success) return null;

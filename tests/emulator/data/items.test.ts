@@ -428,6 +428,41 @@ describe('approval and level', () => {
     await expect(updateContent(store(), id, grammar, later(2))).rejects.toThrow('different kind');
     expect(await item(id)).toMatchObject({ kind: 'vocab', content: { term: 'regard' } });
   });
+
+  it('returns the content it replaced, which Undo stores again, archived or not', async () => {
+    const id = await capturedAndApproved();
+    const before = await item(id);
+    const cards = await cardsOf(id);
+    const edited = { ...vocabContent(), term: 'regards' } as VocabContent;
+
+    const replaced = await updateContent(store(), id, { kind: 'vocab', content: edited }, later(1));
+
+    expect(replaced).toEqual({ kind: 'vocab', content: before.content });
+    expect(await item(id)).toMatchObject({
+      status: 'active',
+      content: { term: 'regards' },
+      updatedAt: later(1),
+    });
+    // Nothing on the cards comes from the content.
+    expect(await cardsOf(id)).toEqual(cards);
+
+    await archiveItem(store(), id, retention, schedulers, later(2));
+    await updateContent(store(), id, replaced as NonNullable<typeof replaced>, later(3));
+    expect(await item(id)).toMatchObject({ status: 'archived', content: before.content });
+  });
+
+  it('puts no content on an item that was never approved', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text', kind: 'vocab' }, NOW);
+    const content = { kind: 'vocab' as const, content: vocabContent() as VocabContent };
+    await expect(updateContent(store(), id, content, later(1))).rejects.toThrow('never approved');
+    await discardItem(store(), id, later(2));
+    await expect(updateContent(store(), id, content, later(3))).rejects.toThrow('never approved');
+    expect(await item(id)).toMatchObject({
+      status: 'archived',
+      content: null,
+      updatedAt: later(2),
+    });
+  });
 });
 
 describe('split', () => {

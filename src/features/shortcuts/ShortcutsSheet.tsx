@@ -69,6 +69,11 @@ const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
     shortcuts: [
       { action: 'Search', ways: [[key('/', 'Slash')]] },
       { action: 'Clear the search, in its field', ways: [[key('Escape')]] },
+      {
+        action: 'Save the card you are editing',
+        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
+      },
+      { action: 'Cancel editing the card', ways: [[key('Escape')]] },
     ],
   },
 ];

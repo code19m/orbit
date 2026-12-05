@@ -23,7 +23,7 @@ import {
   setTopics,
 } from '~/data/items';
 import { live } from '~/data/live';
-import type { Item, KindContent } from '~/data/schemas';
+import { type Item, itemContent, type KindContent } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
 import { type Level, TEMPLATES } from '~/domain/model';
 import { topicKey } from '~/domain/topics';
@@ -42,6 +42,7 @@ import {
   showToast,
 } from '~/ui';
 import { createChoice } from './choice';
+import { ItemCard } from './ItemCard';
 import styles from './LibraryItem.module.css';
 import { LoadFailed } from './LoadFailed';
 import { useLibrary } from './session';
@@ -84,20 +85,6 @@ export function LibraryItem() {
       </Show>
     </div>
   );
-}
-
-/** The content the card view shows; null when stored content cannot be read. */
-function contentOf(item: Item): KindContent | null {
-  switch (item.kind) {
-    case 'vocab':
-      return item.content ? { kind: 'vocab', content: item.content } : null;
-    case 'grammar':
-      return item.content ? { kind: 'grammar', content: item.content } : null;
-    case 'question':
-      return item.content ? { kind: 'question', content: item.content } : null;
-    default:
-      return null;
-  }
 }
 
 /** A discarded item's last draft, as the Inbox showed it. */
@@ -297,7 +284,7 @@ function Approved(props: { item: Item }) {
 
   return (
     <Switch>
-      <Match when={contentOf(props.item)}>
+      <Match when={itemContent(props.item)}>
         {(content) => (
           <>
             <Show when={!active.value()}>
@@ -306,12 +293,7 @@ function Approved(props: { item: Item }) {
                 This item is archived, so its cards are paused.
               </p>
             </Show>
-            <div class={styles.top}>
-              <p class={styles.kind}>{KIND_LABELS[content().kind]}</p>
-              <Surface class={styles.card}>
-                <CardView {...content()} headingLevel={2} />
-              </Surface>
-            </div>
+            <ItemCard item={props.item} content={content()} offlineHintId={hintId} />
             <CardStates itemId={props.item.id} archived={props.item.status === 'archived'} />
             <Surface as="section" class={styles.choices}>
               <h2 class="visually-hidden">Level and topics</h2>

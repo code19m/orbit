@@ -1,4 +1,4 @@
-export { CardEditor, type CardEditorProps, focusFirstIssue } from './CardEditor';
+export { CardEditor, type CardEditorProps, fixCardHint, focusFirstIssue } from './CardEditor';
 export {
   CardView,
   type CardViewProps,

@@ -29,7 +29,7 @@ import type { Item, Topic } from '~/data/schemas';
 import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
-import { type FamilyMember, KIND_LABELS } from '~/features/card';
+import { type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { ButtonLink, Chip, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
@@ -49,7 +49,6 @@ const DISCARDED = 'Item discarded.';
 /** Undo runs once the toast is gone: a discarded item can still be restored. */
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
-const FIX_CARD = 'Fix the card first.';
 const CHANGING = 'The AI is changing the card.';
 const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve.';
 const RELATED_FAILED = 'Could not add the related words to your Inbox.';
@@ -556,10 +555,8 @@ function ItemScreen(props: { id: string }) {
     if (!app.online()) return needsConnection('Approving');
     if (editing() !== null) return FINISH_EDIT;
     if (changing()) return CHANGING;
-    const check = cardCheck();
     // The first thing to fix, as its field says it.
-    const issue = check?.ok === false ? check.issues[0] : undefined;
-    return issue ? `${FIX_CARD} ${issue.message}` : undefined;
+    return fixCardHint(cardCheck());
   };
 
   return (

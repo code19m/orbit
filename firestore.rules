@@ -111,6 +111,9 @@ service cloud.firestore {
         && optionalTime(item.approvedAt)
         // An Inbox item was never approved.
         && (item.status != 'inbox' || item.approvedAt == null)
+        // An approved item keeps its card content, archived too: an edit replaces it, never
+        // takes it away.
+        && (item.approvedAt == null || item.content is map)
         // An active item has everything practice needs.
         && (item.status != 'active'
             || (item.kind != null && item.content is map && item.level != null

@@ -98,6 +98,18 @@ describe('items', () => {
     await assertFails(updateDoc(doc(db, path), change));
   });
 
+  it.each(['active', 'archived'])(
+    'accepts new content for an %s approved item, but never takes it away',
+    async (status) => {
+      await seed(env(), path, activeItem({ status }));
+      await assertSucceeds(
+        updateDoc(doc(db, path), { content: { term: 'regards' }, updatedAt: new Date() }),
+      );
+      await assertFails(updateDoc(doc(db, path), { content: null }));
+      await assertFails(updateDoc(doc(db, path), { content: 'regards' }));
+    },
+  );
+
   it('keeps the creation time, sibling group and parent', async () => {
     await seed(env(), path, inboxItem());
     await assertFails(updateDoc(doc(db, path), { createdAt: new Date() }));

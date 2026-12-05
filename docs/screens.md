@@ -13,7 +13,7 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 | Error | One sentence that says what happened and what to do, with **Try again** when it can help. Never a raw error code. |
 | Offline | The no-connection banner. Actions that write or call the AI are disabled and say why in their hint; reading what is already on screen still works (ADR 0008). |
 
-**Writes.** Saving is quick and quiet. A write that can be undone shows a toast with **Undo** (capture, discard, archive). A write that fails shows a toast with the reason and leaves the screen as it was.
+**Writes.** Saving is quick and quiet. A write that can be undone shows a toast with **Undo** (capture, discard, archive, an edit of a card in the Library). A write that fails shows a toast with the reason and leaves the screen as it was.
 
 **AI.** While the AI works, the place where its answer will appear shows a shimmer line that says what is happening ("Writing the card"). A failed AI action shows its reason (§11) and **Try again**.
 
@@ -170,18 +170,22 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 
 ### Item (`/library/:id`)
 
-- The card as in the Inbox, read-only until **Edit**. Pronunciation buttons work.
+- The card as in the Inbox, read-only until **Edit card**. Pronunciation buttons work.
 - Its cards: each template with its state in words ("Next review in 12 days", "Learning").
-- Actions: **Edit**, **Level** (Recognize · Master; changing it adds or suspends the recall card, and the new level's memory target applies to each card from its next review), **Topics**, **Archive** / **Restore**.
-- An item whose stored content can no longer be read: "This card could not be read." with **Archive**.
-- **Edit** comes with the editable card view that the Inbox will share; until then the card is read-only.
+- Actions: **Edit card**, **Level** (Recognize · Master; changing it adds or suspends the recall card, and the new level's memory target applies to each card from its next review), **Topics**, **Archive** / **Restore**.
+- An item whose stored content can no longer be read: "This card could not be read." with **Archive**. It has no **Edit card**: there is nothing to start from.
+- **Edit card** (beside the kind, as in the Inbox) opens the card's fields in its place, the same editor as the Inbox's (§6): the same parts in the same order, each field with the microphone, the same checks and messages, and focus in the first field. **Save** and **Cancel** sit in a bar that sticks to the bottom of the screen while the fields scroll; in the fields, ⌘/Ctrl+Enter saves and Escape cancels. The kind cannot change here; that stays in the Inbox. An archived item's card can be edited too: its cards stay paused.
+  - **Save** stores the card as checked and tidied (domain/edit.ts) in one write, closes the fields and shows the saved card at once, with focus back on **Edit card**: "Card saved." with **Undo**, which puts back the card the save replaced, as it was stored then. Nothing changed: the fields close and nothing is written. While the card needs a change, **Save** goes to the first field to fix, as **Done** does in the Inbox, and the line under it gives the reason: "Fix the card first. Write the word or phrase." While the card is saved, the fields and **Cancel** wait and **Save** shows it is busy. A failed save shows "Could not save. Try again." and keeps the fields open with the learner's words; focus goes back to the field it was in.
+  - **Cancel** closes the fields without saving, with focus back on **Edit card**. When the learner had typed something, "Changes discarded." shows with **Undo**, which opens the fields again with their words (on the item's screen, also when the learner has left it meanwhile).
+  - An open edit stays open while the learner is on other screens, until it is saved or cancelled: coming back to the item shows the fields with the learner's words. It is kept in memory for the signed-in session only; reloading or closing the tab loses it, as for any field in the app.
+  - Another device can change the card while the fields are open. The fields keep the learner's words, and **Save** replaces that change (last write wins, architecture.md §7); **Undo** puts it back.
 - Card states: "Next review in 12 days", "Due now", "Learning" (also relearning), "New, not practised yet", "Paused while archived", and "Paused at the Recognize level" for a Recall card the level no longer needs.
 - **Level** and **Archive** / **Restore** show the change at once and save it; a failed save shows the stored state again with "Could not save. Try again." Quick level changes end with the last one saved.
 - **Topics** opens a sheet: the learner's topics as chips, a field for a new topic (created when the change is saved, and a name they already have picks that topic, even with other capital letters or another apostrophe), and **Save**. At most 10 topics; the sheet says so when the item has them. After a save that creates a topic, **Change topics** shows it is busy until the new topic is stored, so a second save cannot create it again.
 - **Archive** shows "Item archived." and **Restore** shows "Item restored.", each with **Undo**. An archived item says its cards are paused.
 - An item discarded from the Inbox shows its last draft (or the captured text) and **Move back to the Inbox**, with **Undo**.
 - An item that is no longer in the Library: "This item is not in the Library." with **Back to Library**. An item back in the Inbox: "This item is in the Inbox." with **Open in Inbox**. An item that cannot be read from the server: "Could not load this item." with **Try again**.
-- Offline, reading works and every change waits: "No connection. Changing this item needs the internet."
+- Offline, reading works and every change waits: "No connection. Changing this item needs the internet." **Edit card** waits too. Fields that are already open stay open, so nothing typed is lost, and **Save** waits: "No connection. Saving needs the internet."
 
 ## 9. Settings (`/settings`)
 
@@ -223,6 +227,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | ⌘/Ctrl+Enter, Escape | Inbox item, editing the capture | Save, Cancel |
 | ⌘/Ctrl+Enter | Inbox item, in the Ask the AI composer | Ask |
 | / | Library | Search (Escape in the field clears it) |
+| ⌘/Ctrl+Enter, Escape | Library item, editing the card | Save, Cancel |
 | ? | Anywhere | Show these shortcuts |
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
@@ -279,3 +284,6 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Undo of an archive failed | "Could not undo. You can restore the item in the Library." |
 | Undo of a restore failed | "Could not undo. You can archive the item in the Library." |
 | Undo of a move back failed | "Could not undo. You can discard the item in the Inbox." |
+| Library card saved | "Card saved." with **Undo** |
+| Library card edit cancelled with changes | "Changes discarded." with **Undo** |
+| Undo of a Library card save failed | "Could not undo. You can edit the card in the Library." |

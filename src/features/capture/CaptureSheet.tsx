@@ -1,0 +1,230 @@
+import { createEffect, createSignal, Match, onFlush, Show, Switch } from 'solid-js';
+import { captureItem, removeItem } from '~/data/items';
+import { type ItemKind, LIMITS } from '~/domain/model';
+import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { useApp } from '~/features/context';
+import { VoiceTextField } from '~/features/voice';
+import { Button, Disclosure, SegmentedControl, type SegmentOption, Sheet, showToast } from '~/ui';
+import styles from './CaptureSheet.module.css';
+import { createPasteMany, PasteMany, PasteManySave } from './PasteMany';
+
+type KindChoice = 'auto' | ItemKind;
+
+const KINDS: readonly SegmentOption<KindChoice>[] = [
+  { value: 'auto', label: 'Let the AI decide' },
+  { value: 'vocab', label: 'Word or phrase' },
+  { value: 'grammar', label: 'Grammar' },
+  { value: 'question', label: 'Question' },
+];
+
+/** The form the footer's Save button submits; the sheet is on the page once. */
+const FORM_ID = 'capture-form';
+
+export interface CaptureSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+/**
+ * The capture sheet (screens.md §5): one item with optional context and kind, or many pasted
+ * lines. What was typed stays while the app is open, so closing the sheet by mistake loses
+ * nothing; a save clears it.
+ */
+export function CaptureSheet(props: CaptureSheetProps) {
+  const app = useApp();
+  const [mode, setMode] = createSignal<'one' | 'many'>('one');
+  const [text, setText] = createSignal('');
+  const [sentence, setSentence] = createSignal('');
+  const [source, setSource] = createSignal('');
+  const [kind, setKind] = createSignal<KindChoice>('auto');
+  const [withContext, setWithContext] = createSignal(false);
+  const [saving, setSaving] = createSignal(false);
+  const [failure, setFailure] = createSignal<string | null>(null);
+  // Read by the handler: the signal shows a new value only after the next flush.
+  let inFlight = false;
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let pasteField: HTMLInputElement | HTMLTextAreaElement | undefined;
+
+  const blank = () => text().trim() === '';
+  const focusField = () => (mode() === 'one' ? field : pasteField)?.focus();
+  const close = () => props.onOpenChange(false);
+  const many = createPasteMany((saved) => {
+    close();
+    announce({
+      message:
+        saved === 1
+          ? 'Saved. The AI is drafting the card.'
+          : `Saved ${saved} items. The AI is drafting the cards.`,
+    });
+  });
+
+  // Each time it opens, the sheet starts on one item, without the last save's message.
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (!open) return;
+      setMode('one');
+      setFailure(null);
+      many.clearNotice();
+    },
+  );
+  // Switching between one item and Paste many removes the control that had focus.
+  createEffect(
+    () => mode(),
+    (_, previous) => {
+      if (previous !== undefined) focusField();
+    },
+  );
+
+  const save = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (blank() || inFlight || !app.online()) return;
+    inFlight = true;
+    setSaving(true);
+    setFailure(null);
+    const typed = { text: text(), sentence: sentence(), source: source(), kind: kind() };
+    try {
+      const id = await captureItem(
+        app.store,
+        {
+          text: typed.text,
+          source: 'text',
+          context: {
+            ...(typed.sentence.trim() && { sentence: typed.sentence.trim() }),
+            ...(typed.source.trim() && { source: typed.source.trim() }),
+          },
+          kind: typed.kind === 'auto' ? null : typed.kind,
+        },
+        app.now(),
+      );
+      // Words typed while saving stay for the next capture.
+      if (text() === typed.text) setText('');
+      if (sentence() === typed.sentence) setSentence('');
+      if (source() === typed.source) setSource('');
+      if (kind() === typed.kind) setKind('auto');
+      setWithContext(false);
+      close();
+      announce({
+        message: 'Saved. The AI is drafting the card.',
+        action: {
+          label: 'Undo',
+          onAction: () => {
+            removeItem(app.store, id).catch(() => showToast({ message: UNDO_FAILED }));
+          },
+        },
+      });
+    } catch {
+      // The sheet stays as it was. Closed meanwhile, the toast says it instead.
+      if (props.open) setFailure(SAVE_FAILED);
+      else showToast({ message: SAVE_FAILED });
+    } finally {
+      inFlight = false;
+      setSaving(false);
+    }
+  };
+
+  const description = () => (app.online() ? undefined : needsConnection('Saving'));
+
+  return (
+    <Sheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={mode() === 'one' ? 'Capture' : 'Paste many'}
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        focusField();
+      }}
+      footer={
+        <Switch>
+          <Match when={mode() === 'one'}>
+            <Button
+              type="submit"
+              form={FORM_ID}
+              block
+              busy={saving()}
+              disabled={blank() || !app.online()}
+            >
+              Save
+            </Button>
+          </Match>
+          <Match when={mode() === 'many'}>
+            <PasteManySave state={many} formId={FORM_ID} />
+          </Match>
+        </Switch>
+      }
+    >
+      <Switch>
+        <Match when={mode() === 'one'}>
+          <form id={FORM_ID} class={styles.form} onSubmit={save}>
+            <VoiceTextField
+              label="Text"
+              placeholder="A word, phrase, rule or question"
+              value={text()}
+              onChange={setText}
+              ref={(node) => {
+                field = node;
+              }}
+              maxLength={LIMITS.itemText}
+              enterKeyHint="done"
+              description={description()}
+            />
+            <Disclosure title="Add context" open={withContext()} onOpenChange={setWithContext}>
+              <div class={styles.context}>
+                <VoiceTextField
+                  label="Sentence"
+                  description="The sentence it came from."
+                  value={sentence()}
+                  onChange={setSentence}
+                  maxLength={LIMITS.contextSentence}
+                  enterKeyHint="done"
+                />
+                <VoiceTextField
+                  label="Source"
+                  description="A page or a book."
+                  value={source()}
+                  onChange={setSource}
+                  maxLength={LIMITS.contextSource}
+                  enterKeyHint="done"
+                />
+              </div>
+            </Disclosure>
+            <SegmentedControl label="Kind" options={KINDS} value={kind()} onChange={setKind} />
+            <Show when={failure()}>
+              {(message) => (
+                <p class={styles.failure} role="alert">
+                  {message()}
+                </p>
+              )}
+            </Show>
+            <Button
+              variant="ghost"
+              size="small"
+              class={styles.switch}
+              onClick={() => setMode('many')}
+            >
+              Paste many
+            </Button>
+          </form>
+        </Match>
+        <Match when={mode() === 'many'}>
+          <PasteMany
+            state={many}
+            formId={FORM_ID}
+            ref={(node) => {
+              pasteField = node;
+            }}
+            onBack={() => setMode('one')}
+          />
+        </Match>
+      </Switch>
+    </Sheet>
+  );
+}
+
+/**
+ * Shows a toast once the sheet has closed. While the sheet is open, everything outside it is
+ * hidden from screen readers, so a toast shown at once might not be announced.
+ */
+function announce(options: Parameters<typeof showToast>[0]): void {
+  onFlush(() => showToast(options));
+}

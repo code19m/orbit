@@ -9,5 +9,9 @@ import { NotFound } from './states';
  */
 export const routes = defineRoutes([
   { path: '/', component: lazy(() => import('~/features/today'), { export: 'Today' }) },
+  {
+    path: '/capture',
+    component: lazy(() => import('~/features/capture'), { export: 'ShareTarget' }),
+  },
   { path: '*404', component: NotFound },
 ]);

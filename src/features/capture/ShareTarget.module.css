@@ -1,0 +1,50 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  max-width: var(--width-reading);
+  padding: var(--space-5);
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  transition: opacity var(--duration-quick) var(--ease-smooth-out);
+}
+
+.status[aria-busy="true"] {
+  opacity: var(--opacity-disabled);
+}
+
+.title {
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-tight);
+}
+
+/* What was saved, as it will appear in the Inbox. */
+.text {
+  padding-inline-start: var(--space-3);
+  box-shadow: inset var(--border-width) 0 0 var(--color-border);
+  color: var(--color-ink-2);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.detail {
+  color: var(--color-ink-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.hint {
+  flex-basis: 100%;
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}

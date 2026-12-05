@@ -63,13 +63,19 @@ No streaks, no history chart, no "you studied N days".
 
 **Capture sheet** (Capture button, ⌘K or C anywhere):
 
-- **Text** (required): the word, phrase, rule or question. Autofocus. Enter saves.
+- **Text** (required): the word, phrase, rule or question. Autofocus. Enter saves, from any field of the sheet.
 - **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
-- **Kind** (optional, segmented: Let the AI decide · Word or phrase · Grammar · Question). Default: Let the AI decide.
-- **Save** (primary). The sheet closes, a toast says "Saved. The AI is drafting the card." with **Undo** (6 s).
-- **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200. **Save 12 items**. A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps the unsaved lines in the field.
+- **Kind** (optional, segmented: Let the AI decide · Word or phrase · Grammar · Question). Default: Let the AI decide. A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
+- **Save** (primary, in the sheet's footer). The sheet closes, focus returns to where it was, and a toast says "Saved. The AI is drafting the card." with **Undo** (6 s). If Undo fails: "Could not undo. You can discard the item in the Inbox."
+- Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet: while a sheet is open, a toast behind it is hidden from screen readers.
+- Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet always opens on one item.
+- **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200 at once; past that: "200 items, the most at once. The rest stay here for the next save." **Save 12 items**; then the sheet closes with "Saved 12 items. The AI is drafting the cards." (no Undo). Lines past 200 stay in the field: "Saved 200 items. Save again for the rest." A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps only the unsaved lines in the field, so saving again never makes an item twice. **Add one item** goes back.
 
-**Share target** (`/capture?title&text&url`, Android): saves at once with the shared text and the page as source, then shows "Saved to your Inbox." with **Undo** and **Open Inbox**. Nothing to save (an empty share): "There was nothing to save in what you shared." with **Go to Today**.
+**Share target** (`/capture?title&text&url`, Android): saves at once with the shared text and the page as source, then shows "Saved to your Inbox." with the saved text, **Open Inbox** (primary) and **Undo**. After Undo: "Removed from your Inbox." with **Go to Today**. Nothing to save (an empty share): "There was nothing to save in what you shared." with **Go to Today**.
+
+- **Saved once.** After saving, the query leaves the address: the history entry is replaced and keeps the result, so a reload or Back shows the result and saves nothing. While the save is on its way, showing the page again waits for it instead of saving again.
+- **Offline on arrival:** "No connection. Saving needs the internet." and "Orbit saves it when you are back online." The page saves once the connection returns, while it is open (architecture.md §7).
+- **Failed:** "Could not save. Try again." with **Try again**.
 
 ## 6. Inbox
 
@@ -165,6 +171,10 @@ Grouped on one page, each change saved at once (no Save button) with a quiet "Sa
 | Escape | Practice | Stop |
 | ⌘/Ctrl+Enter | Inbox item | Approve |
 | ? | Anywhere | Show these shortcuts |
+
+- The second key of G then T, I, L or S counts for 1.5 s after G.
+- A letter shortcut also works when another keyboard layout (such as Cyrillic) is active: the key at the letter's place on a Latin keyboard counts.
+- None fires while typing in a field, working in a menu or list, or in an open sheet; ⌘K / Ctrl+K follows the same rule. The app-wide shortcuts take their keys before a screen sees them, so the S of G then S opens Settings and does not also start a session on Today.
 
 ## 11. Messages
 

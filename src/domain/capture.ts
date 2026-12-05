@@ -32,6 +32,11 @@ export function checkCapture(text: string): CaptureCheck {
 /** List markers at the start of a pasted line: "-", "*", "•", "1.", "2)", "Q:", "Q3." */
 const LIST_MARKER = /^(?:[-*•‣◦]|\d{1,3}[.)]|q\d{0,3}[:.])\s+/i;
 
+/** One pasted line as the item it becomes: without its list marker, cleaned. */
+function lineItem(raw: string): string {
+  return cleanText(raw.trimStart().replace(LIST_MARKER, ''));
+}
+
 /**
  * "Paste many": each non-empty line becomes one item. List markers are removed, duplicates
  * (ignoring case) are dropped, and lines over the length limit are left out.
@@ -40,7 +45,7 @@ export function splitLines(text: string): string[] {
   const seen = new Set<string>();
   const lines: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
-    const line = cleanText(raw.trimStart().replace(LIST_MARKER, ''));
+    const line = lineItem(raw);
     const key = line.toLowerCase();
     if (line === '' || line.length > LIMITS.itemText || seen.has(key)) continue;
     seen.add(key);
@@ -48,6 +53,22 @@ export function splitLines(text: string): string[] {
     if (lines.length === PASTE_MANY_MAX) break;
   }
   return lines;
+}
+
+/**
+ * "Paste many" after a save: the pasted text without the lines whose items were saved (and
+ * their repeats) and without blank lines. Every other line stays as it was typed: lines a
+ * failed batch did not save, lines past {@link PASTE_MANY_MAX}, and lines too long to save.
+ */
+export function unsavedLines(text: string, saved: readonly string[]): string {
+  const done = new Set(saved.map((line) => line.toLowerCase()));
+  return text
+    .split(/\r?\n/)
+    .filter((raw) => {
+      const line = lineItem(raw);
+      return line !== '' && !done.has(line.toLowerCase());
+    })
+    .join('\n');
 }
 
 export interface SharedData {

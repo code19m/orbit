@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkCapture, cleanText, fromShare, PASTE_MANY_MAX, splitLines } from './capture';
+import {
+  checkCapture,
+  cleanText,
+  fromShare,
+  PASTE_MANY_MAX,
+  splitLines,
+  unsavedLines,
+} from './capture';
 import { LIMITS } from './model';
 
 describe('cleanText', () => {
@@ -48,6 +55,27 @@ describe('splitLines', () => {
   it(`stops at ${PASTE_MANY_MAX} items`, () => {
     const pasted = Array.from({ length: PASTE_MANY_MAX + 5 }, (_, i) => `word ${i}`).join('\n');
     expect(splitLines(pasted)).toHaveLength(PASTE_MANY_MAX);
+  });
+});
+
+describe('unsavedLines', () => {
+  it('keeps the lines that were not saved, as they were typed', () => {
+    const tooLong = 'a'.repeat(LIMITS.itemText + 1);
+    const pasted = [
+      '- put off',
+      '',
+      '2. Take for granted',
+      'PUT OFF',
+      '  regardless',
+      tooLong,
+    ].join('\r\n');
+    const saved = splitLines(pasted).slice(0, 1);
+    expect(saved).toEqual(['put off']);
+    // The saved line and its repeat go; the blank line goes; the rest stays untouched.
+    expect(unsavedLines(pasted, saved)).toBe(
+      ['2. Take for granted', '  regardless', tooLong].join('\n'),
+    );
+    expect(unsavedLines(pasted, splitLines(pasted))).toBe(tooLong);
   });
 });
 

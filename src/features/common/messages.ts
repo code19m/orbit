@@ -24,6 +24,9 @@ export function draftErrorMessage(reason: string | null): string {
 
 export const SAVE_FAILED = 'Could not save. Try again.';
 
+/** Undo of a capture failed; the item can still be discarded from the Inbox. */
+export const UNDO_FAILED = 'Could not undo. You can discard the item in the Inbox.';
+
 /**
  * The hint on an action that writes or calls the AI while offline (ADR 0008), for example
  * "No connection. Saving needs the internet."

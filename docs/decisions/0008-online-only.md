@@ -38,4 +38,4 @@ Two other facts still hold:
 - Without a connection, Orbit cannot be used. A practice session pauses until the connection returns.
 - Each start loads data from the network. Screens query only what they show (due cards, the Inbox, one page of the library), so start-up stays fast.
 - Sharing text to Orbit on Android opens the app, and drafting starts at once.
-- Two devices grading the same card at the same moment would conflict. The later write wins the card state, and both reviews stay in the log. Accepted. Superseded by [ADR 0016](0016-first-grade-wins.md): the first stored grade wins, and the later one is not stored.
+- Two devices grading the same card at the same moment would conflict. The later write wins the card state, and both reviews stay in the log. Accepted. Amended by [ADR 0016](0016-first-grade-wins.md): the first stored grade wins, and the later one is not stored.

@@ -35,6 +35,8 @@ pnpm emulators               # in a second terminal, for local Auth and Firestor
 pnpm dev
 ```
 
+To run against a real Firebase project, or to deploy your own copy, follow [docs/deploy.md](docs/deploy.md).
+
 Before you open a pull request, run `pnpm verify`. CI also runs `pnpm test:emulator` and `pnpm test:e2e`; see [AGENTS.md](AGENTS.md#commands) for every command.
 
 ### Agent skills

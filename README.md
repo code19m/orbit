@@ -34,15 +34,16 @@ There is no server code. The app talks to Firebase directly and needs an interne
 | [docs/learning-model.md](docs/learning-model.md) | How items, cards, levels, scheduling and exercises work, and why |
 | [docs/architecture.md](docs/architecture.md) | How the system is built |
 | [docs/decisions/](docs/decisions/) | Why each hard-to-reverse choice was made |
+| [docs/deploy.md](docs/deploy.md) | How to set up, deploy and update your own copy |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to work on Orbit |
 
 ## Privacy
 
 Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts or checks a card, the item text, its context sentence and your *About me* text are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google may use this data to improve its products. Do not capture anything private.
 
-## Running your own copy
+## Set up your own copy
 
-Each deployment is a personal Firebase project on the free Spark plan, with no billing account, so it cannot create a bill. Setup steps will be added together with the app.
+Each copy of Orbit is a personal Firebase project on the free Spark plan, with no billing account, so it cannot create a bill. [docs/deploy.md](docs/deploy.md) walks you through every step: the Firebase project, sign-in, the database, the AI, App Check, the first deploy, and giving yourself access.
 
 ## License
 

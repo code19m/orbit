@@ -9,7 +9,7 @@ import {
   newCardsStream,
 } from '~/data/cards';
 import { exportData } from '~/data/export';
-import { approveItem, captureItem, setTopics } from '~/data/items';
+import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
 import { recentReviews, recordReview } from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
@@ -231,6 +231,29 @@ describe('reviews', () => {
       'y-recognize',
       'x-recognize',
     ]);
+  });
+});
+
+describe('items for practice', () => {
+  it('reads the items of a session from the server, in groups, leaving out missing ones', async () => {
+    // More ids than one `in` filter takes, so the read is split into groups.
+    const itemIds = Array.from({ length: 32 }, (_, n) => `i${String(n).padStart(2, '0')}`);
+    const docs: Record<string, Record<string, unknown>> = {
+      // A status no item can have: the parser leaves it out.
+      'items/broken': activeItem({ siblingKey: 'broken', status: 'lost' }),
+    };
+    for (const itemId of itemIds) {
+      docs[`items/${itemId}`] = activeItem({ siblingKey: itemId, content: vocabContent() });
+    }
+    await seed(docs);
+
+    const items = await readItems(store(), [...itemIds, 'missing', 'broken', 'i00']);
+    expect(items.map((item) => item.id).sort()).toEqual(itemIds);
+    expect(items.find((item) => item.id === 'i31')).toMatchObject({
+      kind: 'vocab',
+      content: { term: 'regard' },
+    });
+    expect(await readItems(store(), [])).toEqual([]);
   });
 });
 

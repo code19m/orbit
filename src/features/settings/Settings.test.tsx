@@ -12,6 +12,7 @@ import type { DevicePrefs, VoiceChoices } from '~/platform';
 import { NOW } from '~/test/cards';
 import { FakeEventSource } from '~/test/fake-events';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { dismissToast, ToastRegion } from '~/ui';
 import { Settings } from './Settings';
 
@@ -146,6 +147,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
+failOnStrictReads();
 
 describe('Settings: loading', () => {
   it('shows the shape of the page until the settings arrive', async () => {

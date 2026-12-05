@@ -1,6 +1,6 @@
 import { Dialog } from '@kobalte/core/dialog';
 import type { JSX } from '@solidjs/web';
-import { createEffect, createSignal, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 import { Icon } from './Icon';
 import iconButtonStyles from './IconButton.module.css';
 import styles from './Sheet.module.css';
@@ -100,14 +100,18 @@ export function Sheet(props: SheetProps) {
   // Kobalte returns focus only to a Dialog.Trigger. A sheet is opened from anywhere, so it
   // remembers what had focus when it opened and returns focus there itself.
   let returnFocus: HTMLElement | null = null;
+  // Whether the sheet is open, changed only when it changes. A screen often works `open` out
+  // from other state, so it can be computed as false again while the sheet closes; the close
+  // effect would then run again and cancel the removal its first run started.
+  const isOpen = createMemo(() => props.open);
   // True from opening until the exit animation ends; keeps the content on the page meanwhile.
   const [mounted, setMounted] = createSignal(false, { ownedWrite: true });
-  const present = () => props.open || mounted();
+  const present = () => isOpen() || mounted();
   // The content element while mounted. It mounts after the sheet opens.
   const [shown, setShown] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
 
   createEffect(
-    () => props.open,
+    () => isOpen(),
     (open, wasOpen) => {
       if (open) {
         setMounted(true);
@@ -149,12 +153,12 @@ export function Sheet(props: SheetProps) {
   // The page turns inert once the content is there. Undone when the sheet closes, before focus
   // returns to the page, or when the sheet unmounts.
   createEffect(
-    () => (props.open ? shown() : undefined),
+    () => (isOpen() ? shown() : undefined),
     (element) => (element ? inertOutside(overlay ? [overlay, element] : [element]) : undefined),
   );
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange} forceMount={present()}>
+    <Dialog open={isOpen()} onOpenChange={props.onOpenChange} forceMount={present()}>
       <Dialog.Portal>
         <Show when={present()}>
           {/* Kobalte gives the overlay an inline pointer-events: auto; while closing, clicks
@@ -164,7 +168,7 @@ export function Sheet(props: SheetProps) {
               overlay = el;
             }}
             class={styles.overlay}
-            style={{ 'pointer-events': props.open ? 'auto' : 'none' }}
+            style={{ 'pointer-events': isOpen() ? 'auto' : 'none' }}
           />
           {/* The positioner lets the pointer through; the content takes it while open. */}
           <div class={styles.positioner}>
@@ -173,9 +177,16 @@ export function Sheet(props: SheetProps) {
                 content = el;
                 setShown(el);
               }}
-              inert={!props.open}
+              inert={!isOpen()}
               class={[styles.content, props.size === 'tall' && styles.tall]}
-              onOpenAutoFocus={(event) => props.onOpenAutoFocus?.(event)}
+              // The focus trap moves focus inside two animation frames after the sheet opens
+              // (Kobalte's Dialog uses @solid-primitives/focus, which waits for `afterPaint`),
+              // and does so even when the sheet has closed by then. A closed sheet takes no
+              // focus, and the screen is not asked where to put it: focus is back on the opener.
+              onOpenAutoFocus={(event) => {
+                if (isOpen()) props.onOpenAutoFocus?.(event);
+                else event.preventDefault();
+              }}
               onCloseAutoFocus={(event) => event.preventDefault()}
               // Kobalte blocks clicks on <body> while open, but when content stays mounted
               // after close it never unblocks them until unmount. The overlay already covers

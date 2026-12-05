@@ -260,7 +260,7 @@ An on/off setting. The whole row, including the label, is the hit area.
 
 ### Sheet
 
-The one modal. On phones it slides up from the bottom (400 ms in, 350 ms out). On wider screens it is a centred dialog that fades and scales in (250 ms) and out (150 ms). Focus moves inside, Tab stays inside, and Escape or a tap outside closes it. On close, focus returns at once to the control that opened it, and the closing sheet ignores input while its exit animation plays. A sticky footer holds the main action or the chat composer. A sheet with only text (`textOnly`) lets Tab reach its body, a region named by the title, so the keyboard can scroll it.
+The one modal. On phones it slides up from the bottom (400 ms in, 350 ms out). On wider screens it is a centred dialog that fades and scales in (250 ms) and out (150 ms). Focus moves inside, Tab stays inside, and Escape or a tap outside closes it. On close, focus returns at once to the control that opened it, and the closing sheet ignores input while its exit animation plays. A sheet that closes before focus has moved inside takes no focus. A sticky footer holds the main action or the chat composer. A sheet with only text (`textOnly`) lets Tab reach its body, a region named by the title, so the keyboard can scroll it.
 
 ### Menu
 

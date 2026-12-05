@@ -1,0 +1,109 @@
+import {
+  captureButton,
+  captureSheet,
+  choose,
+  goTo,
+  inboxList,
+  inboxRow,
+  toast,
+} from './support/app';
+import { expect, expectAccessible, test } from './support/fixtures';
+
+test.describe('the capture sheet', () => {
+  test('saves the text with its context and kind, then returns focus', async ({
+    signedIn: page,
+  }) => {
+    await captureButton(page).click();
+    const sheet = captureSheet(page);
+    await expect(sheet.getByRole('textbox', { name: 'Text' })).toBeFocused();
+    await expectAccessible(page);
+
+    // Left to itself, the fake AI would draft this as a word.
+    await sheet.getByRole('textbox', { name: 'Text' }).fill('the colour of the sky');
+    await sheet.getByRole('button', { name: 'Add context' }).click();
+    await sheet.getByRole('textbox', { name: 'Sentence' }).fill('She asked about the colour.');
+    await sheet.getByRole('textbox', { name: 'Source' }).fill('Science class');
+    await choose(page, 'Kind', 'Question');
+    await sheet.getByRole('button', { name: 'Save' }).click();
+
+    await expect(sheet).toBeHidden();
+    await expect(captureButton(page)).toBeFocused();
+    await expect(toast(page, 'Saved. The AI is drafting the card.')).toBeVisible();
+
+    await goTo(page, 'Inbox');
+    await expect(inboxRow(page, 'the colour of the sky Question')).toBeVisible();
+    await inboxRow(page, 'the colour of the sky').click();
+    const captured = page.getByRole('region', { name: 'Captured' });
+    await expect(captured.getByText('“She asked about the colour.”')).toBeVisible();
+    await expect(captured.getByText('Source: Science class')).toBeVisible();
+    await expect(page.getByText('A short answer to: the colour of the sky')).toBeVisible();
+  });
+
+  test('Paste many saves one item per line', async ({ signedIn: page }) => {
+    await captureButton(page).click();
+    await captureSheet(page).getByRole('button', { name: 'Paste many' }).click();
+
+    const sheet = page.getByRole('dialog', { name: 'Paste many' });
+    const items = sheet.getByRole('textbox', { name: 'Items' });
+    await expect(items).toBeFocused();
+    await items.fill('ubiquitous\n\nephemeral\nresilient\n');
+    await expect(sheet.getByText('3 items', { exact: true })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Save 3 items' }).click();
+
+    await expect(sheet).toBeHidden();
+    await expect(toast(page, 'Saved 3 items. The AI is drafting the cards.')).toBeVisible();
+    await goTo(page, 'Inbox');
+    await expect(inboxList(page).getByRole('link')).toHaveCount(3);
+    for (const text of ['ubiquitous', 'ephemeral', 'resilient']) {
+      await expect(inboxRow(page, text)).toBeVisible();
+    }
+  });
+});
+
+test.describe('the share target', () => {
+  test('saves a shared page once, and Undo removes it', async ({ signedIn: page }) => {
+    const shared = new URLSearchParams({
+      title: 'Word of the day',
+      text: 'serendipity',
+      url: 'https://example.com/words',
+    });
+    await page.goto(`/capture?${shared}`);
+
+    const status = page.getByRole('main').getByRole('status');
+    await expect(status).toContainText('Saved to your Inbox.');
+    await expect(status).toContainText('serendipity');
+    await expectAccessible(page);
+    // The share leaves the address, so a reload or Back shows the result and saves nothing.
+    await expect(page).toHaveURL(/\/capture$/);
+    await page.reload();
+    await expect(status).toContainText('Saved to your Inbox.');
+
+    await page.getByRole('link', { name: 'Open Inbox' }).click();
+    await expect(inboxList(page).getByRole('link')).toHaveCount(1);
+    await inboxRow(page, 'serendipity').click();
+    await expect(
+      page.getByRole('region', { name: 'Captured' }).getByRole('link', {
+        name: 'https://example.com/words',
+      }),
+    ).toBeVisible();
+
+    await page.goBack();
+    await page.goBack();
+    await expect(status).toContainText('Saved to your Inbox.');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(status).toContainText('Removed from your Inbox.');
+    await page.getByRole('link', { name: 'Go to Today' }).click();
+    await goTo(page, 'Inbox');
+    await expect(page.getByText('Your Inbox is empty.')).toBeVisible();
+  });
+
+  test('says when there was nothing to save', async ({ signedIn: page }) => {
+    await page.goto('/capture?text=%20');
+
+    await expect(page.getByRole('main').getByRole('status')).toHaveText(
+      'There was nothing to save in what you shared.',
+    );
+    await expect(page.getByRole('link', { name: 'Go to Today' })).toBeVisible();
+    await expectAccessible(page);
+  });
+});

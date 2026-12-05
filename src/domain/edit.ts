@@ -297,6 +297,17 @@ export function checkContent(card: CardContent): ContentCheck {
   return c.issues.length > 0 ? { ok: false, issues: c.issues } : { ok: true, card: checked };
 }
 
+/** The card with `text` added at the end of its notes, after a blank line. */
+export function withNote(card: CardContent, text: string): CardContent {
+  const before = card.content.notes?.trim() ?? '';
+  const notes = before === '' ? text.trim() : `${before}\n\n${text.trim()}`;
+  return card.kind === 'vocab'
+    ? { kind: 'vocab', content: { ...card.content, notes } }
+    : card.kind === 'grammar'
+      ? { kind: 'grammar', content: { ...card.content, notes } }
+      : { kind: 'question', content: { ...card.content, notes } };
+}
+
 /** Parts shown entry by entry: a changed entry is marked, not its whole list. */
 const BY_ENTRY = new Set(['senses', 'examples', 'family', 'mistakes', 'keyPoints']);
 

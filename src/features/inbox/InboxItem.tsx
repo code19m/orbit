@@ -21,17 +21,18 @@ import {
   setKind,
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
-import type { Proposal } from '~/domain/content';
-import { type CardContent, checkContent, sameContent } from '~/domain/edit';
+import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { ButtonLink, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
+import { AskSection } from './Ask';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
+import { createConversation } from './conversation';
 import { ActionBar, DecideChoices, type TopicChoice } from './Decide';
 import { CardSkeleton, CHANGED, DraftSection } from './Draft';
-import { type DraftView, draftView, knownKind } from './draft-view';
+import { contentOf, type DraftView, draftView, knownKind } from './draft-view';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */
@@ -43,6 +44,7 @@ const DISCARDED = 'Item discarded.';
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
 const FIX_CARD = 'Fix the card first.';
+const CHANGING = 'The AI is changing the card.';
 
 type Action = 'approve' | 'discard' | 'edit' | 'restart';
 
@@ -57,18 +59,6 @@ export function InboxItem() {
       </Show>
     </Loading>
   );
-}
-
-/** The content to approve, with the kind it was drafted for. */
-function contentOf(proposal: Proposal): CardContent {
-  switch (proposal.kind) {
-    case 'vocab':
-      return { kind: 'vocab', content: proposal.content };
-    case 'grammar':
-      return { kind: 'grammar', content: proposal.content };
-    case 'question':
-      return { kind: 'question', content: proposal.content };
-  }
 }
 
 /** A topic name with spaces tidied, as the topics repository stores it. */
@@ -135,6 +125,35 @@ function ItemScreen(props: { id: string }) {
     const theirs = draftCard();
     return mine !== null && theirs !== undefined && !sameContent(mine, theirs);
   };
+  // Parts the AI just changed (Change the card), highlighted until the learner's next edit.
+  const [changed, setChanged] = createSignal<ReadonlySet<string>>(new Set(), {
+    ownedWrite: true,
+  });
+  const edit = (next: CardContent) => {
+    setEdits(next);
+    setChanged(new Set<string>());
+  };
+
+  // Ask the AI. A changed card is an edit like the learner's own, so it is saved with Approve;
+  // the fields close so the highlighted parts show.
+  const conversation = createConversation({
+    card,
+    checkedCard: () => {
+      const check = cardCheck();
+      return check?.ok ? check.card : undefined;
+    },
+    proposal,
+    onChange: (next, parts) => {
+      setEdits(next);
+      setChanged(parts);
+      setEditingCard(false);
+    },
+    onAddToNotes: (answer) => {
+      const shownCard = card();
+      if (shownCard) edit(withNote(shownCard, answer));
+    },
+  });
+  const changing = () => conversation.running() === 'change';
 
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
@@ -166,6 +185,9 @@ function ItemScreen(props: { id: string }) {
       setTopicChoice(null);
       setEdits(null);
       setEditingCard(false);
+      setChanged(new Set<string>());
+      // A change asked for the old draft would replace the new one.
+      conversation.stopChange();
       if (ownRestart) ownRestart = false;
       else noteChangedElsewhere();
     },
@@ -266,7 +288,11 @@ function ItemScreen(props: { id: string }) {
   };
 
   const approvable = () =>
-    presence() === 'open' && cardCheck()?.ok === true && app.online() && editing() === null;
+    presence() === 'open' &&
+    cardCheck()?.ok === true &&
+    app.online() &&
+    editing() === null &&
+    !changing();
 
   /** Moves on once this item left the Inbox. Back then skips the item, which is gone. */
   const leave = (before: readonly Item[], doneId: string) =>
@@ -380,6 +406,7 @@ function ItemScreen(props: { id: string }) {
   const hint = () => {
     if (!app.online()) return needsConnection('Approving');
     if (editing() !== null) return FINISH_EDIT;
+    if (changing()) return CHANGING;
     const check = cardCheck();
     // The first thing to fix, as its field says it.
     const issue = check?.ok === false ? check.issues[0] : undefined;
@@ -422,16 +449,24 @@ function ItemScreen(props: { id: string }) {
                 editing={editingCard()}
                 edited={edited()}
                 valid={cardCheck()?.ok === true}
-                locked={working() !== null}
-                changed={new Set()}
+                locked={working() !== null || changing()}
+                changed={changed()}
                 onEdit={() => setEditingCard(true)}
                 onDone={() => setEditingCard(false)}
-                onChange={setEdits}
+                onChange={edit}
                 changedElsewhere={changedElsewhere()}
                 retrying={working() === 'restart'}
                 online={app.online()}
                 onRetry={() => void draftAgain()}
               />
+              <Show when={card()}>
+                <AskSection
+                  conversation={conversation}
+                  canChange={cardCheck()?.ok === true}
+                  disabled={working() !== null}
+                  online={app.online()}
+                />
+              </Show>
               <Show when={proposal()}>
                 {(ready) => (
                   <DecideChoices

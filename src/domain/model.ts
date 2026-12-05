@@ -40,6 +40,8 @@ export const LIMITS = {
   topicName: 40,
   aboutMe: 500,
   translationLanguages: 3,
+  /** A question about a card, or a change asked for (Ask the AI). */
+  aiRequest: 1000,
 } as const;
 
 /** Milliseconds in a day; FSRS counts stability and intervals in days. */

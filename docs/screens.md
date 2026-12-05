@@ -102,7 +102,10 @@ The item is processed on one screen, top to bottom:
    - **Edit card** opens the card's fields in its place: the same parts in the same order, each a text field with the microphone, and each list with Add, Move up, Move down and Remove (DESIGN.md, List editor). Practice sentences and prompts stay behind their disclosure, which opens by itself while something in it needs a change. Each translation language of the learner has a field, so a missing one can be written in.
    - Edits are checked as they are typed (domain/edit.ts, within the limits of domain/content.ts). A field that needs a change says so under it ("Write the word or phrase."), and a row left blank is left out. While the card needs a change, **Approve** waits and its hint gives the first reason: "Fix the card first. Write the word or phrase."
    - **Done** shows the card again, or, while it needs a change, goes to the first field to fix. Edits stay on this screen and are saved when the learner approves; while there are any, the draft says "Your changes are saved when you approve." A new draft (after editing the capture, Change kind, Draft again, or a change from another device) replaces them, like the level and topics.
-3. **Ask the AI:** a composer at the bottom ("Ask about this card, or ask for a change"). Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised draft; changed parts are highlighted until the next edit).
+3. **Ask the AI:** a composer below the draft ("Ask about this card, or ask for a change"), with the microphone. Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised card; changed parts are highlighted until the next edit).
+   - One request at a time. While it runs, its place in the thread shows a shimmer ("Thinking", "Changing the card") and **Stop**, which removes it and puts its words back in the composer. ⌘/Ctrl+Enter in the composer asks; it never approves.
+   - **Add to notes** adds the answer at the end of the card's notes, as an edit. **Change the card** sends the card as it is on screen, with the learner's edits, so it waits while the card needs a change: "Fix the card first to ask for a change." While the AI changes the card, editing waits and so does **Approve**: "The AI is changing the card." The changed card replaces the one on screen ("The card was changed. The changed parts are highlighted.", or "The AI did not change anything.") and, like an edit, is saved with Approve. Only its content changes; the level and topics stay as chosen. A card of another kind is refused as an answer that was not usable.
+   - A failed request shows the reason (§11) and **Try again**. A new draft stops a change that is still running. Screen readers hear each answer, or what happened.
 4. **Decide**, below the draft:
    - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
    - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved, in the same write. A draft that changes while the item is open brings its own suggestions: the level and topics follow it again, except the topics the learner typed, which stay pressed.
@@ -198,6 +201,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Escape | Practice | Stop |
 | ⌘/Ctrl+Enter | Inbox item | Approve |
 | ⌘/Ctrl+Enter, Escape | Inbox item, editing the capture | Save, Cancel |
+| ⌘/Ctrl+Enter | Inbox item, in the Ask the AI composer | Ask |
 | ? | Anywhere | Show these shortcuts |
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
@@ -231,6 +235,11 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Edit still open | "Save or cancel the edit first." |
 | Card needs a change | "Fix the card first." and the first field's message, such as "Write the word or phrase." |
 | Card edited | "Your changes are saved when you approve." |
+| Change asked for a card that needs a change | "Fix the card first to ask for a change." |
+| The AI is changing the card | "The AI is changing the card." |
+| The AI changed the card | "The card was changed. The changed parts are highlighted." |
+| The AI changed nothing | "The AI did not change anything." |
+| Answer added to notes | "Added to notes." |
 | Item discarded | "Item discarded." with **Undo** |
 | Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
 | Pronunciation failed | "Could not play the word. Try again." |

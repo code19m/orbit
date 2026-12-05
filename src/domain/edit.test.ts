@@ -2,7 +2,7 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { CONTENT_SCHEMAS, type VocabContent } from './content';
-import { type CardContent, changedParts, checkContent, sameContent } from './edit';
+import { type CardContent, changedParts, checkContent, sameContent, withNote } from './edit';
 
 const vocab = (change: Partial<VocabContent>): CardContent => ({
   kind: 'vocab',
@@ -250,5 +250,22 @@ describe('changedParts', () => {
     );
     expect(sameContent(question, vocab({}))).toBe(false);
     expect(sameContent(vocab({}), vocab({ notes: 'More.' }))).toBe(false);
+  });
+});
+
+describe('withNote', () => {
+  it('adds a note after the ones there, or starts the notes', () => {
+    expect(withNote(vocab({ notes: 'First. ' }), ' Second.')).toEqual(
+      vocab({ notes: 'First.\n\nSecond.' }),
+    );
+    expect(withNote(vocab({ notes: ' ' }), 'Only.')).toEqual(vocab({ notes: 'Only.' }));
+    expect(withNote({ kind: 'grammar', content: GRAMMAR }, 'Only.')).toEqual({
+      kind: 'grammar',
+      content: { ...GRAMMAR, notes: 'Only.' },
+    });
+    expect(withNote({ kind: 'question', content: QUESTION }, 'Only.')).toEqual({
+      kind: 'question',
+      content: { ...QUESTION, notes: 'Only.' },
+    });
   });
 });

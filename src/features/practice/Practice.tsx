@@ -215,10 +215,11 @@ export function Practice() {
 
   /**
    * Starts a session: shows the loading state, then the first card. When a try fails, it tries
-   * again after each of the `retries` delays, then says it could not start. Started after the
-   * screen is gone, it stops before it reads anything, as `current` says.
+   * again after each of the `retries` delays, then says it could not start.
    */
   const start = async (retries: readonly number[] = []) => {
+    // A start queued just before the learner left: its lists would never settle.
+    if (gone) return;
     const mine = ++starts;
     clearTimeout(retry);
     setPhase('loading');
@@ -325,8 +326,7 @@ export function Practice() {
       const skipped = skipMessage(error);
       if (skipped !== undefined) {
         // Not graded here and not counted: the other device's review stands, or the card
-        // cannot be graded at all.
-        if (error instanceof CardUnavailableError) console.error('Orbit:', error);
+        // cannot be graded at all. The data layer already reported a damaged card.
         showToast({ message: skipped });
         if (!run.stopped) moveOn(run, queue().slice(1));
       } else {

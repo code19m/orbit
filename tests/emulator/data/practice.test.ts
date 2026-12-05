@@ -1,4 +1,5 @@
 import {
+  deleteDoc,
   disableNetwork,
   doc,
   enableNetwork,
@@ -178,6 +179,23 @@ describe('reviews', () => {
     });
   });
 
+  it('keeps a stored grade when its card was deleted before the answer came back', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    const input = review(card);
+    await recordReview(store(), input, scheduler, later(1));
+    // Another device deleted the item, and its cards, before this one saved again.
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), `users/alice/cards/${card.id}`));
+    });
+
+    const again = { ...input, rating: Rating.Forgot };
+    expect(await recordReview(store(), again, scheduler, later(2))).toMatchObject({
+      rating: Rating.Remembered,
+    });
+    expect(await recentReviews(store())).toHaveLength(1);
+  });
+
   it('writes nothing for a card that is gone or damaged, and says so', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const card = await approvedCard();
@@ -193,6 +211,9 @@ describe('reviews', () => {
       ).rejects.toBeInstanceOf(CardUnavailableError);
     }
     expect(await recentReviews(store())).toEqual([]);
+    // Damaged data is reported once, by the read; a deleted card is not damaged.
+    expect(consoleError).toHaveBeenCalledOnce();
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`cards/${card.id}`));
     consoleError.mockRestore();
   });
 

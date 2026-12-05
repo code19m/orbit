@@ -49,7 +49,10 @@ export function newReviewId(store: UserStore): string {
 /** A grade as it is stored. */
 export interface StoredReview {
   rating: Rating;
-  /** The card's schedule after the review, for relearning within the session. */
+  /**
+   * The card's schedule after the review, for relearning within the session. For a card that
+   * was deleted after its grade was stored, the schedule this grade gives it.
+   */
   schedule: Schedule;
 }
 
@@ -70,7 +73,7 @@ const sameSchedule = (stored: Schedule, read: Schedule) =>
  * since the session read it, and {@link CardUnavailableError} when it is gone or damaged.
  * When the entry `reviewId` is already stored, this grade was saved before and only its answer
  * was lost: it writes nothing and returns what is stored, whichever button was pressed this
- * time.
+ * time, also when the card was deleted since.
  */
 export async function recordReview(
   store: UserStore,
@@ -85,11 +88,12 @@ export async function recordReview(
   return runTransaction(store.db, async (tx) => {
     const [storedCard, storedReview] = await Promise.all([tx.get(cardDoc), tx.get(reviewDoc)]);
     const current = readDoc(storedCard, parseCard);
-    if (current === null) throw new CardUnavailableError(cardDoc.path);
+    // First: a grade that is stored counts, even when its card is gone now.
     if (storedReview.exists()) {
       const stored = readDoc(storedReview, parseReview);
-      return { rating: stored?.rating ?? input.rating, schedule: current.fsrs };
+      return { rating: stored?.rating ?? input.rating, schedule: current?.fsrs ?? schedule };
     }
+    if (current === null) throw new CardUnavailableError(cardDoc.path);
     if (!sameSchedule(current.fsrs, card.fsrs)) throw new ReviewedElsewhereError();
     tx.update(cardDoc, { fsrs: schedule, rotation: increment(1) });
     tx.set(reviewDoc, {

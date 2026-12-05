@@ -118,6 +118,7 @@ function setup(start: Start = {}) {
   });
   const checkSentence = vi.fn<AiClient['checkSentence']>();
   const refreshEstimate = vi.fn();
+  const settings = vi.fn(() => start.settings ?? DEFAULT_SETTINGS);
   const history = memoryHistory(start.path ?? '/practice');
   const Router = createRouter({
     history,
@@ -126,7 +127,7 @@ function setup(start: Start = {}) {
       { path: '/practice', component: Practice },
     ],
   });
-  renderTest(() => {
+  const { unmount } = renderTest(() => {
     const loaded = createMemo(async () => {
       await start.loading;
       return schedulers;
@@ -139,7 +140,7 @@ function setup(start: Start = {}) {
       online,
       prefs: { voices: () => ({ us: undefined, uk: undefined }), setVoice: () => {} },
       ai: { checkSentence } as unknown as AiClient,
-      settings: () => start.settings ?? DEFAULT_SETTINGS,
+      settings,
       showTheme: () => {},
       topics: () => [],
       inbox: () => [],
@@ -164,6 +165,8 @@ function setup(start: Start = {}) {
     setOnline,
     checkSentence,
     refreshEstimate,
+    settings,
+    unmount,
     /** Moves the device's time on. */
     wait: (ms: number) => {
       time += ms;
@@ -787,16 +790,13 @@ describe('Practice: saving and stopping', () => {
       reason: 'it was practised on another device since the session read it',
       error: () => new ReviewedElsewhereError(),
       notice: 'This card was practised on another device, so it is skipped here.',
-      logged: 0,
     },
     {
       reason: 'it is gone or damaged',
       error: () => new CardUnavailableError('users/u1/cards/a-recognize'),
       notice: 'This card could not be read, so it is skipped.',
-      // Damaged data is reported.
-      logged: 1,
     },
-  ])('skips a card when $reason, and does not count it', async ({ error, notice, logged }) => {
+  ])('skips a card when $reason, and does not count it', async ({ error, notice }) => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({
       due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
@@ -810,7 +810,8 @@ describe('Practice: saving and stopping', () => {
     await recognize('diligent', '2');
 
     expect(await findShown('1 card. You remembered 1.')).toBeTruthy();
-    expect(consoleError).toHaveBeenCalledTimes(logged);
+    // The data layer reports a damaged card; the screen does not report it again.
+    expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 
@@ -990,6 +991,27 @@ describe('Practice: states', () => {
     settle();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(readItems).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the connection returns just before the learner leaves', async () => {
+    // Offline, the lists wait for the server: a start that read them could wait for good.
+    const lists = deferred<void>();
+    const { setOnline, settings, unmount } = setup({
+      online: false,
+      loading: lists.promise,
+      due: [practiceCard('a')],
+      items: [item('a', word('candid'))],
+    });
+    expect(await findShown(NOT_STARTED)).toBeTruthy();
+
+    // The returning connection queues a start; the learner leaves before it runs.
+    setOnline(true);
+    flush();
+    settings.mockClear();
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(settings).not.toHaveBeenCalled();
   });
 
   it('says at once that the session cannot start offline, and starts when the connection returns', async () => {

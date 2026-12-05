@@ -33,7 +33,7 @@ import { LIMITS } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedCards, storedItem, storedTopics, useStore } from './store';
+import { nextValue, storedCards, storedItem, storedTopics, storeTopics, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -293,9 +293,11 @@ describe('approval and level', () => {
 
   it('copies the topics to the cards, without repeats and at most 10', async () => {
     const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    const topics = ['t0', 't0', ...Array.from({ length: 11 }, (_, i) => `t${i}`)];
+    const eleven = Array.from({ length: 11 }, (_, i) => `t${i}`);
+    await storeTopics(store(), eleven);
+    const topics = ['t0', 't0', ...eleven];
     await approveItem(store(), id, approved('master', topics), retention, schedulers, NOW);
-    const expected = Array.from({ length: LIMITS.topicsPerItem }, (_, i) => `t${i}`);
+    const expected = eleven.slice(0, LIMITS.topicsPerItem);
     expect((await item(id)).topicIds).toEqual(expected);
     const cards = await cardsOf(id);
     expect(cards.recognize?.topicIds).toEqual(expected);
@@ -317,6 +319,28 @@ describe('approval and level', () => {
     const created = topics.find((topic) => topic.name === 'Phrasal verbs')?.id;
     expect((await item(id)).topicIds).toEqual(['work', created]);
     expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', created]);
+  });
+
+  it('leaves out a topic deleted since the list on screen was read', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    await storeTopics(store(), ['work']);
+    // The screen still lists Travel, which another device has deleted.
+    const known = [
+      { id: 'gone', name: 'Travel', createdAt: NOW },
+      { id: 'work', name: 'Topic work', createdAt: NOW },
+    ];
+    const approval = {
+      ...approved('master', ['gone', 'work']),
+      newTopics: { names: ['Travel'], known },
+    };
+    await approveItem(store(), id, approval, retention, schedulers, NOW);
+
+    // The chosen id is dropped; the name becomes a new topic.
+    const travel = (await storedTopics(store())).find((topic) => topic.name === 'Travel')?.id;
+    expect(travel).toBeDefined();
+    expect(travel).not.toBe('gone');
+    expect((await item(id)).topicIds).toEqual(['work', travel]);
+    expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', travel]);
   });
 
   it('leaves no new topic behind when the approval fails after choosing its topics', async () => {
@@ -400,6 +424,7 @@ describe('approval and level', () => {
 
   it('sets topics on the stored item and its cards', async () => {
     const id = await capturedAndApproved('master');
+    await storeTopics(store(), ['t1', 't2']);
     await setTopics(store(), id, ['t1', 't1', 't2'], retention, schedulers, NOW);
     const cards = await cardsOf(id);
     expect((await item(id)).topicIds).toEqual(['t1', 't2']);
@@ -410,6 +435,7 @@ describe('approval and level', () => {
   it('sets topics on an archived item’s cards too, which stay suspended', async () => {
     const id = await capturedAndApproved('master');
     await archiveItem(store(), id, retention, schedulers, later(1));
+    await storeTopics(store(), ['t1']);
     await setTopics(store(), id, ['t1'], retention, schedulers, later(2));
     const cards = Object.values(await cardsOf(id));
     expect(cards.map((card) => [card.topicIds, card.suspended])).toEqual([

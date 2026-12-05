@@ -202,8 +202,8 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 7. **Topics:** the learner's topics by name, each with **Rename** and **Delete**, so a typo made when approving does not stay in every filter. With none: "No topics yet. You can give a card topics when you approve it."
    - **Rename** opens a sheet with the name in a field. The name is tidied as a new topic's name is (spaces, one Unicode form) and cut at 40 characters. A name another topic has, ignoring case, spaces and the kind of apostrophe, is refused: "You already have the topic Travel." Topics are never merged; the learner deletes the one they do not want. The same topic in other capital letters is a rename. A stored rename shows "Saved", and focus returns to **Rename**; a failed one says "Could not save. Try again." and the sheet stays open.
    - **Delete** asks first, in a sheet: "Delete the topic Travel?" and how many items lose it, counted on the server: "12 items lose this topic. Their cards stay." ("1 item loses this topic. Its cards stay.", "No items have this topic."; when the count fails, "Its items lose this topic. Their cards stay."). Focus starts on **Cancel**. **Delete topic** removes the topic from every item and its cards, then deletes the topic (architecture.md §3, large writes). While it runs, the sheet says how far it is ("Removed from 15 of 45 items."); closing the sheet does not stop it. When it is done: "Topic deleted.", and focus moves to the next topic, else the one before, else the line that says there are none.
-   - A delete that stopped part way keeps the topic: "Some items still have this topic. Delete it again to finish." The sheet stays open and counts the items again. A delete that changed nothing: "Could not delete the topic. Try again."
-   - A sheet whose topic was deleted on another device closes.
+   - A delete that stopped part way keeps the topic: "The topic is not fully deleted. Delete it again to finish." This covers a delete that changed some items, and one that changed them all but could not delete the topic itself. The sheet stays open and counts the items again. A delete that changed nothing: "Could not delete the topic. Try again."
+   - A sheet whose topic was deleted on another device closes, and focus goes to the list of topics, or to the line that says there are none. A rename that reaches the server after such a delete stores nothing and says nothing.
 8. **Your data:** **Export all data** downloads `orbit-export-YYYY-MM-DD.json` ("A JSON file with everything you saved."), and the privacy note ([ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md), [ADR 0012](decisions/0012-voice-input-and-pronunciation.md)): "To write and check cards, Orbit sends Google's Gemini API the text you capture, About me, your questions to the AI and the sentences you write in practice. To write down what you say, it sends your voice clips. On the free tier that Orbit uses, Google uses all of this to improve its products, and human reviewers may read it." A failed export: "Could not export your data. Try again."
 9. **Account:** "Signed in as" the email and **Sign out**. A failed sign-out: "Could not sign out. Try again in a moment."
 
@@ -255,7 +255,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Export failed | "Could not export your data. Try again." |
 | Topic name taken | "You already have the topic Travel." |
 | Topic deleted | "Topic deleted." |
-| Topic delete stopped part way | "Some items still have this topic. Delete it again to finish." |
+| Topic delete stopped part way | "The topic is not fully deleted. Delete it again to finish." |
 | Topic delete failed | "Could not delete the topic. Try again." |
 | Sign-out failed | "Could not sign out. Try again in a moment." |
 | Voice sample failed | "Could not play the sample. Try another voice." |

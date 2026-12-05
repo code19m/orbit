@@ -3,12 +3,17 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Show } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
-import { PartialSaveError } from '~/data/batch';
 import { exportData } from '~/data/export';
 import type { Topic } from '~/data/schemas';
 import { type SettingsChange, updateSettings } from '~/data/settings';
 import type { UserStore } from '~/data/store';
-import { countTopicItems, deleteTopic, renameTopic } from '~/data/topics';
+import {
+  countTopicItems,
+  deleteTopic,
+  renameTopic,
+  TopicDeletedError,
+  UnfinishedDeleteError,
+} from '~/data/topics';
 import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs, VoiceChoices } from '~/platform';
@@ -21,7 +26,8 @@ import { Settings } from './Settings';
 
 vi.mock('~/data/settings', () => ({ updateSettings: vi.fn() }));
 vi.mock('~/data/export', () => ({ exportData: vi.fn() }));
-vi.mock('~/data/topics', () => ({
+vi.mock('~/data/topics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/data/topics')>()),
   renameTopic: vi.fn(),
   deleteTopic: vi.fn(),
   countTopicItems: vi.fn(),
@@ -814,14 +820,97 @@ describe('Settings: topics', () => {
     expect(vi.mocked(renameTopic)).toHaveBeenCalledWith(expect.anything(), 't-travel', 'TRAVEL');
   });
 
-  it('closes a sheet whose topic was deleted on another device', async () => {
+  it('keeps the sheet of another topic open when an earlier rename is stored', async () => {
+    setup({ topics: [TRAVEL, WORK] });
+    const write = deferred();
+    vi.mocked(renameTopic).mockReturnValueOnce(write.promise);
+    await userEvent.click(button('Rename Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await userEvent.type(field, 's{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await userEvent.click(button('Rename Work'));
+    const next = await screen.findByRole('dialog', { name: 'Rename topic' });
+    write.settle();
+
+    // Hidden: the open sheet hides the page from screen readers.
+    const topics = screen.getByRole('region', { name: 'Topics', hidden: true });
+    expect(await within(topics).findByText('Saved')).toBeTruthy();
+    // A closing sheet turns inert at once.
+    expect(next.hasAttribute('inert')).toBe(false);
+    expect((within(next).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
+      'Work',
+    );
+  });
+
+  it('closes a sheet whose topic was deleted on another device, and keeps focus in the list', async () => {
     const { setTopics } = setup({ topics: [TRAVEL, WORK] });
     await userEvent.click(button('Rename Travel'));
-    await screen.findByRole('dialog', { name: 'Rename topic' });
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
 
+    // A rename that reaches the server after the delete stores nothing and says nothing.
+    vi.mocked(renameTopic).mockRejectedValueOnce(new TopicDeletedError());
+    await userEvent.type(field, 's{Enter}');
+    expect(vi.mocked(renameTopic)).toHaveBeenCalledOnce();
     setTopics([WORK]);
 
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Your topics' })),
+    );
+    expect(screen.queryByText('Could not save. Try again.')).toBeNull();
+
+    // The delete sheet too; without topics, focus goes to the line that says there are none.
+    await userEvent.click(button('Delete Work'));
+    const ask = await screen.findByRole('dialog', { name: 'Delete the topic Work?' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })),
+    );
+    setTopics([]);
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
+  });
+
+  it('says what a delete does when the items cannot be counted', async () => {
+    setup({ topics: [TRAVEL] });
+    vi.mocked(countTopicItems).mockRejectedValueOnce(new Error('unavailable'));
+    await userEvent.click(button('Delete Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    expect(
+      await within(sheet).findByText('Its items lose this topic. Their cards stay.'),
+    ).toBeTruthy();
+  });
+
+  it('says in each sheet why it cannot save or delete without a connection', async () => {
+    const { setOnline } = setup({ topics: [TRAVEL] });
+    const reason = (control: HTMLElement) =>
+      document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent;
+
+    await userEvent.click(button('Rename Travel'));
+    const rename = await screen.findByRole('dialog', { name: 'Rename topic' });
+    setOnline(false);
+    flush();
+    const save = within(rename).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(reason(save)).toBe('No connection. Saving needs the internet.');
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    setOnline(true);
+    flush();
+    await userEvent.click(button('Delete Travel'));
+    const ask = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    setOnline(false);
+    flush();
+    const confirm = within(ask).getByRole('button', { name: 'Delete topic' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(reason(confirm)).toBe('No connection. Deleting needs the internet.');
   });
 
   it('asks before deleting, shows how far it is, then moves focus to the next topic', async () => {
@@ -877,11 +966,11 @@ describe('Settings: topics', () => {
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
   });
 
-  it('keeps a topic that some items still have, and counts its items again', async () => {
+  it('keeps a topic that is not fully deleted, and counts its items again', async () => {
     setup({ topics: [TRAVEL] });
     vi.mocked(countTopicItems).mockResolvedValueOnce(12).mockResolvedValueOnce(7);
     vi.mocked(deleteTopic).mockRejectedValueOnce(
-      new PartialSaveError(15, 36, { cause: new Error('permission-denied') }),
+      new UnfinishedDeleteError({ cause: new Error('permission-denied') }),
     );
     await userEvent.click(button('Delete Travel'));
     const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
@@ -890,7 +979,7 @@ describe('Settings: topics', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
 
     expect(
-      await screen.findByText('Some items still have this topic. Delete it again to finish.'),
+      await screen.findByText('The topic is not fully deleted. Delete it again to finish.'),
     ).toBeTruthy();
     expect(
       await within(sheet).findByText('7 items lose this topic. Their cards stay.'),

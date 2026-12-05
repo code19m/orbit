@@ -1,7 +1,16 @@
-import { createMemo, createSignal, For, flush, Loading, onCleanup, Show, untrack } from 'solid-js';
-import { PartialSaveError } from '~/data/batch';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  flush,
+  Loading,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
 import type { Topic } from '~/data/schemas';
-import { deleteTopic } from '~/data/topics';
+import { deleteTopic, UnfinishedDeleteError } from '~/data/topics';
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
 import { IconButton, Skeleton, showToast } from '~/ui';
@@ -12,8 +21,8 @@ import styles from './Topics.module.css';
 
 const DELETED = 'Topic deleted.';
 const DELETE_FAILED = 'Could not delete the topic. Try again.';
-/** A later batch failed: the topic stays, and deleting it again finishes (data/topics.ts). */
-const DELETE_UNFINISHED = 'Some items still have this topic. Delete it again to finish.';
+/** Some items lost the topic, but it stays, and deleting it again finishes (data/topics.ts). */
+const DELETE_UNFINISHED = 'The topic is not fully deleted. Delete it again to finish.';
 
 interface RowButtons {
   remove?: HTMLButtonElement;
@@ -59,6 +68,7 @@ function TopicsSkeleton() {
 function TopicList(props: { saver: Saver }) {
   const app = useApp();
   const rows = new Map<string, RowButtons>();
+  let list: HTMLUListElement | undefined;
   let empty: HTMLParagraphElement | undefined;
 
   // The topic of each sheet stays set after it closes, for its exit animation.
@@ -93,17 +103,42 @@ function TopicList(props: { saver: Saver }) {
     setDeleteOpen(true);
   };
 
+  /** Focus is nowhere a learner can use: on the page itself, or in a closing sheet. */
+  const focusLost = () => {
+    const active = document.activeElement;
+    return active === null || active === document.body || !!active.closest('[role="dialog"]');
+  };
+
   /**
    * After a delete, focus goes to the topic that took its place, else the one before it, else
-   * the empty list's line. It moves only when the delete left it nowhere: on the page itself,
-   * or in the closing sheet.
+   * the empty list's line. It moves only when the delete left it nowhere.
    */
   const focusAfterDelete = (next: string | undefined) => {
-    const active = document.activeElement;
-    if (active !== null && active !== document.body && !active.closest('[role="dialog"]')) return;
+    if (!focusLost()) return;
     const button = next === undefined ? undefined : rows.get(next)?.remove;
     (button?.isConnected ? button : empty)?.focus();
   };
+
+  // A sheet whose topic was deleted on another device closes, and the row it would give focus
+  // back to is gone with the topic: focus goes to the list, or to the line that says there are
+  // none. A delete made here moves focus itself (focusAfterDelete).
+  createEffect(
+    () => {
+      const renamed = renaming();
+      const deleted = deleting();
+      return (
+        (renameOpen() && renamed !== undefined && !present(renamed)) ||
+        (deleteOpen() && deleted !== undefined && !present(deleted) && !inFlight.has(deleted.id))
+      );
+    },
+    (gone) => {
+      if (!gone) return;
+      // After the sheet has tried to give focus back.
+      queueMicrotask(() => {
+        if (focusLost()) (list?.isConnected ? list : empty)?.focus();
+      });
+    },
+  );
 
   const remove = async (topic: Topic | undefined) => {
     if (topic === undefined || inFlight.has(topic.id) || !app.online()) return;
@@ -123,7 +158,9 @@ function TopicList(props: { saver: Saver }) {
         queueMicrotask(() => focusAfterDelete(next));
       }
     } catch (error) {
-      showToast({ message: error instanceof PartialSaveError ? DELETE_UNFINISHED : DELETE_FAILED });
+      showToast({
+        message: error instanceof UnfinishedDeleteError ? DELETE_UNFINISHED : DELETE_FAILED,
+      });
     } finally {
       inFlight.delete(topic.id);
       report(topic.id, undefined);
@@ -146,7 +183,14 @@ function TopicList(props: { saver: Saver }) {
           </p>
         }
       >
-        <ul class={styles.list} aria-label="Your topics">
+        <ul
+          class={styles.list}
+          aria-label="Your topics"
+          tabindex="-1"
+          ref={(node) => {
+            list = node;
+          }}
+        >
           {/* Keyed: a rename brings a new object, and a rebuilt row would drop focus. */}
           <For each={app.topics()} keyed={(topic) => topic.id}>
             {(topic) => {
@@ -183,8 +227,9 @@ function TopicList(props: { saver: Saver }) {
         open={renameShown()}
         onOpenChange={setRenameOpen}
         topic={renaming()}
-        onRenamed={() => {
-          setRenameOpen(false);
+        onRenamed={(topicId) => {
+          // The sheet may show another topic by now; that one stays open.
+          if (renaming()?.id === topicId) setRenameOpen(false);
           props.saver.savedHere('topics');
         }}
       />

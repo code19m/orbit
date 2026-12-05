@@ -1,5 +1,14 @@
 import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getCountFromServer,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import { describe, it } from 'vitest';
 import { allowlist, useRulesEnv } from '../env';
 import { inboxItem, user } from '../fixtures';
@@ -35,6 +44,16 @@ describe('access rules (ADR 0009)', () => {
     await allowlist(env(), 'bob');
     const db = env().authenticatedContext('alice').firestore();
     await assertFails(getDoc(doc(db, 'users/bob')));
+  });
+
+  it('lets a user count only their own items, as Settings does before deleting a topic', async () => {
+    await allowlist(env(), 'alice');
+    await allowlist(env(), 'bob');
+    const db = env().authenticatedContext('alice').firestore();
+    const tagged = (uid: string) =>
+      query(collection(db, `users/${uid}/items`), where('topicIds', 'array-contains', 't1'));
+    await assertSucceeds(getCountFromServer(tagged('alice')));
+    await assertFails(getCountFromServer(tagged('bob')));
   });
 
   it('blocks signed-out access', async () => {

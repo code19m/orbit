@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, Show, untrack } from 'solid-js';
 import type { Topic } from '~/data/schemas';
-import { countTopicItems, renameTopic } from '~/data/topics';
+import { countTopicItems, renameTopic, TopicDeletedError } from '~/data/topics';
 import { LIMITS } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
@@ -24,8 +24,8 @@ export interface RenameTopicSheetProps {
   onOpenChange: (open: boolean) => void;
   /** The topic to rename. It stays set after the sheet closes, for the exit animation. */
   topic: Topic | undefined;
-  /** The new name is stored; the sheet closes. */
-  onRenamed: () => void;
+  /** The new name of this topic is stored. */
+  onRenamed: (topicId: string) => void;
 }
 
 /**
@@ -77,9 +77,10 @@ export function RenameTopicSheet(props: RenameTopicSheetProps) {
     setSaving(true);
     try {
       await renameTopic(app.store, topic.id, clean);
-      props.onRenamed();
-    } catch {
-      showToast({ message: SAVE_FAILED });
+      props.onRenamed(topic.id);
+    } catch (error) {
+      // Deleted on another device: the sheet closes as soon as the list hears of it.
+      if (!(error instanceof TopicDeletedError)) showToast({ message: SAVE_FAILED });
     } finally {
       inFlight = false;
       setSaving(false);

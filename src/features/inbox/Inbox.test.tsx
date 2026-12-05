@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AiClient, AiError } from '~/ai/client';
-import { PartialSaveError } from '~/data/batch';
 import {
   approveItem,
   captureRelated,
@@ -12,6 +11,7 @@ import {
   discardItem,
   editCapture,
   NotInInboxError,
+  newItemId,
   redraft,
   restoreItem,
   setKind,
@@ -39,6 +39,7 @@ vi.mock('~/data/items', async (original) => ({
   captureRelated: vi.fn(),
   discardItem: vi.fn(),
   editCapture: vi.fn(),
+  newItemId: vi.fn(),
   redraft: vi.fn(),
   restoreItem: vi.fn(),
   setKind: vi.fn(),
@@ -198,7 +199,9 @@ const backToInboxFocused = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
-  vi.mocked(captureRelated).mockResolvedValue([]);
+  vi.mocked(captureRelated).mockResolvedValue();
+  let ids = 0;
+  vi.mocked(newItemId).mockImplementation(() => `new-${++ids}`);
   vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(editCapture).mockResolvedValue();
   vi.mocked(redraft).mockResolvedValue();
@@ -1027,7 +1030,7 @@ describe('Inbox item: word family', () => {
     expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
       STORE,
       expect.objectContaining({ id: 'a', siblingKey: 'a' }),
-      ['meticulousness'],
+      [{ id: 'new-1', term: 'meticulousness' }],
       NOW,
     );
     expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
@@ -1053,36 +1056,32 @@ describe('Inbox item: word family', () => {
       expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
         STORE,
         expect.anything(),
-        ['meticulousness'],
+        [{ id: expect.any(String), term: 'meticulousness' }],
         NOW,
       ),
     );
   });
 
-  it('says when the members could not be added, and Try again adds the rest', async () => {
+  it('says when the members could not be added; Try again adds them under the same ids', async () => {
     setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
     const user = userEvent.setup();
-    vi.mocked(captureRelated)
-      .mockRejectedValueOnce(new PartialSaveError(1, 2, { cause: new Error('unavailable') }))
-      .mockRejectedValueOnce(new Error('unavailable'))
-      .mockResolvedValueOnce(['x']);
+    vi.mocked(captureRelated).mockRejectedValueOnce(new Error('unavailable'));
 
     await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
     await user.click(learnToo('meticulousness'));
     await user.click(await approveButton());
 
-    expect(await screen.findByText('Added 1 of 2 related words to your Inbox.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('Could not add the related words to your Inbox.')).toBeTruthy();
-    await user.click(screen.getAllByRole('button', { name: 'Try again' }).at(-1) as HTMLElement);
-    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Added 2 related words to your Inbox.')).toBeTruthy();
 
+    // The first try may have been saved with its answer lost: the same ids save nothing twice.
     const calls = vi.mocked(captureRelated).mock.calls.map((call) => call[2]);
-    expect(calls).toEqual([
-      ['meticulously', 'meticulousness'],
-      ['meticulousness'],
-      ['meticulousness'],
-    ]);
+    const related = [
+      { id: 'new-1', term: 'meticulously' },
+      { id: 'new-2', term: 'meticulousness' },
+    ];
+    expect(calls).toEqual([related, related]);
   });
 
   it('keeps focus on Learn this too when an Inbox update brings new objects', async () => {

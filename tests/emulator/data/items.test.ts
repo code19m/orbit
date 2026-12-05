@@ -15,7 +15,6 @@ import {
   DraftChangedError,
   discardItem,
   editCapture,
-  itemStream,
   itemsStream,
   NotInInboxError,
   newItemId,
@@ -159,18 +158,29 @@ describe('capture', () => {
     await expect(save).rejects.toMatchObject({ code: 'permission-denied' });
   });
 
-  it('puts related terms in the parent’s sibling group', async () => {
+  it('puts related terms in the parent’s sibling group, each once, however often it is tried', async () => {
     const parent = await capturedAndApproved();
-    const [child] = await captureRelated(
-      store(),
-      { id: parent, siblingKey: parent },
-      ['regardless'],
-      NOW,
-    );
-    expect(await nextValue(itemStream(store(), child as string))).toMatchObject({
+    const group = { id: parent, siblingKey: parent };
+    const related = [
+      { id: newItemId(store()), term: 'regardless' },
+      { id: newItemId(store()), term: 'regarding' },
+    ];
+    await captureRelated(store(), group, related, NOW);
+    await claimDraft(store(), related[0]?.id as string, 'phone', NOW);
+
+    // Try again after an error whose write was in fact stored: the same ids, so nothing new,
+    // and the draft already started is not started over.
+    await captureRelated(store(), group, related, later(1));
+
+    expect(await item(related[0]?.id as string)).toMatchObject({
+      text: 'regardless',
       parentId: parent,
       siblingKey: parent,
+      createdAt: NOW,
+      draft: { state: 'generating', claimId: 'phone' },
     });
+    expect(await item(related[1]?.id as string)).toMatchObject({ text: 'regarding' });
+    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(2);
   });
 
   it('undoes a capture, but never deletes an approved item', async () => {
@@ -465,13 +475,10 @@ describe('split', () => {
 
   it('keeps the parts in the sibling group the question belonged to', async () => {
     const parent = await capturedAndApproved();
-    const [question] = await captureRelated(
-      store(),
-      { id: parent, siblingKey: parent },
-      ['Why regard?'],
-      NOW,
-    );
-    const ids = await splitItem(store(), question as string, PARTS.slice(0, 2), 0, later(1));
+    const question = newItemId(store());
+    const group = { id: parent, siblingKey: parent };
+    await captureRelated(store(), group, [{ id: question, term: 'Why regard?' }], NOW);
+    const ids = await splitItem(store(), question, PARTS.slice(0, 2), 0, later(1));
     for (const id of ids) {
       expect(await item(id)).toMatchObject({ parentId: parent, siblingKey: parent });
     }
@@ -488,12 +495,17 @@ describe('split', () => {
     await expect(splitItem(store(), kept, PARTS, 0, later(2))).rejects.toThrow(NotInInboxError);
   });
 
-  it('refuses an empty part before writing anything', async () => {
+  it('refuses an empty part, or more parts than a draft proposes, before writing anything', async () => {
     const id = await captureItem(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
     await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
-    expect((await item(id)).status).toBe('inbox');
+    // Six parts and the delete are 7 writes; a seventh part would pass the transaction limit.
+    const seven = Array.from({ length: 7 }, (_, index) => `Question ${index + 1}?`);
+    await expect(splitItem(store(), id, seven, 0, later(1))).rejects.toThrow(
+      'A split has too many parts.',
+    );
+    expect(await nextValue(itemsStream(store(), 'inbox'))).toMatchObject([{ id, status: 'inbox' }]);
   });
 });
 

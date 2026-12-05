@@ -9,7 +9,6 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import { PartialSaveError } from '~/data/batch';
 import {
   type Approval,
   approveItem,
@@ -18,6 +17,8 @@ import {
   discardItem,
   editCapture,
   NotInInboxError,
+  newItemId,
+  type Related,
   redraft,
   restoreItem,
   setKind,
@@ -54,8 +55,6 @@ const relatedAdded = (count: number) =>
   `Added ${count} related ${count === 1 ? 'word' : 'words'} to your Inbox.`;
 const splitDone = (count: number) =>
   `Split into ${count} questions. The AI is drafting their cards.`;
-const relatedPartly = (saved: number, total: number) =>
-  `Added ${saved} of ${total} related words to your Inbox.`;
 
 type Action = 'approve' | 'discard' | 'edit' | 'restart' | 'split';
 
@@ -205,17 +204,17 @@ function ItemScreen(props: { id: string }) {
   );
   /**
    * Captures the marked members after the approval. The screen has moved on by then, so the
-   * result is a toast, and Try again captures the ones not saved yet.
+   * result is a toast. Their ids are made once, so Try again never adds a word twice, even
+   * when the first try was saved but its answer was lost.
    */
-  const addRelated = async (parent: Pick<Item, 'id' | 'siblingKey'>, terms: readonly string[]) => {
+  const addRelated = async (parent: Pick<Item, 'id' | 'siblingKey'>, related: Related[]) => {
     try {
-      await captureRelated(app.store, parent, terms, app.now());
-      showToast({ message: relatedAdded(terms.length) });
-    } catch (error) {
-      const saved = error instanceof PartialSaveError ? error.saved : 0;
+      await captureRelated(app.store, parent, related, app.now());
+      showToast({ message: relatedAdded(related.length) });
+    } catch {
       showToast({
-        message: saved > 0 ? relatedPartly(saved, terms.length) : RELATED_FAILED,
-        action: { label: 'Try again', onAction: () => void addRelated(parent, terms.slice(saved)) },
+        message: RELATED_FAILED,
+        action: { label: 'Try again', onAction: () => void addRelated(parent, related) },
       });
     }
   };
@@ -394,8 +393,8 @@ function ItemScreen(props: { id: string }) {
       return;
     }
     leave(before, item.id);
-    const terms = relatedTerms(check.card);
-    if (terms.length > 0) void addRelated(item, terms);
+    const related = relatedTerms(check.card).map((term) => ({ id: newItemId(app.store), term }));
+    if (related.length > 0) void addRelated(item, related);
   };
 
   /** The parts the AI proposes for a question that asks several things. */

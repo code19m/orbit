@@ -13,13 +13,13 @@ import {
 import * as v from 'valibot';
 import { checkCapture } from '~/domain/capture';
 import { cardChanges, type ExistingCard, retentionFor, templatesFor } from '~/domain/cards';
-import { CONTENT_SCHEMAS } from '~/domain/content';
+import { CONTENT_SCHEMAS, LIST_LIMITS } from '~/domain/content';
 import { NEW_DRAFT, restart } from '~/domain/draft';
 import { type CaptureSource, type ItemKind, type Level, LIMITS } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
 import { cutText } from '~/domain/text';
-import { writeInBatches } from './batch';
+import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { queryStream, type Source } from './live';
 import { type Item, type KindContent, parseItem, type Topic } from './schemas';
@@ -141,7 +141,7 @@ function newItem(
  * item's id. Throws {@link CaptureError} for empty or too long text.
  */
 export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
-  const [id] = await captureAll(store, [capture], () => ({ parentId: null }), now);
+  const [id] = await captureAll(store, [capture], now);
   return id as string;
 }
 
@@ -175,12 +175,11 @@ export async function captureOnce(
 async function captureAll(
   store: UserStore,
   captures: readonly Capture[],
-  group: (id: string) => { parentId: string | null; siblingKey?: string },
   now: Date,
 ): Promise<string[]> {
   const items = captures.map((capture) => {
     const ref = doc(itemsRef(store));
-    return { ref, data: newItem(capture, { id: ref.id, ...group(ref.id) }, now) };
+    return { ref, data: newItem(capture, { id: ref.id, parentId: null }, now) };
   });
   const groups = items.map((item) => [item]);
   await writeInBatches(store, groups, (batch, item) => batch.set(item.ref, item.data));
@@ -198,23 +197,41 @@ export function captureMany(
   now: Date,
 ): Promise<string[]> {
   const captures = texts.map((text): Capture => ({ text, source: 'text' }));
-  return captureAll(store, captures, () => ({ parentId: null }), now);
+  return captureAll(store, captures, now);
+}
+
+/** A related term to capture, under an id made in advance with {@link newItemId}. */
+export interface Related {
+  id: string;
+  term: string;
 }
 
 /**
  * "Learn this too": captures related terms as their own items. They are siblings of the
- * parent, so a session never shows a word next to the word it came from. Saved as
- * {@link captureMany} saves.
+ * parent, so a session never shows a word next to the word it came from. All are saved in one
+ * transaction, each at most once, as {@link captureOnce} saves: an id that exists is left as
+ * it is. So saving them again after an error whose write was in fact stored adds nothing
+ * twice. Throws {@link CaptureError} for an empty or too long term, before any write.
  */
-export function captureRelated(
+export async function captureRelated(
   store: UserStore,
   parent: Pick<Item, 'id' | 'siblingKey'>,
-  terms: readonly string[],
+  related: readonly Related[],
   now: Date,
-): Promise<string[]> {
-  const captures = terms.map((text): Capture => ({ text, source: 'text' }));
-  const group = () => ({ parentId: parent.id, siblingKey: parent.siblingKey });
-  return captureAll(store, captures, group, now);
+): Promise<void> {
+  // A word's family has at most 12 members; one transaction stays within the rules' limit.
+  if (related.length > WRITES_PER_BATCH) throw new Error('Too many related terms at once.');
+  const group = { parentId: parent.id, siblingKey: parent.siblingKey };
+  const items = related.map(({ id, term }) => ({
+    ref: itemRef(store, id),
+    data: newItem({ text: term, source: 'text' }, { id, ...group }, now),
+  }));
+  await runTransaction(store.db, async (tx) => {
+    const stored = await Promise.all(items.map((item) => tx.get(item.ref)));
+    items.forEach((item, index) => {
+      if (!stored[index]?.exists()) tx.set(item.ref, item.data);
+    });
+  });
 }
 
 const OTHER_KIND = 'The item has a different kind now.';
@@ -382,6 +399,8 @@ export async function splitItem(
   now: Date,
 ): Promise<string[]> {
   if (parts.length < 2) throw new Error('A split needs at least two parts.');
+  // The most a draft proposes, which keeps the transaction within the rules' limit.
+  if (parts.length > LIST_LIMITS.split.max) throw new Error('A split has too many parts.');
   const texts = parts.map(checkedText);
   const refs = texts.map(() => doc(itemsRef(store)));
   await changeInInbox(store, itemId, (tx, ref, item) => {

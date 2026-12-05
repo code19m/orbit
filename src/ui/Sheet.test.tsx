@@ -68,6 +68,19 @@ const overlayOf = (dialog: Element) =>
     (part) => part.hasAttribute('data-expanded') && !part.contains(dialog),
   );
 
+/**
+ * Opens the sheet from `opener` and waits until the sheet has moved focus inside, two
+ * animation frames after it opens. That first focus still comes when the sheet closes sooner.
+ * A browser keeps it out of the closing sheet, which is inert; jsdom does not, so a test that
+ * closed the sheet sooner would lose the focus it returned to the opener.
+ */
+async function openFrom(opener: HTMLElement) {
+  await userEvent.click(opener);
+  const dialog = await screen.findByRole('dialog');
+  await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  return dialog;
+}
+
 describe('Sheet', () => {
   it('opens as a dialog named by its title and moves focus into it', async () => {
     renderTest(() => <Harness />);
@@ -83,8 +96,7 @@ describe('Sheet', () => {
     const onOpenChange = vi.fn();
     renderTest(() => <Harness onOpenChange={onOpenChange} />);
     const opener = screen.getByRole('button', { name: 'Open' });
-    await userEvent.click(opener);
-    await screen.findByRole('dialog');
+    await openFrom(opener);
 
     await userEvent.keyboard('{Escape}');
 
@@ -103,8 +115,7 @@ describe('Sheet', () => {
     const { container: page } = renderTest(() => <Harness />);
     const opener = screen.getByRole('button', { name: 'Open' });
 
-    await userEvent.click(opener);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openFrom(opener);
 
     expect(page.hasAttribute('inert')).toBe(true);
     expect(partOf(dialog)?.hasAttribute('inert')).toBe(false);
@@ -175,8 +186,7 @@ describe('Sheet', () => {
       const finish = stubExitAnimation();
       renderTest(() => <Harness />);
       const opener = screen.getByRole('button', { name: 'Open' });
-      await userEvent.click(opener);
-      const dialog = await screen.findByRole('dialog');
+      const dialog = await openFrom(opener);
 
       await userEvent.keyboard('{Escape}');
 
@@ -226,15 +236,10 @@ describe('Sheet', () => {
       });
       renderTest(() => <Harness />);
       const opener = screen.getByRole('button', { name: 'Open' });
-      const openAndWaitForFocus = async () => {
-        await userEvent.click(opener);
-        const dialog = await screen.findByRole('dialog');
-        await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-      };
-      await openAndWaitForFocus();
+      await openFrom(opener);
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(exits).toHaveLength(1));
-      await openAndWaitForFocus();
+      await openFrom(opener);
       await userEvent.keyboard('{Escape}');
       await waitFor(() => expect(exits).toHaveLength(2));
 

@@ -16,6 +16,8 @@ import { LIMITS } from './model';
  * approval. A row the learner left blank, such as an example added and never written, is left
  * out instead of being an error. A card that passes here also passes the content schemas
  * (content.ts) without losing anything, so approval stores exactly what the learner saw.
+ * Fields are checked in the order the editor shows them, so the first message is the first
+ * field to fix on screen.
  */
 
 /** Card content with its kind. */
@@ -57,6 +59,9 @@ interface ListRule<R, U> {
 /** Collects the issues of one card while it builds the tidied card. */
 class Checker {
   readonly issues: ContentIssue[] = [];
+
+  /** The learner's languages, in their order: languages are checked in this order. */
+  constructor(private readonly order: readonly string[]) {}
 
   private add(path: string, message: string): void {
     this.issues.push({ path, message });
@@ -113,17 +118,29 @@ class Checker {
     });
   }
 
-  /** Values by language code; a language left blank is left out. */
+  /**
+   * Values by language code, as the editor shows them: the learner's languages in their order,
+   * then any other. A language left blank is left out.
+   */
   languages<E, U>(
     path: string,
     entries: Readonly<Record<string, E>>,
     blank: (entry: E) => boolean,
     check: (entry: E, path: string) => U,
   ): Record<string, U> {
-    const kept = Object.entries(entries).filter(([, entry]) => !blank(entry));
+    const codes = Object.keys(entries);
+    const ordered = [
+      ...this.order.filter((code) => codes.includes(code)),
+      ...codes.filter((code) => !this.order.includes(code)),
+    ];
+    const kept = ordered.flatMap((code) => {
+      const entry = entries[code] as E;
+      return blank(entry) ? [] : [[code, check(entry, `${path}.${code}`)] as const];
+    });
+    // The message about the list as a whole shows after its fields.
     const max = LIMITS.translationLanguages;
     if (kept.length > max) this.add(path, `Keep at most ${max} languages.`);
-    return Object.fromEntries(kept.map(([code, entry]) => [code, check(entry, `${path}.${code}`)]));
+    return Object.fromEntries(kept);
   }
 }
 
@@ -132,12 +149,13 @@ const blankEquivalent = (entry: Equivalent) => isBlank(entry.text) && isBlank(en
 
 function vocab(c: Checker, card: VocabContent): VocabContent {
   return {
+    // In the editor's order: the first message is the first field on screen.
     term: c.required('term', card.term, MAX.term, 'Write the word or phrase.'),
+    register: c.optional('register', card.register, MAX.register),
     ipa: {
       us: c.required('ipa.us', card.ipa.us, MAX.ipa, 'Write the American pronunciation.'),
       uk: c.required('ipa.uk', card.ipa.uk, MAX.ipa, 'Write the British pronunciation.'),
     },
-    register: c.optional('register', card.register, MAX.register),
     senses: c.rows('senses', card.senses, {
       size: SIZE.senses,
       name: 'meanings',
@@ -182,23 +200,6 @@ function vocab(c: Checker, card: VocabContent): VocabContent {
       few: 'Write at least one example.',
       max: MAX.sentence,
     }),
-    gaps: c.rows('gaps', card.gaps, {
-      size: SIZE.gaps,
-      name: 'practice sentences',
-      few: 'Write at least one practice sentence.',
-      field: '.sentence',
-      blank: (gap) =>
-        isBlank(gap.sentence) && isBlank(gap.answer) && gap.alternatives.every(isBlank),
-      check: (gap, path) => ({
-        sentence: c.gap(`${path}.sentence`, gap.sentence),
-        answer: c.required(`${path}.answer`, gap.answer, MAX.gapAnswer, 'Write the answer.'),
-        alternatives: c.sentences(`${path}.alternatives`, gap.alternatives, {
-          size: SIZE.alternatives,
-          name: 'other answers',
-          max: MAX.gapAnswer,
-        }),
-      }),
-    }),
     family: c.rows('family', card.family, {
       size: SIZE.family,
       name: 'related words',
@@ -217,6 +218,23 @@ function vocab(c: Checker, card: VocabContent): VocabContent {
       size: SIZE.mistakes,
       name: 'mistakes',
       max: MAX.sentence,
+    }),
+    gaps: c.rows('gaps', card.gaps, {
+      size: SIZE.gaps,
+      name: 'practice sentences',
+      few: 'Write at least one practice sentence.',
+      field: '.sentence',
+      blank: (gap) =>
+        isBlank(gap.sentence) && isBlank(gap.answer) && gap.alternatives.every(isBlank),
+      check: (gap, path) => ({
+        sentence: c.gap(`${path}.sentence`, gap.sentence),
+        answer: c.required(`${path}.answer`, gap.answer, MAX.gapAnswer, 'Write the answer.'),
+        alternatives: c.sentences(`${path}.alternatives`, gap.alternatives, {
+          size: SIZE.alternatives,
+          name: 'other answers',
+          max: MAX.gapAnswer,
+        }),
+      }),
     }),
     notes: c.optional('notes', card.notes, MAX.notes),
   };
@@ -285,9 +303,12 @@ function question(c: Checker, card: QuestionContent): QuestionContent {
   };
 }
 
-/** Checks an edited card; when it passes, returns it tidied for approval. */
-export function checkContent(card: CardContent): ContentCheck {
-  const c = new Checker();
+/**
+ * Checks an edited card; when it passes, returns it tidied for approval. `languages` are the
+ * learner's, in their order, which the editor shows first.
+ */
+export function checkContent(card: CardContent, languages: readonly string[] = []): ContentCheck {
+  const c = new Checker(languages);
   const checked: CardContent =
     card.kind === 'vocab'
       ? { kind: 'vocab', content: vocab(c, card.content) }

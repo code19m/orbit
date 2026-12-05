@@ -12,6 +12,12 @@ export interface TextFieldProps {
   description?: string | undefined;
   /** Shown below the field and announced; also marks the field invalid. */
   error?: string | undefined;
+  /**
+   * Announce the error when it shows (default true). Turn it off for checks run as the learner
+   * types, which would talk over their typing: the field is still marked invalid and has the
+   * error as its description, so a screen reader reads it with the field.
+   */
+  announceError?: boolean | undefined;
   multiline?: boolean | undefined;
   /** Rows for a multiline field before it grows. */
   rows?: number | undefined;
@@ -80,7 +86,13 @@ export function TextField(props: TextFieldProps) {
       <Show when={props.description && !props.error}>
         <Kobalte.Description class={styles.description}>{props.description}</Kobalte.Description>
       </Show>
-      <Kobalte.ErrorMessage class={styles.error}>{props.error}</Kobalte.ErrorMessage>
+      {/* Kobalte's message is an alert; a role passed here replaces it. */}
+      <Kobalte.ErrorMessage
+        class={styles.error}
+        {...(props.announceError === false && { role: 'none' })}
+      >
+        {props.error}
+      </Kobalte.ErrorMessage>
     </Kobalte>
   );
 }

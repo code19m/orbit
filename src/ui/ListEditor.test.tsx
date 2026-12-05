@@ -98,12 +98,22 @@ describe('ListEditor', () => {
     expect(document.activeElement).toBe(field(1));
   });
 
-  it('follows a list changed from outside', () => {
-    const { setItems, field } = setup(['One.']);
-    setItems(['Uno.', 'Dos.']);
+  it('follows a list changed from outside, keeping its entries while the length stays', () => {
+    const { setItems, field } = setup(['One.', 'Two.']);
+    const second = field(2);
+    second.focus();
+
+    // Such as the same text arriving again as a new array: the field in use stays.
+    setItems(['One.', 'Two!']);
+    flush();
+    expect(field(2)).toBe(second);
+    expect(document.activeElement).toBe(second);
+    expect((second as HTMLInputElement).value).toBe('Two!');
+
+    setItems(['Uno.', 'Dos.', 'Tres.']);
     flush();
     expect((field(1) as HTMLInputElement).value).toBe('Uno.');
-    expect((field(2) as HTMLInputElement).value).toBe('Dos.');
+    expect((field(3) as HTMLInputElement).value).toBe('Tres.');
   });
 
   it('turns every control off while disabled', () => {

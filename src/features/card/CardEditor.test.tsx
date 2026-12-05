@@ -89,7 +89,7 @@ describe('CardEditor', () => {
     });
   });
 
-  it('says what to change at the field, and takes the learner to the first one', async () => {
+  it('says what to change at the field, quietly, and takes the learner to the first one', async () => {
     const { field, term, root } = setup({ kind: 'vocab', content: VOCAB });
 
     await userEvent.clear(term());
@@ -98,6 +98,8 @@ describe('CardEditor', () => {
     expect(term().getAttribute('aria-invalid')).toBe('true');
     expect(screen.getByText('Write the word or phrase.')).toBeTruthy();
     expect(screen.getByText('Write at least one example.')).toBeTruthy();
+    // Checked as typed, so not read out mid-word: the field says it when it has focus.
+    expect(screen.queryByRole('alert')).toBeNull();
 
     (document.activeElement as HTMLElement).blur();
     expect(focusFirstIssue(root())).toBe(true);

@@ -1,6 +1,7 @@
 import type { JSX } from '@solidjs/web';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import type { UserStore } from '~/data/store';
@@ -173,14 +174,47 @@ describe('CardView: marks and actions', () => {
   it('marks the parts it is told changed, for sight and for screen readers', () => {
     const content = { ...VOCAB, examples: ['First.', 'Second.'], notes: 'Said of work.' };
     render(() => (
-      <CardView kind="vocab" content={content} changed={new Set(['term', 'examples.1', 'notes'])} />
+      <>
+        <CardView
+          kind="vocab"
+          content={content}
+          changed={new Set(['term', 'examples.1', 'notes'])}
+        />
+        <CardView kind="question" content={QUESTION} changed={new Set(['keyPoints.1'])} />
+      </>
     ));
 
     expect(screen.getByRole('heading', { name: 'Changed: meticulous' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Changed: Notes' })).toBeTruthy();
-    const examples = screen.getByRole('heading', { name: 'Examples' }).closest('section');
-    const items = within(examples as HTMLElement).getAllByRole('listitem');
-    expect(items.map((item) => item.textContent)).toEqual(['First.', 'Changed: Second.']);
+    // Lists mark one entry at a time.
+    const entries = (heading: string) =>
+      within(screen.getByRole('heading', { name: heading }).closest('section') as HTMLElement)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    expect(entries('Examples')).toEqual(['First.', 'Changed: Second.']);
+    expect(entries('Key points')).toEqual([
+      'The client resends the history.',
+      'Changed: Any server can answer any request.',
+    ]);
+  });
+
+  it('draws a part again for each change that marks it, so its highlight fades in again', async () => {
+    const [changed, setChanged] = createSignal<ReadonlySet<string>>(new Set(['term', 'gaps']));
+    render(() => <CardView kind="vocab" content={VOCAB} changed={changed()} />);
+    const term = () => screen.getByRole('heading', { level: 2 });
+    const example = screen.getByText(VOCAB.examples[0] as string).closest('li');
+    await userEvent.click(screen.getByRole('button', { name: /Practice sentences/ }));
+    const marked = term();
+
+    setChanged(new Set(['term', 'gaps']));
+    flush();
+
+    // A CSS animation plays once per element: the marked parts are new elements.
+    expect(term()).not.toBe(marked);
+    expect(term().textContent).toBe('Changed: meticulous');
+    // Parts no change marks stay as they are, and an open part stays open.
+    expect(screen.getByText(VOCAB.examples[0] as string).closest('li')).toBe(example);
+    expect(screen.getByText('Answer: meticulous')).toBeTruthy();
   });
 
   it('puts an action at the end of each word family member, with one line about it', () => {

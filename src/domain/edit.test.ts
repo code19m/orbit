@@ -9,8 +9,8 @@ const vocab = (change: Partial<VocabContent>): CardContent => ({
   content: { ...VOCAB, ...change },
 });
 
-const issuesOf = (card: CardContent) => {
-  const check = checkContent(card);
+const issuesOf = (card: CardContent, languages: readonly string[] = []) => {
+  const check = checkContent(card, languages);
   return check.ok ? [] : check.issues;
 };
 
@@ -69,7 +69,7 @@ describe('checkContent', () => {
     expect(v.parse(CONTENT_SCHEMAS.vocab, tidy)).toEqual(tidy);
   });
 
-  it('says what to change, at the field it is about', () => {
+  it('says what to change, at the field it is about, in the order the editor shows them', () => {
     expect(
       issuesOf(
         vocab({
@@ -95,8 +95,8 @@ describe('checkContent', () => {
       ),
     ).toEqual([
       { path: 'term', message: 'Write the word or phrase.' },
-      { path: 'ipa.us', message: 'Write the American pronunciation.' },
       { path: 'register', message: 'Use at most 40 characters.' },
+      { path: 'ipa.us', message: 'Write the American pronunciation.' },
       {
         path: 'senses.0.partOfSpeech',
         message: 'Write the part of speech, such as noun or verb.',
@@ -107,11 +107,24 @@ describe('checkContent', () => {
         message: 'Write the translation, or clear its note.',
       },
       { path: 'examples.0', message: 'Use at most 300 characters.' },
+      { path: 'family.0.term', message: 'Write the word or phrase, or clear its note.' },
       { path: 'gaps.0.sentence', message: 'Write ___ once, where the answer goes.' },
       { path: 'gaps.1.sentence', message: 'Write ___ once, where the answer goes.' },
       { path: 'gaps.2.answer', message: 'Write the answer.' },
       { path: 'gaps.3.sentence', message: 'Write the sentence.' },
-      { path: 'family.0.term', message: 'Write the word or phrase, or clear its note.' },
+    ]);
+  });
+
+  it('checks languages as the editor shows them: the learner’s first, in their order', () => {
+    const noted = { text: ' ', note: 'Said of people.' };
+    const translations = { uz: noted, de: noted, ru: noted, fr: { text: 'd' } };
+    const why = 'Write the translation, or clear its note.';
+    expect(issuesOf(vocab({ senses: [{ ...sense, translations }] }), ['ru', 'uz'])).toEqual([
+      { path: 'senses.0.translations.ru.text', message: why },
+      { path: 'senses.0.translations.uz.text', message: why },
+      { path: 'senses.0.translations.de.text', message: why },
+      // The message about the languages as a whole shows after their fields.
+      { path: 'senses.0.translations', message: 'Keep at most 3 languages.' },
     ]);
   });
 

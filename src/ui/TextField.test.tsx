@@ -57,4 +57,25 @@ describe('TextField', () => {
       expect(note.hasAttribute(attribute)).toBe(false);
     }
   });
+
+  it.each([
+    { announceError: undefined, alerts: 1 },
+    // For checks run while typing: still described by the error, but not read out mid-word.
+    { announceError: false, alerts: 0 },
+  ])('announces its error unless told not to: $announceError', ({ announceError, alerts }) => {
+    renderTest(() => (
+      <TextField
+        label="Word"
+        value=""
+        onChange={() => {}}
+        error="Write a word first."
+        announceError={announceError}
+      />
+    ));
+
+    expect(screen.queryAllByRole('alert')).toHaveLength(alerts);
+    const field = screen.getByRole('textbox', { name: 'Word' });
+    const describedBy = field.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(describedBy)?.textContent).toBe('Write a word first.');
+  });
 });

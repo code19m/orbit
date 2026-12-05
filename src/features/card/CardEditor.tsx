@@ -17,6 +17,7 @@ import {
   type VocabContent,
 } from '~/domain/content';
 import { type CardContent, checkContent } from '~/domain/edit';
+import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Disclosure, ListEditor, Switch as Toggle } from '~/ui';
 import styles from './CardEditor.module.css';
@@ -58,8 +59,10 @@ const Editor = createContext<EditorContext>();
  * is marked invalid, so a caller can take the learner to the first one ({@link focusFirstIssue}).
  */
 export function CardEditor(props: CardEditorProps) {
+  const app = useApp();
+  // Checked in the order the fields show, so the first message is the first field to fix.
   const issues = createMemo(() => {
-    const check = checkContent(props.card);
+    const check = checkContent(props.card, app.settings().translationLanguages);
     return check.ok ? [] : check.issues;
   });
   const byPath = createMemo(() => new Map(issues().map((issue) => [issue.path, issue.message])));
@@ -142,6 +145,9 @@ function Field(props: FieldProps) {
       description={props.description}
       required={props.required}
       error={editor.issue(props.path)}
+      // Checked as typed: a message read out mid-word would talk over the typing. Done and
+      // Approve's hint name the problem.
+      announceError={false}
       disabled={editor.disabled()}
       class={props.class}
     />

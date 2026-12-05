@@ -60,3 +60,44 @@
 .approve {
   flex: 1;
 }
+
+/*
+ * Focus Not Obscured (WCAG 2.4.11, technique C43): while the bar is on screen, an element
+ * scrolled into view for focus stops clear of what covers the page's edges: the sticky header
+ * and the tab bar on phones, and the bar itself. The bar is its padding and the Approve button,
+ * plus a line when it shows a hint.
+ */
+:global(html):has(.bar) {
+  --bar-height: calc(var(--space-3) * 2 + var(--size-button));
+  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
+    calc(var(--size-tabbar) + var(--safe-bottom) + var(--bar-height));
+}
+
+:global(html):has(.bar .hint) {
+  --bar-height: calc(
+    var(--space-3) *
+    2 +
+    var(--size-button) +
+    var(--space-2) +
+    var(--text-meta) *
+    var(--leading-body)
+  );
+}
+
+@media (min-width: 64rem) {
+  :global(html):has(.bar) {
+    --bar-height: calc(var(--space-3) + var(--space-5) + var(--size-button));
+    scroll-padding-block: 0 var(--bar-height);
+  }
+
+  :global(html):has(.bar .hint) {
+    --bar-height: calc(
+      var(--space-3) +
+      var(--space-5) +
+      var(--size-button) +
+      var(--space-2) +
+      var(--text-meta) *
+      var(--leading-body)
+    );
+  }
+}

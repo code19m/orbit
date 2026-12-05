@@ -1,15 +1,15 @@
 /*
  * The Inbox item (screens.md §6), top to bottom: the capture, the draft, the choices, and the
- * sticky bar with Approve. One reading column; the page fills the screen so the bar sits at
- * its bottom even when the draft is short.
+ * sticky bar with Approve. One reading column; the page fills the height the frame leaves
+ * (its main is a flex column), so the bar sits at the bottom even when the draft is short.
  */
 
 .page {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
   max-width: var(--width-reading);
-  min-height: 100%;
 }
 
 .draft {

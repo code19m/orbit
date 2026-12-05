@@ -16,7 +16,6 @@ import {
 } from '~/data/items';
 import type { Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
-import { ensureTopic } from '~/data/topics';
 import type { Proposal } from '~/domain/content';
 import { type Draft, LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
@@ -40,7 +39,6 @@ vi.mock('~/data/items', async (original) => ({
   restoreItem: vi.fn(),
   setKind: vi.fn(),
 }));
-vi.mock('~/data/topics', () => ({ ensureTopic: vi.fn() }));
 
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
@@ -164,6 +162,31 @@ async function openMenu() {
   return screen.findByRole('menu');
 }
 
+/** Adds a topic through the New topic sheet, typing `typed` into its field. */
+async function addTopic(typed: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
+  const sheet = await screen.findByRole('dialog', { name: 'New topic' });
+  const name = within(sheet).getByRole('textbox', { name: 'Name' });
+  // The sheet opens in its field, not on Close.
+  await vi.waitFor(() => expect(document.activeElement).toBe(name));
+  await userEvent.keyboard(`${typed}{Enter}`);
+  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+const pressed = (topic: string) =>
+  screen.getByRole('button', { name: topic }).getAttribute('aria-pressed');
+
+/** What the screen's hidden live region says, apart from what is on screen anyway. */
+const announced = () =>
+  Array.from(document.querySelectorAll('.visually-hidden[role="status"]'))
+    .map((region) => region.textContent ?? '')
+    .filter((text) => text !== '');
+
+const backToInboxFocused = () =>
+  vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Inbox' })),
+  );
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
@@ -172,9 +195,6 @@ beforeEach(() => {
   vi.mocked(redraft).mockResolvedValue();
   vi.mocked(restoreItem).mockResolvedValue();
   vi.mocked(setKind).mockResolvedValue();
-  vi.mocked(ensureTopic).mockImplementation(async (_store, topics, name) => {
-    return topics.find((topic) => topic.name === name)?.id ?? `new-${name}`;
-  });
 });
 
 describe('Inbox list', () => {
@@ -287,6 +307,8 @@ describe('Inbox item: reading', () => {
     ).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Inbox' }).getAttribute('href')).toBe('/inbox');
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    // The control that had focus left with the item.
+    await backToInboxFocused();
   });
 
   it('works offline for reading; approving and changes wait for a connection', async () => {
@@ -319,30 +341,20 @@ describe('Inbox item: approving', () => {
       ),
     ).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Work' }));
-    await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
-    const sheet = await screen.findByRole('dialog', { name: 'New topic' });
-    const name = within(sheet).getByRole('textbox', { name: 'Name' });
-    // The sheet opens in its field, not on Close.
-    await vi.waitFor(() => expect(document.activeElement).toBe(name));
-    await userEvent.keyboard('Phrasal  verbs{Enter}');
-    expect(
-      (await screen.findByRole('button', { name: 'Phrasal verbs' })).getAttribute('aria-pressed'),
-    ).toBe('true');
+    await addTopic('Phrasal  verbs');
+    expect(pressed('Phrasal verbs')).toBe('true');
 
     await userEvent.click(await approveButton());
 
-    expect(vi.mocked(ensureTopic).mock.calls.map((call) => call[2])).toEqual([
-      'Words',
-      'Work',
-      'Phrasal verbs',
-    ]);
+    // New topics go by name: they are created with the approval, in its transaction.
     expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
       STORE,
       'a',
       {
         approved: { kind: 'vocab', content: VOCAB },
         level: 'recognize',
-        topicIds: ['new-Words', 't-work', 'new-Phrasal verbs'],
+        topicIds: ['t-work'],
+        newTopics: { names: ['Words', 'Phrasal verbs'], known: TOPICS },
         revision: 3,
       },
       DEFAULT_SETTINGS.retention,
@@ -371,6 +383,71 @@ describe('Inbox item: approving', () => {
     snapshot([ready('a')]);
     await userEvent.click(await approveButton());
     await vi.waitFor(() => expect(history.get()).toBe('/inbox'));
+  });
+
+  it('opens the first item left when the one below went meanwhile; Back skips the approved one', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b'), ready('c')] });
+    history.set({ value: '/inbox/b' });
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+
+    await userEvent.click(await approveButton());
+    // Another device handled c, the item below, while this approval ran.
+    snapshot([ready('a')]);
+    saving.settle();
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/a'));
+    history.back();
+    expect(history.get()).toBe('/inbox');
+  });
+
+  it('follows a new draft’s suggestions, and keeps the topics the learner typed', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Work' }));
+    await addTopic('Phrasal verbs');
+
+    // Another device drafted again; the new draft suggests another topic, at Master.
+    const next: Proposal = { ...PROPOSAL, topics: ['Adjectives'] };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+    expect((screen.getByRole('radio', { name: 'Master' }) as HTMLInputElement).checked).toBe(true);
+    expect(pressed('Adjectives')).toBe('true');
+    expect(pressed('Work')).toBe('false');
+    expect(pressed('Phrasal verbs')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Words' })).toBeNull();
+
+    await userEvent.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        level: 'master',
+        topicIds: [],
+        newTopics: { names: ['Adjectives', 'Phrasal verbs'], known: TOPICS },
+        revision: 4,
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('keeps focus on a topic when an Inbox update brings new objects', async () => {
+    const { snapshot } = setup({
+      inbox: [ready('a'), item('b', { state: 'pending' })],
+      path: '/inbox/a',
+    });
+    const work = await screen.findByRole('button', { name: 'Work' });
+    work.focus();
+
+    // Another item's draft moves on: the listener sends every item as a new object.
+    snapshot([ready('a'), item('b', { state: 'generating' })]);
+
+    expect(document.activeElement).toBe(work);
   });
 
   it('approves once, however often it is pressed', async () => {
@@ -446,6 +523,12 @@ describe('Inbox item: approving', () => {
 
     expect(await findShown('This item was handled on another device.')).toBeTruthy();
     expect(screen.queryByText('Could not save. Try again.')).toBeNull();
+    await backToInboxFocused();
+
+    // Nothing is left to approve, by any means.
+    pressKey('Enter', { ctrlKey: true });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the screen and says why when saving fails', async () => {
@@ -488,7 +571,10 @@ describe('Inbox item: changes', () => {
       ),
     );
     expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
-    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+    // Focus returns to Edit, where the form was.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' })),
+    );
 
     // The new draft from this device's own edit is not news from another device.
     snapshot([item('a', { state: 'pending', revision: 4 }, { text: 'meticulously' })]);
@@ -506,6 +592,9 @@ describe('Inbox item: changes', () => {
     expect(await screen.findByText('text of a')).toBeTruthy();
     expect(screen.queryByRole('textbox', { name: 'Text' })).toBeNull();
     expect(vi.mocked(editCapture)).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' })),
+    );
   });
 
   it('tells the learner when another device restarted the draft', async () => {
@@ -518,6 +607,33 @@ describe('Inbox item: changes', () => {
       await findShown('This item changed on another device. Check the new draft.'),
     ).toBeTruthy();
     expect(screen.getByText('regard')).toBeTruthy();
+
+    // A Draft again that fails changes nothing, so the notice stays.
+    vi.mocked(redraft).mockRejectedValueOnce(new Error('offline'));
+    const menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Draft again' }));
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+  });
+
+  it('announces a card that becomes ready, also after a change from another device', async () => {
+    const { snapshot } = setup({
+      inbox: [item('a', { state: 'generating', revision: 2 })],
+      path: '/inbox/a',
+    });
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    expect(announced()).toEqual([]);
+
+    snapshot([item('a', { state: 'ready', revision: 2, proposal: PROPOSAL })]);
+    expect(announced()).toEqual(['The card is ready.']);
+
+    snapshot([item('a', { state: 'pending', revision: 3 })]);
+    expect(announced()).toEqual(['This item changed on another device. Check the new draft.']);
+
+    snapshot([item('a', { state: 'ready', revision: 3, proposal: PROPOSAL })]);
+    expect(announced()).toEqual(['The card is ready.']);
   });
 
   it('changes the kind and drafts again from the menu', async () => {
@@ -540,7 +656,9 @@ describe('Inbox item: changes', () => {
   });
 
   it('discards from the menu, opens the next item, and Undo restores the item', async () => {
-    const { history } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    const { history } = setup({ inbox: [ready('a'), ready('b')] });
+    history.set({ value: '/inbox/a' });
+    vi.mocked(restoreItem).mockRejectedValueOnce(new Error('offline'));
 
     const menu = await openMenu();
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Discard' }));
@@ -548,6 +666,9 @@ describe('Inbox item: changes', () => {
     expect(vi.mocked(discardItem)).toHaveBeenCalledWith(STORE, 'a', NOW);
     await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
     expect(await screen.findByText('Item discarded.')).toBeTruthy();
+    // Back does not lead to the discarded item.
+    history.back();
+    expect(history.get()).toBe('/inbox');
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await vi.waitFor(() =>
@@ -559,5 +680,9 @@ describe('Inbox item: changes', () => {
         NOW,
       ),
     );
+    // This restore failed: the item can still be restored from the Library.
+    expect(
+      await screen.findByText('Could not undo. You can restore the item in the Library.'),
+    ).toBeTruthy();
   });
 });

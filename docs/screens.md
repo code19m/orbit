@@ -103,9 +103,9 @@ The item is processed on one screen, top to bottom:
 3. **Ask the AI:** a composer at the bottom ("Ask about this card, or ask for a change"). Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised draft; changed parts are highlighted until the next edit).
 4. **Decide**, below the draft:
    - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
-   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved.
+   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved, in the same write. A draft that changes while the item is open brings its own suggestions: the level and topics follow it again, except the topics the learner typed, which stay pressed.
 5. **A sticky footer** with the menu and **Approve**. Level and topics stay in the page, not in the footer: together they would cover half of a phone screen and hide the card being checked.
-   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens (the one below it in the list, else the first one left), or the list when none is left.
+   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens (the one below it in the list, else the first one left), or the list when none is left. The item that was approved or discarded leaves the browser history, so Back does not return to it.
    - In a menu: **Change kind to …** (one entry for each other kind), **Draft again**, **Discard** (red, last). Discard opens the next item like Approve and shows "Item discarded." with **Undo**, which returns the item to the Inbox.
 - While the draft is being written, the draft area shows a skeleton with "Writing the card". When the draft arrives while the item is open, screen readers hear "The card is ready." A failed draft shows the reason and **Try again**; the learner can also fill in the card by hand.
 - If another device approved or discarded the item: "This item was handled on another device." with **Back to Inbox**. If it was edited elsewhere while open, or Approve found a newer draft: "This item changed on another device. Check the new draft." and the new draft. An address with no Inbox item: "This item is no longer in the Inbox." with **Back to Inbox**.
@@ -125,6 +125,7 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 | Apply (grammar) | A practice prompt (rotating) | Thinks or types, **Show answer** | The answer and explanation; grade |
 | Answer (question) | The question | Answers from memory, **Show answer** | Summary and key points; grade |
 
+- The card above the answer has a heading of its own on the screen, such as the exercise's instruction: the card's title (the word, the rule or the question) can be the answer, so the card view leaves it out until then.
 - Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
 - A card graded Forgot comes back after at least three other cards.
 - **Stop** (Escape) ends the session at once and shows the summary; unfinished cards stay due.

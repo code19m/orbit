@@ -11,6 +11,7 @@ import {
   Switch,
 } from 'solid-js';
 import {
+  type Approval,
   approveItem,
   DraftChangedError,
   discardItem,
@@ -21,7 +22,6 @@ import {
   setKind,
 } from '~/data/items';
 import type { Item, KindContent } from '~/data/schemas';
-import { ensureTopic } from '~/data/topics';
 import type { Proposal } from '~/domain/content';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { CardView, KIND_LABELS } from '~/features/card';
@@ -53,7 +53,7 @@ const DISCARDED = 'Item discarded.';
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
 
-type Action = 'approve' | 'discard' | 'restart';
+type Action = 'approve' | 'discard' | 'edit' | 'restart';
 
 /** Inbox item (screens.md §6): check the draft, then approve or change it. */
 export function InboxItem() {
@@ -126,21 +126,37 @@ function ItemScreen(props: { id: string }) {
     return draft.state === 'ready' ? draft.proposal : undefined;
   };
 
+  // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
+  const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
+  const level = (): Level => levelChoice() ?? proposal()?.level ?? 'recognize';
+  const [topicChoice, setTopicChoice] = createSignal<ReadonlySet<string> | null>(null, {
+    ownedWrite: true,
+  });
+  // Names the learner typed. They stay pressed when a new draft arrives.
+  const [newTopics, setNewTopics] = createSignal<readonly string[]>([]);
+
   // The draft was restarted while open. A restart from this device is expected; any other
   // came from another device, and the learner should know the draft is new.
   const [changedElsewhere, setChangedElsewhere] = createSignal(false, { ownedWrite: true });
+  // A draft that finishes while the learner waits is announced.
+  const [cardReady, setCardReady] = createSignal(false, { ownedWrite: true });
+  const noteChangedElsewhere = () => {
+    setChangedElsewhere(true);
+    // The news is now the change, until the new draft is ready.
+    setCardReady(false);
+  };
   let ownRestart = false;
   createEffect(
     () => current()?.draft.revision,
     (revision, previous) => {
       if (revision === undefined || previous === undefined || revision === previous) return;
+      // A new draft brings new suggestions: choices made for the old one no longer apply.
+      setLevelChoice(null);
+      setTopicChoice(null);
       if (ownRestart) ownRestart = false;
-      else setChangedElsewhere(true);
+      else noteChangedElsewhere();
     },
   );
-
-  // A draft that finishes while the learner waits is announced.
-  const [cardReady, setCardReady] = createSignal(false, { ownedWrite: true });
   createEffect(
     () => view().state,
     (state, previous) => {
@@ -150,15 +166,9 @@ function ItemScreen(props: { id: string }) {
   const announcement = () => {
     if (presence() === 'handled') return HANDLED;
     if (presence() === 'missing') return MISSING;
-    if (changedElsewhere()) return CHANGED;
-    return cardReady() ? READY : '';
+    if (cardReady()) return READY;
+    return changedElsewhere() ? CHANGED : '';
   };
-
-  // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
-  const [levelChoice, setLevelChoice] = createSignal<Level | null>(null);
-  const level = (): Level => levelChoice() ?? proposal()?.level ?? 'recognize';
-  const [topicChoice, setTopicChoice] = createSignal<ReadonlySet<string> | null>(null);
-  const [newTopics, setNewTopics] = createSignal<readonly string[]>([]);
   const topicChoices = createMemo((): TopicChoice[] => {
     const byKey = new Map<string, TopicChoice>();
     const add = (name: string) => {
@@ -174,11 +184,13 @@ function ItemScreen(props: { id: string }) {
     return [...byKey.values()];
   });
   const selected = createMemo((): ReadonlySet<string> => {
-    const chosen = topicChoice();
-    if (chosen) return chosen;
     const names = new Map(app.topics().map((topic) => [topic.id, topic.name]));
     const kept = (shown()?.topicIds ?? []).flatMap((id) => names.get(id) ?? []);
-    return new Set([...(proposal()?.topics ?? []), ...kept].map(keyOf));
+    const chosen =
+      topicChoice() ?? [...(proposal()?.topics ?? []), ...kept, ...newTopics()].map(keyOf);
+    // Only topics on screen count: one deleted on another device is neither shown nor saved.
+    const shownKeys = new Set(topicChoices().map((topic) => topic.key));
+    return new Set([...chosen].filter((key) => shownKeys.has(key)));
   });
   const toggleTopic = (topic: TopicChoice) => {
     const next = new Set(selected());
@@ -195,18 +207,22 @@ function ItemScreen(props: { id: string }) {
     setTopicChoice(new Set([...selected(), key]));
   };
 
-  /** The ids of the chosen topics. A new name becomes a topic first, so no item points at a missing one. */
-  const topicIds = async (keys: readonly string[], choices: readonly TopicChoice[]) => {
-    let topics = app.topics();
-    const ids: string[] = [];
-    for (const key of keys) {
-      const name = choices.find((topic) => topic.key === key)?.name;
-      if (name === undefined) continue;
-      const id = await ensureTopic(app.store, topics, name, app.now());
-      ids.push(id);
-      topics = [...topics, { id, name, createdAt: app.now() }];
+  /**
+   * The chosen topics: ids of the learner's own, and names of new ones. A new topic is created
+   * with the approval, in its transaction, so a refused approval leaves no empty topic.
+   */
+  const chosenTopics = (): Pick<Approval, 'topicIds' | 'newTopics'> => {
+    const known = app.topics();
+    const ids = new Map(known.map((topic) => [keyOf(topic.name), topic.id]));
+    const topicIds: string[] = [];
+    const names: string[] = [];
+    for (const topic of topicChoices()) {
+      if (!selected().has(topic.key)) continue;
+      const id = ids.get(topic.key);
+      if (id === undefined) names.push(topic.name);
+      else topicIds.push(id);
     }
-    return ids;
+    return { topicIds, newTopics: { names, known } };
   };
 
   // Writes. One at a time: a second press while one runs does nothing.
@@ -214,7 +230,8 @@ function ItemScreen(props: { id: string }) {
   const [working, setWorking] = createSignal<Action | null>(null);
   // Read by the handlers: the signal shows a new value only after the next flush.
   let inFlight = false;
-  const idle = () => !inFlight && app.online();
+  // Nothing more is written once a write found the item gone.
+  const idle = () => !inFlight && !gone() && app.online();
 
   /** Runs a write and explains a failure. Resolves true when it succeeded. */
   const attempt = async (action: Action, write: () => Promise<unknown>): Promise<boolean> => {
@@ -225,7 +242,7 @@ function ItemScreen(props: { id: string }) {
       return true;
     } catch (error) {
       if (error instanceof NotInInboxError) setGone(true);
-      else if (error instanceof DraftChangedError) setChangedElsewhere(true);
+      else if (error instanceof DraftChangedError) noteChangedElsewhere();
       else showToast({ message: SAVE_FAILED });
       return false;
     } finally {
@@ -234,31 +251,38 @@ function ItemScreen(props: { id: string }) {
     }
   };
 
-  const approvable = () => proposal() !== undefined && app.online() && editing() === null;
+  const approvable = () =>
+    presence() === 'open' && proposal() !== undefined && app.online() && editing() === null;
+
+  /** Moves on once this item left the Inbox. Back then skips the item, which is gone. */
+  const leave = (before: readonly Item[], doneId: string) =>
+    navigate(nextPath(before, app.inbox(), doneId), { replace: true });
 
   const approve = async () => {
     const item = current();
     const ready = proposal();
-    if (!idle() || item === undefined || ready === undefined || editing() !== null) return;
+    if (!idle() || !approvable() || item === undefined || ready === undefined) return;
     const before = app.inbox();
-    const choices = topicChoices();
-    const keys = [...selected()];
-    // The revision on screen: approval is refused if the stored draft has moved on since.
-    const approval = { approved: contentOf(ready), level: level(), revision: item.draft.revision };
+    const approval: Approval = {
+      approved: contentOf(ready),
+      level: level(),
+      ...chosenTopics(),
+      // The revision on screen: approval is refused if the stored draft has moved on since.
+      revision: item.draft.revision,
+    };
     setLeaving(true);
     const done = await attempt('approve', async () => {
-      const ids = await topicIds(keys, choices);
       const schedulers = await resolve(() => app.practice.schedulers());
       await approveItem(
         app.store,
         item.id,
-        { ...approval, topicIds: ids },
+        approval,
         app.settings().retention,
         schedulers,
         app.now(),
       );
     });
-    if (done) navigate(nextPath(before, app.inbox(), item.id));
+    if (done) leave(before, item.id);
     else setLeaving(false);
   };
 
@@ -284,21 +308,25 @@ function ItemScreen(props: { id: string }) {
       message: DISCARDED,
       action: { label: 'Undo', onAction: () => undoDiscard(item.id) },
     });
-    navigate(nextPath(before, app.inbox(), item.id));
+    leave(before, item.id);
   };
 
   /** Edit, Change kind and Draft again restart the draft from this device. */
-  const restartWith = async (write: () => Promise<void>): Promise<boolean> => {
+  const restartWith = async (
+    action: 'edit' | 'restart',
+    write: () => Promise<void>,
+  ): Promise<boolean> => {
     if (!idle()) return false;
-    setChangedElsewhere(false);
     ownRestart = true;
-    const done = await attempt('restart', write);
-    if (!done) ownRestart = false;
+    const done = await attempt(action, write);
+    // The learner acted on the new draft; after a failed restart the notice still holds.
+    if (done) setChangedElsewhere(false);
+    else ownRestart = false;
     return done;
   };
-  const draftAgain = () => restartWith(() => redraft(app.store, props.id, app.now()));
+  const draftAgain = () => restartWith('restart', () => redraft(app.store, props.id, app.now()));
   const changeKind = (kind: ItemKind) =>
-    restartWith(() => setKind(app.store, props.id, kind, app.now()));
+    restartWith('restart', () => setKind(app.store, props.id, kind, app.now()));
 
   const menu = (): MenuItem[] => {
     const item = shown();
@@ -360,13 +388,13 @@ function ItemScreen(props: { id: string }) {
                 onEdit={() => setEditing(captureFields(item()))}
                 onCancel={() => setEditing(null)}
                 onSave={async (capture) => {
-                  const saved = await restartWith(() =>
+                  const saved = await restartWith('edit', () =>
                     editCapture(app.store, props.id, capture, app.now()),
                   );
                   if (saved) setEditing(null);
                   return saved;
                 }}
-                saving={working() === 'restart' && editing() !== null}
+                saving={working() === 'edit'}
                 online={app.online()}
               />
               <DraftSection

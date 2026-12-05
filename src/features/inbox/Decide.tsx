@@ -70,14 +70,15 @@ export function DecideChoices(props: DecideChoicesProps) {
           Topics
         </p>
         <ChipRow label="Topics" scroll>
-          <For each={props.topics}>
+          {/* Keyed: every Inbox update brings new objects, and a rebuilt chip would drop focus. */}
+          <For each={props.topics} keyed={(topic) => topic.key}>
             {(topic) => (
               <Chip
-                pressed={props.selected.has(topic.key)}
-                disabled={full() && !props.selected.has(topic.key)}
-                onClick={() => props.onToggleTopic(topic)}
+                pressed={props.selected.has(topic().key)}
+                disabled={full() && !props.selected.has(topic().key)}
+                onClick={() => props.onToggleTopic(topic())}
               >
-                {topic.name}
+                {topic().name}
               </Chip>
             )}
           </For>

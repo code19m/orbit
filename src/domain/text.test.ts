@@ -19,7 +19,7 @@ describe('cutText', () => {
 
 describe('foldApostrophes', () => {
   it('writes every apostrophe the same way, and leaves other marks alone', () => {
-    for (const apostrophe of ["'", '‘', '’', 'ʻ', 'ʼ', '`', '´']) {
+    for (const apostrophe of ["'", '‘', '’', 'ʻ', 'ʼ', '`', '´', '＇']) {
       expect(foldApostrophes(`O${apostrophe}zbek`)).toBe("O'zbek");
     }
     expect(foldApostrophes('"Don’t", she said.')).toBe('"Don\'t", she said.');

@@ -159,6 +159,7 @@ function setup(start: Start = {}) {
   db.items = start.items ?? [];
   db.cards = start.cards ?? [];
   const [online, setOnline] = createSignal(true);
+  const [topics, setTopicsList] = createSignal(start.topics ?? TOPICS);
   const history = memoryHistory(start.path ?? '/library');
   const Router = createRouter({
     history,
@@ -183,7 +184,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings: () => DEFAULT_SETTINGS,
       showTheme: () => {},
-      topics: () => start.topics ?? TOPICS,
+      topics,
       inbox: () => start.inbox ?? [],
       practice: {
         due: () => [],
@@ -216,7 +217,12 @@ function setup(start: Start = {}) {
     setOnline(false);
     flush();
   };
-  return { history, goOffline, unmount: view.unmount };
+  /** The topics listener reports the learner's topics. */
+  const reportTopics = (list: Topic[]) => {
+    setTopicsList(list);
+    flush();
+  };
+  return { history, goOffline, reportTopics, unmount: view.unmount };
 }
 
 const list = () => screen.findByRole('list', { name: 'Library items' });
@@ -748,6 +754,25 @@ describe('Library item', () => {
   ];
   const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  const CAFE: Topic = { id: 't-cafe', name: 'Café talk', createdAt: NOW };
+  /** Opens the sheet again: the new topic is picked, and saving creates no topic again. */
+  const saveTopicsAgain = async (topicIds: string[], known: Topic[]) => {
+    await userEvent.click(button('Change topics'));
+    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    const cafe = within(sheet).getByRole('button', { name: 'Café talk' });
+    expect(cafe.getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      topicIds,
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+      { names: [], known },
+    );
+  };
 
   it('shows the card, each card’s state in words, its level and its topics', async () => {
     setup({ path: '/library/regard', items: [regard()], cards: regardCards });
@@ -818,7 +843,11 @@ describe('Library item', () => {
   });
 
   it('changes topics in a sheet, with a new topic created on save', async () => {
-    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    const { reportTopics } = setup({
+      path: '/library/regard',
+      items: [regard()],
+      cards: regardCards,
+    });
     await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
     const sheet = await screen.findByRole('dialog', { name: 'Topics' });
     // The sheet opens on the first topic.
@@ -858,19 +887,58 @@ describe('Library item', () => {
     // Shown at once, before the listener reports it.
     expect(screen.getByText('Travel, Work, Café talk')).toBeTruthy();
 
-    // Until then, the sheet would not know the new topic, and a second save could create it
-    // again: Change topics waits, and keeps focus.
+    // Until the topics listener reports the new topic, the sheet would not know it, and a
+    // second save could create it again: Change topics waits, and keeps focus. The item's
+    // listener reporting it is not enough.
     const changeTopics = button('Change topics');
     expect(changeTopics.getAttribute('aria-busy')).toBe('true');
     expect(changeTopics.disabled).toBe(false);
     await userEvent.click(changeTopics);
     expect(screen.queryByRole('dialog')).toBeNull();
-
     change({ items: [{ ...regard(), topicIds: ['t-travel', 't-work', 't-cafe'] }] });
+    expect(button('Change topics').getAttribute('aria-busy')).toBe('true');
+
+    reportTopics([...TOPICS, CAFE]);
     await vi.waitFor(() => expect(button('Change topics').getAttribute('aria-busy')).toBeNull());
-    await userEvent.click(button('Change topics'));
-    expect(await screen.findByRole('dialog', { name: 'Topics' })).toBeTruthy();
-    expect(vi.mocked(setTopics)).toHaveBeenCalledTimes(2);
+    // Deleted on another device after that, the topic does not make the button wait again.
+    reportTopics(TOPICS);
+    expect(button('Change topics').getAttribute('aria-busy')).toBeNull();
+
+    reportTopics([...TOPICS, CAFE]);
+    await saveTopicsAgain(['t-travel', 't-work', 't-cafe'], [...TOPICS, CAFE]);
+  });
+
+  it('lets Change topics go when the listeners report a new topic before the save ends', async () => {
+    const { reportTopics } = setup({
+      path: '/library/regard',
+      items: [regard()],
+      cards: regardCards,
+    });
+    vi.mocked(setTopics).mockImplementationOnce(async () => {
+      change({ items: [{ ...regard(), topicIds: ['t-work', 't-cafe'] }] });
+      reportTopics([...TOPICS, CAFE]);
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
+    );
+    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
+    await userEvent.type(field, 'Café talk{Enter}');
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      ['t-work'],
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+      { names: ['Café talk'], known: TOPICS },
+    );
+
+    expect(button('Change topics').getAttribute('aria-busy')).toBeNull();
+    await saveTopicsAgain(['t-work', 't-cafe'], [...TOPICS, CAFE]);
   });
 
   it('allows up to 10 topics', async () => {

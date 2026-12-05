@@ -31,8 +31,9 @@ export const LET_GO_AFTER_MS = 30_000;
 
 /**
  * How many groups of card listeners stay open when no screen shows their items, the most
- * recently shown first: going back to a list of up to about 150 rows (the item screen's group
- * and these 4), or clearing a search, then reads nothing again.
+ * recently shown first: going back to a list of up to 120 rows (these 4 groups of 30), or
+ * clearing a search, then reads nothing again. The list lets go of its groups before the item
+ * screen takes its own, so from a longer list the oldest close.
  */
 export const IDLE_CARD_GROUPS = 4;
 
@@ -129,6 +130,11 @@ export function createLibrarySession(store: UserStore): LibrarySession {
         let timer: ReturnType<typeof setTimeout> | undefined;
         onCleanup(() => clearTimeout(timer));
 
+        // A search typed in the moment between letting go and the page landing is not held: the
+        // list still shows every item, so it finds its matches there, then the page lands short
+        // and the search reads every item again, with a skeleton meanwhile. Holding it then would
+        // open a new listener for every item, which reads them all again too. It needs a search
+        // within that moment, 30 seconds after the last one, so it is left as is.
         const letGo = () => {
           timer = undefined;
           all = false;

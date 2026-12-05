@@ -1,6 +1,6 @@
 # 0008. Assume a connection, and draft in the open app
 
-- Status: Accepted
+- Status: Accepted. Amended by [0015](0015-library-search-follows-every-item.md)
 - Date: 2026-12-05
 
 ## Context

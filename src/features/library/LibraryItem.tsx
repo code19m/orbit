@@ -1,5 +1,6 @@
 import { useParams } from '@solidjs/router';
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -25,6 +26,7 @@ import { live } from '~/data/live';
 import type { Item, KindContent } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
 import { type Level, TEMPLATES } from '~/domain/model';
+import { topicKey } from '~/domain/topics';
 import { CardView, KIND_LABELS, LEVEL_OPTIONS, levelNote } from '~/features/card';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -222,13 +224,30 @@ function Approved(props: { item: Item }) {
     onError: writes.failed,
   });
 
+  // The sheet shows the topics the topics listener reported. Until it reports the ones the last
+  // save created, a second save could create them again or leave them out, so Change topics
+  // waits for them. Firestore may report the item before or after the save resolves, so this
+  // waits on the topics, not on the item.
+  const [created, setCreated] = createSignal<readonly string[]>([], { ownedWrite: true });
+  const knownTopic = (name: string) =>
+    app.topics().find((topic) => topicKey(topic.name) === topicKey(name));
+  const creatingTopics = createMemo(() => created().some((name) => !knownTopic(name)));
+  // Once they are reported, a later delete on another device does not make the button wait.
+  createEffect(creatingTopics, (waiting) => {
+    if (!waiting) setCreated([]);
+  });
   const [editingTopics, setEditingTopics] = createSignal(false);
   const saveTopics = async (change: TopicsChange) => {
-    if (await topics.choose(change)) setEditingTopics(false);
+    if (!(await topics.choose(change))) return;
+    setCreated(change.names);
+    setEditingTopics(false);
   };
-  // New topics just saved by name: until the listener reports them, the sheet would not know
-  // them, and a second save could create them again. Change topics waits until then.
-  const creatingTopics = () => topics.value().names.length > 0;
+  /** The item's topics as the screen shows them, by id: new ones once they are reported. */
+  const shownTopicIds = () => {
+    const shown = topics.value();
+    const fresh = shown.names.flatMap((name) => knownTopic(name)?.id ?? []);
+    return [...new Set([...shown.topicIds, ...fresh])];
+  };
 
   const undoArchive = (itemId: string, archived: boolean) => {
     writes
@@ -329,7 +348,7 @@ function Approved(props: { item: Item }) {
             <TopicsSheet
               open={editingTopics()}
               onOpenChange={setEditingTopics}
-              topicIds={topics.value().topicIds}
+              topicIds={shownTopicIds()}
               saving={topics.saving()}
               onSave={(change) => void saveTopics(change)}
             />

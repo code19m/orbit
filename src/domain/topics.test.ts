@@ -19,5 +19,6 @@ describe('topic names', () => {
   it('treats names that differ only in their apostrophe as one topic', () => {
     expect(topicKey('O‘zbek')).toBe(topicKey("o'zbek"));
     expect(topicKey('Oʻzbek')).toBe(topicKey('O’ZBEK'));
+    expect(topicKey('O＇zbek')).toBe(topicKey("o'zbek"));
   });
 });

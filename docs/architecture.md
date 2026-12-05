@@ -304,7 +304,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 | Component tests | Vitest with jsdom, for `ui/` behaviour (focus, keyboard, ARIA). Components render through `@solidjs/web` and are queried with `@testing-library/dom`, because `@solidjs/testing-library` targets Solid 1 |
 | End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, voice input with a fake transcript, the share target, settings and the no-connection banner |
 | Accessibility | axe checks in end-to-end tests on every route; WCAG 2.2 AA |
-| Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI |
+| Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI. The first route imports modules directly, never a folder index such as `~/ui`: through an index, the bundler moves what lazy screens use into the entry chunk (`pnpm check:layers`). Firebase, valibot and ts-fsrs must not be in it (`pnpm check:budget`) |
 | CI | GitHub Actions on every pull request: typecheck, lint, unit, build, end-to-end. `main` is protected; squash merge only |
 
 ## 10. Repository layout

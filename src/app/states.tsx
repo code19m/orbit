@@ -1,4 +1,8 @@
-import { Button, ButtonLink, EmptyState, Skeleton, Surface } from '~/ui';
+// Direct imports, not the ~/ui index: see App.tsx.
+import { EmptyState } from '~/ui/Banner';
+import { Button, ButtonLink } from '~/ui/Button';
+import { Skeleton } from '~/ui/Shimmer';
+import { Surface } from '~/ui/Surface';
 import styles from './states.module.css';
 
 /** Content that is on its way: bars in the shape of a screen, never a spinner (screens.md §1). */

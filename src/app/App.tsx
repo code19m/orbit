@@ -2,8 +2,13 @@ import { createRouter, useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { Errored, Loading, lazy, Show } from 'solid-js';
 import { readConfig } from '~/data/config';
-import { createDevicePrefs, createOnline } from '~/platform';
-import { Banner, Button, ToastRegion } from '~/ui';
+// The first route imports modules directly, not through the ~/ui or ~/platform index: an
+// index pulls whatever lazy screens use from it into the entry chunk (architecture.md §9).
+import { createOnline } from '~/platform/connectivity';
+import { createDevicePrefs } from '~/platform/prefs';
+import { Banner } from '~/ui/Banner';
+import { Button } from '~/ui/Button';
+import { ToastRegion } from '~/ui/Toast';
 import { Frame } from './Frame';
 import { routes } from './routes';
 import { PageSkeleton, StartFailed } from './states';

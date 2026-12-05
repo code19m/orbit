@@ -3,12 +3,17 @@
 // loads must stay at or under 150 KB gzipped. "First route" means the HTML entry chunk plus
 // every chunk it imports statically (lazy routes are dynamic imports and are not counted).
 // It reads Vite's build manifest (build.manifest in vite.config.ts) rather than parsing HTML.
+// It also fails when a first-route chunk contains a package that only later screens need, read
+// from the chunk's source map: Firebase loads after the first paint, and valibot and ts-fsrs come
+// with the screens that use them.
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const BUDGET_KB = 150;
+/** Packages that must stay out of the first route. */
+const LATER_PACKAGES = ['firebase', '@firebase', 'valibot', 'ts-fsrs'];
 const DIST = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), 'dist');
 const manifestPath = join(DIST, '.vite', 'manifest.json');
 
@@ -35,12 +40,22 @@ for (const entry of entries) visit(entry);
 
 let total = 0;
 const rows = [];
+const misplaced = new Set();
 for (const key of seen) {
   const file = manifest[key].file;
   if (!file.endsWith('.js')) continue;
   const bytes = gzipSync(readFileSync(join(DIST, file)), { level: 9 }).length;
   total += bytes;
   rows.push(`  ${(bytes / 1024).toFixed(1).padStart(7)} KB  ${file}`);
+  const mapPath = join(DIST, `${file}.map`);
+  if (!existsSync(mapPath)) {
+    console.error(`${file}.map not found: the package check needs source maps.`);
+    process.exit(1);
+  }
+  for (const source of JSON.parse(readFileSync(mapPath, 'utf8')).sources ?? []) {
+    const pkg = LATER_PACKAGES.find((name) => source.includes(`/node_modules/${name}/`));
+    if (pkg) misplaced.add(pkg);
+  }
 }
 
 const totalKb = total / 1024;
@@ -49,5 +64,12 @@ console.log(
 );
 if (totalKb > BUDGET_KB) {
   console.error(`Over budget by ${(totalKb - BUDGET_KB).toFixed(1)} KB.`);
+  process.exit(1);
+}
+if (misplaced.size > 0) {
+  console.error(
+    `The first route contains ${[...misplaced].join(', ')}, which only later screens need. ` +
+      'Look for a folder index (such as ~/ui) or a static import that pulls it in.',
+  );
   process.exit(1);
 }

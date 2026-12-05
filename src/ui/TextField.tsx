@@ -26,6 +26,13 @@ export interface TextFieldProps {
    * (a practice answer), where a mark would give the answer away.
    */
   spellcheck?: boolean | undefined;
+  /**
+   * "off" stops a phone keyboard from correcting words as they are typed (WebKit), for the
+   * same fields. Separate from `spellcheck`.
+   */
+  autocorrect?: 'on' | 'off' | undefined;
+  /** How a phone keyboard starts words: "none" keeps lower case, for an answer to compare. */
+  autocapitalize?: 'off' | 'none' | 'on' | 'sentences' | 'words' | 'characters' | undefined;
   enterKeyHint?: JSX.HTMLAttributes<HTMLInputElement>['enterkeyhint'] | undefined;
   /** Content inside the field's trailing edge, such as a microphone button. */
   trailing?: JSX.Element | undefined;
@@ -44,6 +51,8 @@ export function TextField(props: TextFieldProps) {
     autocomplete: props.autocomplete,
     // An enumerated attribute: `false` would remove it, which leaves spelling marks on.
     spellcheck: props.spellcheck === undefined ? undefined : props.spellcheck ? 'true' : 'false',
+    autocorrect: props.autocorrect,
+    autocapitalize: props.autocapitalize,
     inputmode: props.inputMode,
     enterkeyhint: props.enterKeyHint,
     onKeyDown: props.onKeyDown,

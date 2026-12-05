@@ -55,6 +55,14 @@
   animation: notice-in var(--duration-fast) var(--ease-smooth-out);
 }
 
+/* A notice with an action: the words, then the button, which wraps below them when narrow. */
+.choice {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
 /* The icon sits on the first line of text. */
 .notice svg {
   flex-shrink: 0;

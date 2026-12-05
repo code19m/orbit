@@ -2,7 +2,14 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { CONTENT_SCHEMAS, type VocabContent } from './content';
-import { type CardContent, changedParts, checkContent, sameContent, withNote } from './edit';
+import {
+  blankCard,
+  type CardContent,
+  changedParts,
+  checkContent,
+  sameContent,
+  withNote,
+} from './edit';
 
 const vocab = (change: Partial<VocabContent>): CardContent => ({
   kind: 'vocab',
@@ -263,6 +270,30 @@ describe('changedParts', () => {
     );
     expect(sameContent(question, vocab({}))).toBe(false);
     expect(sameContent(vocab({}), vocab({ notes: 'More.' }))).toBe(false);
+  });
+});
+
+describe('blankCard', () => {
+  const pathsToFill = (card: CardContent) => issuesOf(card).map((issue) => issue.path);
+
+  it('starts each kind with the captured text in place and a field for every part it needs', () => {
+    expect(blankCard('vocab', 'meticulous').content).toMatchObject({ term: 'meticulous' });
+    expect(pathsToFill(blankCard('vocab', 'meticulous'))).toEqual([
+      'ipa.us',
+      'ipa.uk',
+      'senses.0.definition',
+      'examples.0',
+      'gaps.0.sentence',
+    ]);
+    expect(blankCard('grammar', 'used to').content).toMatchObject({ title: 'used to' });
+    expect(pathsToFill(blankCard('grammar', 'used to'))).toEqual([
+      'rule',
+      'pattern',
+      'examples.0',
+      'prompts.0.prompt',
+    ]);
+    expect(blankCard('question', 'Why?').content).toMatchObject({ question: 'Why?' });
+    expect(pathsToFill(blankCard('question', 'Why?'))).toEqual(['summary', 'keyPoints.0']);
   });
 });
 

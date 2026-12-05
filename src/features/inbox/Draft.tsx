@@ -3,6 +3,7 @@ import {
   createEffect,
   createUniqueId,
   For,
+  flush,
   Match,
   onCleanup,
   onSettled,
@@ -10,15 +11,46 @@ import {
   Switch,
 } from 'solid-js';
 import type { CardContent } from '~/domain/edit';
-import { CardEditor, CardView, type FamilyMember, focusFirstIssue } from '~/features/card';
+import { ITEM_KINDS, type ItemKind } from '~/domain/model';
+import {
+  CardEditor,
+  CardView,
+  type FamilyMember,
+  focusFirstIssue,
+  KIND_LABELS,
+} from '~/features/card';
 import { needsConnection } from '~/features/common';
-import { Button, Icon, ShimmerText, Skeleton, Surface } from '~/ui';
+import {
+  Button,
+  Icon,
+  SegmentedControl,
+  type SegmentOption,
+  ShimmerText,
+  Skeleton,
+  Surface,
+} from '~/ui';
 import type { DraftView } from './draft-view';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */
 export const CHANGED = 'This item changed on another device. Check the new draft.';
 const SAVED_ON_APPROVE = 'Your changes are saved when you approve.';
+const OWN_SAVED_ON_APPROVE = 'Your card is saved when you approve.';
+/**
+ * A draft that waits for its next automatic attempt. They come 30 s and 5 min after a failure
+ * (domain/draft.ts, RETRY_DELAYS_MS), so "within a few minutes" holds for both.
+ */
+const WAITING = ['The AI is busy.', 'Orbit tries again within a few minutes.'] as const;
+const FAILED = 'The AI could not write this card.';
+const PICK_KIND = 'Choose the kind of card to write.';
+const AI_TOO = 'The AI has written a card too.';
+const OWN_KEPT = "This is the AI's card. Your card is kept.";
+
+/** The kinds to write a card as. The AI does not decide here: it could not write the card. */
+const KIND_OPTIONS: readonly SegmentOption<ItemKind | ''>[] = ITEM_KINDS.map((kind) => ({
+  value: kind,
+  label: KIND_LABELS[kind],
+}));
 
 export interface DraftSectionProps {
   view: DraftView;
@@ -43,6 +75,17 @@ export interface DraftSectionProps {
   retrying: boolean;
   online: boolean;
   onRetry: () => void;
+  /**
+   * The learner writes the card themselves (Write it yourself), of this kind; null until they
+   * pick one. Undefined while the card on screen is the AI's.
+   */
+  own: { kind: ItemKind | null } | undefined;
+  onWriteOwn: () => void;
+  onOwnKind: (kind: ItemKind) => void;
+  /** Which card shows when the learner wrote one and the AI wrote one after it. */
+  both: 'own' | 'ai' | undefined;
+  /** Shows the other of the two cards. */
+  onSwitch: () => void;
   /** Shown under the card, such as the offer to split a question. */
   children?: JSX.Element;
 }
@@ -89,8 +132,20 @@ export function DraftSection(props: DraftSectionProps) {
   };
   document.addEventListener('focusout', forgetOnPageFocus);
   onCleanup(() => document.removeEventListener('focusout', forgetOnPageFocus));
-  const failed = () =>
-    props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
+  // While the learner writes the card, the AI's state is not shown: their card is.
+  const failed = () => {
+    if (props.own) return undefined;
+    return props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
+  };
+  let kindChoice: HTMLDivElement | undefined;
+
+  // Write it yourself goes with the failed draft. The learner starts in the card's first field,
+  // which the editor focuses when it opens, or at the kind, when it is not known yet.
+  const writeOwn = () => {
+    props.onWriteOwn();
+    flush();
+    if (focusLost()) kindChoice?.querySelector<HTMLElement>('input')?.focus();
+  };
 
   // Done leaves the fields only once the card passes: else it goes to the first message.
   const done = () => {
@@ -166,8 +221,43 @@ export function DraftSection(props: DraftSectionProps) {
           {CHANGED}
         </p>
       </Show>
+      <Show when={props.both}>
+        {(shown) => (
+          <div class={[styles.notice, styles.choice]}>
+            <p>{shown() === 'own' ? AI_TOO : OWN_KEPT}</p>
+            <Button
+              size="small"
+              variant="secondary"
+              disabled={props.locked}
+              onClick={() => props.onSwitch()}
+            >
+              {shown() === 'own' ? "Use the AI's card" : 'Use your card'}
+            </Button>
+          </div>
+        )}
+      </Show>
       <Show when={props.card !== undefined && (props.editing || props.edited)}>
-        <p class={styles.hint}>{SAVED_ON_APPROVE}</p>
+        <p class={styles.hint}>{props.own ? OWN_SAVED_ON_APPROVE : SAVED_ON_APPROVE}</p>
+      </Show>
+      <Show when={props.own}>
+        {(own) => (
+          <div
+            ref={(node) => {
+              kindChoice = node;
+            }}
+          >
+            <SegmentedControl
+              label="Kind"
+              options={KIND_OPTIONS}
+              value={own().kind ?? ''}
+              onChange={(kind) => {
+                if (kind !== '') props.onOwnKind(kind);
+              }}
+              description={own().kind === null ? PICK_KIND : undefined}
+              disabled={props.locked}
+            />
+          </div>
+        )}
       </Show>
       <Switch>
         <Match when={props.card}>
@@ -203,10 +293,14 @@ export function DraftSection(props: DraftSectionProps) {
         <Match when={failed()}>
           {(failure) => (
             <Surface class={styles.failed}>
+              {/* Waiting: Orbit tries again by itself, so the reason's own advice to try again
+                  later is left out. Failed: the reason says why, and what can help. */}
               <p class={styles.failedTitle}>
-                {failure().state === 'waiting' ? 'Waiting to retry' : 'Could not write the card'}
+                {failure().state === 'waiting' ? WAITING[0] : FAILED}
               </p>
-              <p class={styles.reason}>{failure().reason}</p>
+              <p class={styles.reason}>
+                {failure().state === 'waiting' ? WAITING[1] : failure().reason}
+              </p>
               <div class={styles.retry}>
                 <Button
                   size="small"
@@ -218,6 +312,16 @@ export function DraftSection(props: DraftSectionProps) {
                 >
                   Try again
                 </Button>
+                {/* Writing needs no connection; Approve says when it waits for one. */}
+                <Button
+                  size="small"
+                  variant="secondary"
+                  icon="pencil"
+                  disabled={props.locked}
+                  onClick={writeOwn}
+                >
+                  Write it yourself
+                </Button>
                 <Show when={!props.online}>
                   <span class={styles.hint}>{needsConnection('Drafting')}</span>
                 </Show>
@@ -225,7 +329,7 @@ export function DraftSection(props: DraftSectionProps) {
             </Surface>
           )}
         </Match>
-        <Match when={props.view.state === 'writing'}>
+        <Match when={!props.own && props.view.state === 'writing'}>
           <Surface class={styles.card}>
             <div class={styles.writing} aria-busy="true">
               <ShimmerText>Writing the card</ShimmerText>

@@ -28,6 +28,7 @@ import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Inbox } from './Inbox';
 import { InboxItem } from './InboxItem';
@@ -325,8 +326,14 @@ describe('Inbox item: reading', () => {
     expect(await screen.findByText('Writing the card')).toBeTruthy();
     expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
 
+    // Waiting for an automatic attempt: Orbit tries again, so no advice to try again later.
+    snapshot([item('a', { state: 'failed', error: 'unavailable', retryAt: minutes(5) })]);
+    expect(await screen.findByText('The AI is busy.')).toBeTruthy();
+    expect(screen.getByText('Orbit tries again within a few minutes.')).toBeTruthy();
+    expect(screen.queryByText('The AI is busy. Try again later.')).toBeNull();
+
     snapshot([item('a', { state: 'failed', error: 'network', retryAt: null })]);
-    expect(await screen.findByText('Could not write the card')).toBeTruthy();
+    expect(await screen.findByText('The AI could not write this card.')).toBeTruthy();
     expect(screen.getByText('Could not reach the AI. Check your connection.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW);
@@ -1030,6 +1037,222 @@ describe('Inbox item: editing the card', () => {
     expect(await screen.findByText('Writing the card')).toBeTruthy();
     await new Promise((done) => setTimeout(done, 0));
     expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('Inbox item: writing the card yourself', () => {
+  failOnStrictReads();
+
+  const asked = 'Why is a model API considered stateless?';
+  const point = 'The client resends the history.';
+  /** The card as written below, tidied for approval. */
+  const written = { question: asked, summary: QUESTION.summary, keyPoints: [point] };
+  const field = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
+  const checked = (name: string) =>
+    (screen.getByRole('radio', { name }) as HTMLInputElement).checked;
+  /** A question the AI could not draft, with no automatic attempt left. */
+  const failedQuestion = (draft: Partial<Draft> = {}) =>
+    item(
+      'a',
+      { state: 'failed', error: 'quota', retryAt: null, revision: 2, ...draft },
+      { kind: 'question', text: asked },
+    );
+
+  async function writeQuestion(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Write it yourself' }));
+    await user.type(field('Short answer'), QUESTION.summary);
+    await user.type(field('Key point 1'), point);
+  }
+
+  it('writes the card by hand when the AI could not, and approves it like a draft', async () => {
+    const { setOnline } = setup({ inbox: [failedQuestion()], path: '/inbox/a' });
+    const user = userEvent.setup();
+    expect(await screen.findByText('The AI could not write this card.')).toBeTruthy();
+    expect(
+      screen.getByText('The AI has reached its limit for now. Try again in a few minutes.'),
+    ).toBeTruthy();
+
+    // Writing needs no connection; only Try again waits for one.
+    setOnline(false);
+    flush();
+    const write = screen.getByRole('button', { name: 'Write it yourself' }) as HTMLButtonElement;
+    expect((screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(write.disabled).toBe(false);
+    setOnline(true);
+    flush();
+
+    await user.click(write);
+    // The fields of the item's kind, with the captured text; the learner starts there.
+    await vi.waitFor(() => expect(document.activeElement).toBe(field('Question')));
+    expect(field('Question').value).toBe(asked);
+    expect(checked('Question')).toBe(true);
+    expect(screen.queryByText('The AI could not write this card.')).toBeNull();
+    expect(screen.getByText('Your card is saved when you approve.')).toBeTruthy();
+    const approve = (await approveButton()) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(screen.getByText('Fix the card first. Write a short answer.')).toBeTruthy();
+
+    await user.type(field('Short answer'), QUESTION.summary);
+    await user.type(field('Key point 1'), point);
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText(point)).toBeTruthy();
+    expect(screen.getByText('Your card is saved when you approve.')).toBeTruthy();
+    // Level and topics as for a draft, with nothing suggested.
+    expect(checked('Recognize')).toBe(true);
+    expect(pressed('Work')).toBe('false');
+    await user.click(approve);
+
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        approved: { kind: 'question', content: written },
+        level: 'recognize',
+        topicIds: [],
+        revision: 2,
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('asks for the kind first when the AI was to decide, and keeps what was written for each', async () => {
+    const change = { text: 'meticulous' };
+    const waiting = item('a', { state: 'failed', error: 'quota', retryAt: minutes(5) }, change);
+    const { snapshot } = setup({ inbox: [waiting], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Write it yourself' }));
+
+    // Nothing is chosen for the learner, and they start at the choice.
+    const kinds = within(screen.getByRole('radiogroup', { name: 'Kind' })).getAllByRole('radio');
+    expect(kinds.map((kind) => (kind as HTMLInputElement).checked)).toEqual([false, false, false]);
+    await vi.waitFor(() => expect(document.activeElement).toBe(kinds[0]));
+    expect(screen.getByText('Choose the kind of card to write.')).toBeTruthy();
+    expect(screen.queryByText('The AI is busy.')).toBeNull();
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    // The automatic attempt starts meanwhile: the learner's choice stays, with no shimmer.
+    snapshot([item('a', { state: 'generating', attempts: 2 }, change)]);
+    expect(screen.queryByText('Writing the card')).toBeNull();
+    expect(document.activeElement).toBe(kinds[0]);
+
+    await user.click(screen.getByRole('radio', { name: 'Word or phrase' }));
+    const term = () => screen.getAllByRole('textbox', { name: 'Word or phrase' })[0];
+    await vi.waitFor(() => expect(document.activeElement).toBe(term()));
+    expect((term() as HTMLInputElement).value).toBe('meticulous');
+    await user.type(field('Meaning in simple English'), 'Very careful.');
+
+    await user.click(screen.getByRole('radio', { name: 'Question' }));
+    expect(field('Question').value).toBe('meticulous');
+    await user.click(screen.getByRole('radio', { name: 'Word or phrase' }));
+    expect(field('Meaning in simple English').value).toBe('Very careful.');
+  });
+
+  it('keeps the learner’s card when the AI’s draft arrives, and lets them choose either', async () => {
+    const waiting = failedQuestion({ retryAt: minutes(1), revision: 3 });
+    const { snapshot } = setup({ inbox: [waiting], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await writeQuestion(user);
+
+    // The automatic attempt succeeds, for the same draft: nothing of theirs is replaced.
+    const theirs: Proposal = {
+      kind: 'question',
+      content: QUESTION,
+      level: 'master',
+      topics: ['APIs'],
+      split: undefined,
+    };
+    snapshot([ready('a', { kind: 'question', text: asked }, theirs)]);
+    expect(await findShown('The AI has written a card too.')).toBeTruthy();
+    expect(announced()).toEqual(['The AI has written a card too.']);
+    expect(field('Short answer').value).toBe(QUESTION.summary);
+    expect(field('Key point 1').value).toBe(point);
+    // The AI's level and topics belong to its card.
+    expect(checked('Recognize')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'APIs' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: "Use the AI's card" }));
+    expect(screen.getByText("This is the AI's card. Your card is kept.")).toBeTruthy();
+    expect(screen.getByText(QUESTION.keyPoints[1] as string)).toBeTruthy();
+    expect(checked('Master')).toBe(true);
+    expect(pressed('APIs')).toBe('true');
+
+    await user.click(screen.getByRole('button', { name: 'Use your card' }));
+    expect(screen.getByText(point)).toBeTruthy();
+    expect(screen.queryByText(QUESTION.keyPoints[1] as string)).toBeNull();
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({ approved: { kind: 'question', content: written }, revision: 3 }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('shows the AI’s draft when it arrives before the learner picked a kind', async () => {
+    const { snapshot } = setup({
+      inbox: [item('a', { state: 'failed', error: 'quota', retryAt: minutes(1), revision: 3 })],
+      path: '/inbox/a',
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Write it yourself' }));
+    expect(screen.getByRole('radiogroup', { name: 'Kind' })).toBeTruthy();
+
+    snapshot([ready('a')]);
+    expect(await screen.findByRole('heading', { name: 'meticulous' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Kind' })).toBeNull();
+    expect(announced()).toEqual(['The card is ready.']);
+  });
+
+  it('drops the learner’s card when a new draft is asked for, as it drops edits', async () => {
+    const { snapshot } = setup({ inbox: [failedQuestion()], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await writeQuestion(user);
+
+    snapshot([item('a', { state: 'generating', revision: 3 }, { kind: 'question', text: asked })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Kind' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Short answer' })).toBeNull();
+  });
+
+  it('asks the AI about the card the learner wrote, and changes it', async () => {
+    setup({ inbox: [failedQuestion()], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await writeQuestion(user);
+    const changed = { ...written, notes: 'Changed as asked.' };
+    AI.ask.mockResolvedValue('An answer.');
+    AI.refine.mockResolvedValue({
+      kind: 'question',
+      content: changed,
+      level: 'master',
+      topics: [],
+      split: undefined,
+    });
+
+    const composer = screen.getByRole('textbox', { name: /Ask about this card/ });
+    await user.type(composer, 'Is it true?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(
+      await screen.findByText('An answer.', { selector: 'p:not(.visually-hidden)' }),
+    ).toBeTruthy();
+    expect(AI.ask).toHaveBeenCalledWith(
+      { kind: 'question', content: expect.objectContaining(written), question: 'Is it true?' },
+      expect.anything(),
+    );
+
+    await user.type(composer, 'Add a note.');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+    expect(await screen.findByText('Changed as asked.')).toBeTruthy();
+    // Sent with no suggestions of the AI's: the learner wrote this card.
+    expect(AI.refine).toHaveBeenCalledWith(
+      expect.objectContaining({
+        proposal: expect.objectContaining({ kind: 'question', level: 'recognize', topics: [] }),
+      }),
+      expect.anything(),
+    );
   });
 });
 

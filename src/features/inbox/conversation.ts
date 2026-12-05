@@ -38,7 +38,10 @@ export interface ConversationOptions {
   card: () => CardContent | undefined;
   /** The card tidied for approval; undefined while it needs a change. */
   checkedCard: () => CardContent | undefined;
-  /** The AI's draft, whose level and topics a change starts from. */
+  /**
+   * The AI's draft, whose level and topics a change starts from; none for a card the learner
+   * wrote themselves.
+   */
   proposal: () => Proposal | undefined;
   /** Takes the card the AI changed, with the parts that changed. */
   onChange: (card: CardContent, changed: ReadonlySet<string>) => void;
@@ -86,16 +89,20 @@ function newsOf(outcome: Outcome | { state: 'failed'; message: string }): string
   }
 }
 
-/** A draft of the same kind with other content, as `refine` takes it. */
-function proposalWith(base: Proposal, card: CardContent): Proposal {
-  const { level, topics } = base;
+/**
+ * The card as a draft, as `refine` takes it: with the AI's level and topics, or, for a card the
+ * learner wrote, with none suggested. A change keeps only the content (screens.md §6).
+ */
+function proposalWith(base: Proposal | undefined, card: CardContent): Proposal {
+  const level = base?.level ?? 'recognize';
+  const topics = base?.topics ?? [];
   switch (card.kind) {
     case 'vocab':
       return { kind: 'vocab', content: card.content, level, topics };
     case 'grammar':
       return { kind: 'grammar', content: card.content, level, topics };
     case 'question': {
-      const split = base.kind === 'question' ? base.split : undefined;
+      const split = base?.kind === 'question' ? base.split : undefined;
       return { kind: 'question', content: card.content, level, topics, split };
     }
   }
@@ -127,7 +134,7 @@ export function createConversation(options: ConversationOptions): Conversation {
   const call = async (mode: AskMode, words: string, signal: AbortSignal): Promise<Outcome> => {
     const card = mode === 'change' ? options.checkedCard() : options.card();
     const draft = options.proposal();
-    if (card === undefined || draft === undefined) throw new AiError('failed');
+    if (card === undefined) throw new AiError('failed');
     if (mode === 'ask') {
       const question = { kind: card.kind, content: card.content, question: words };
       const answer = await app.ai.ask(question, { signal });

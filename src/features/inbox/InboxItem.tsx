@@ -26,7 +26,7 @@ import {
   splitItem,
 } from '~/data/items';
 import type { Item, Topic } from '~/data/schemas';
-import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
+import { blankCard, type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
 import { type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
@@ -45,6 +45,7 @@ import styles from './InboxItem.module.css';
 const HANDLED = 'This item was handled on another device.';
 const MISSING = 'This item is no longer in the Inbox.';
 const READY = 'The card is ready.';
+const AI_TOO = 'The AI has written a card too.';
 const DISCARDED = 'Item discarded.';
 /** Undo runs once the toast is gone: a discarded item can still be restored. */
 const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
@@ -144,13 +145,36 @@ function ItemScreen(props: { id: string }) {
     },
     { equals: (a, b) => a === b || (a !== undefined && b !== undefined && sameContent(a, b)) },
   );
-  const card = () => edits() ?? draftCard();
+
+  // Write it yourself (screens.md §6): the card the learner writes when the AI could not. It
+  // stays on this screen, like edits, and is saved with Approve. A draft the AI writes later
+  // never replaces it: the learner chooses which card to keep, and the other one waits.
+  const [own, setOwn] = createSignal<OwnCard | null>(null, { ownedWrite: true });
+  // The learner chose the AI's card, which arrived after they started their own.
+  const [aiChosen, setAiChosen] = createSignal(false, { ownedWrite: true });
+  const ownCard = () => {
+    const mine = own();
+    return mine?.kind ? mine.cards[mine.kind] : undefined;
+  };
+  // Their card is the one on screen. Before they pick a kind there is nothing of theirs to keep,
+  // so a draft the AI writes then simply shows.
+  const writingOwn = () =>
+    own() !== null && !aiChosen() && (ownCard() !== undefined || draftCard() === undefined);
+  /** Which card shows when both exist: the learner's own, or the AI's that came after it. */
+  const both = (): 'own' | 'ai' | undefined => {
+    if (ownCard() === undefined || draftCard() === undefined) return undefined;
+    return aiChosen() ? 'ai' : 'own';
+  };
+  const card = () => (writingOwn() ? ownCard() : (edits() ?? draftCard()));
+  // The AI's level, topics and split belong to its card, not to one the learner wrote.
+  const suggestion = () => (writingOwn() ? undefined : proposal());
   // Checked as the editor checks it, so the hint names the field that Done goes to.
   const cardCheck = createMemo(() => {
     const shownCard = card();
     return shownCard ? checkContent(shownCard, app.settings().translationLanguages) : undefined;
   });
   const edited = () => {
+    if (writingOwn()) return true;
     const mine = edits();
     const theirs = draftCard();
     return mine !== null && theirs !== undefined && !sameContent(mine, theirs);
@@ -159,9 +183,54 @@ function ItemScreen(props: { id: string }) {
   const [changed, setChanged] = createSignal<ReadonlySet<string>>(new Set(), {
     ownedWrite: true,
   });
+  /** Puts a changed card on screen: the learner's own, or the AI's with their edits. */
+  const replaceCard = (next: CardContent) => {
+    const mine = own();
+    if (mine !== null && writingOwn()) {
+      setOwn({ kind: next.kind, cards: { ...mine.cards, [next.kind]: next } });
+    } else {
+      setEdits(next);
+    }
+  };
   const edit = (next: CardContent) => {
-    setEdits(next);
+    replaceCard(next);
     setChanged(new Set<string>());
+  };
+
+  /**
+   * Write it yourself: empty fields for the item's kind, the captured text in place. An item of
+   * no known kind waits for the learner to pick one.
+   */
+  const writeOwn = () => {
+    const item = shown();
+    if (item === undefined) return;
+    const kind = knownKind(item);
+    setOwn({ kind, cards: kind ? { [kind]: blankCard(kind, item.text) } : {} });
+    setAiChosen(false);
+    if (kind) setEditingCard(true);
+  };
+  /** Another kind for their card. What they wrote for the kind they leave is kept. */
+  const pickOwnKind = (kind: ItemKind) => {
+    const mine = own();
+    const item = shown();
+    if (mine === null || item === undefined || mine.kind === kind || changing()) return;
+    setOwn({ kind, cards: { [kind]: blankCard(kind, item.text), ...mine.cards } });
+    setChanged(new Set<string>());
+    setEditingCard(true);
+  };
+  /** Shows the other card, when the learner has written one and the AI has too. */
+  const switchCard = () => {
+    const mine = ownCard();
+    if (mine === undefined || draftCard() === undefined || working() !== null || changing()) {
+      return;
+    }
+    const toAi = !aiChosen();
+    setAiChosen(toAi);
+    setChanged(new Set<string>());
+    // The AI's card shows as a card. Theirs opens in its fields while it still needs a change,
+    // so no empty part shows as part of a card.
+    const unfinished = !checkContent(mine, app.settings().translationLanguages).ok;
+    setEditingCard(!toAi && unfinished);
   };
 
   // Ask the AI. A changed card is an edit like the learner's own, so it is saved with Approve;
@@ -172,9 +241,9 @@ function ItemScreen(props: { id: string }) {
       const check = cardCheck();
       return check?.ok ? check.card : undefined;
     },
-    proposal,
+    proposal: suggestion,
     onChange: (next, parts) => {
-      setEdits(next);
+      replaceCard(next);
       setChanged(parts);
       setEditingCard(false);
     },
@@ -238,7 +307,7 @@ function ItemScreen(props: { id: string }) {
 
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
-  const level = (): Level => levelChoice() ?? proposal()?.level ?? 'recognize';
+  const level = (): Level => levelChoice() ?? suggestion()?.level ?? 'recognize';
   const [topicChoice, setTopicChoice] = createSignal<ReadonlySet<string> | null>(null, {
     ownedWrite: true,
   });
@@ -265,6 +334,8 @@ function ItemScreen(props: { id: string }) {
       setLevelChoice(null);
       setTopicChoice(null);
       setEdits(null);
+      setOwn(null);
+      setAiChosen(false);
       setEditingCard(false);
       setChanged(new Set<string>());
       setRelated(new Set<string>());
@@ -283,7 +354,7 @@ function ItemScreen(props: { id: string }) {
   const announcement = () => {
     if (presence() === 'handled') return HANDLED;
     if (presence() === 'missing') return MISSING;
-    if (cardReady()) return READY;
+    if (cardReady()) return both() === 'own' ? AI_TOO : READY;
     return changedElsewhere() ? CHANGED : '';
   };
   const topicChoices = createMemo((): TopicChoice[] => {
@@ -295,7 +366,7 @@ function ItemScreen(props: { id: string }) {
     // Suggested and new ones first: they start pressed. Then the learner's other topics. A
     // name that matches one of theirs (domain/topics.ts) shows as theirs.
     const theirs = topicsByKey(app.topics());
-    for (const name of [...(proposal()?.topics ?? []), ...newTopics()]) {
+    for (const name of [...(suggestion()?.topics ?? []), ...newTopics()]) {
       add(theirs.get(topicKey(name))?.name ?? name);
     }
     for (const topic of app.topics()) add(topic.name);
@@ -305,7 +376,7 @@ function ItemScreen(props: { id: string }) {
     const names = new Map(app.topics().map((topic) => [topic.id, topic.name]));
     const kept = (shown()?.topicIds ?? []).flatMap((id) => names.get(id) ?? []);
     const chosen =
-      topicChoice() ?? [...(proposal()?.topics ?? []), ...kept, ...newTopics()].map(topicKey);
+      topicChoice() ?? [...(suggestion()?.topics ?? []), ...kept, ...newTopics()].map(topicKey);
     // Only topics on screen count: one deleted on another device is neither shown nor saved.
     const shownKeys = new Set(topicChoices().map((topic) => topic.key));
     return new Set([...chosen].filter((key) => shownKeys.has(key)));
@@ -429,7 +500,7 @@ function ItemScreen(props: { id: string }) {
 
   /** The parts the AI proposes for a question that asks several things. */
   const splitParts = () => {
-    const ready = proposal();
+    const ready = suggestion();
     return ready?.kind === 'question' ? ready.split : undefined;
   };
 
@@ -606,6 +677,11 @@ function ItemScreen(props: { id: string }) {
                 retrying={working() === 'restart'}
                 online={app.online()}
                 onRetry={() => void draftAgain()}
+                own={writingOwn() ? { kind: own()?.kind ?? null } : undefined}
+                onWriteOwn={writeOwn}
+                onOwnKind={pickOwnKind}
+                both={both()}
+                onSwitch={switchCard}
               >
                 <Show when={splitParts()}>
                   {(parts) => (
@@ -628,10 +704,10 @@ function ItemScreen(props: { id: string }) {
                   online={app.online()}
                 />
               </Show>
-              <Show when={proposal()}>
-                {(ready) => (
+              <Show when={card()}>
+                {(shownCard) => (
                   <DecideChoices
-                    kind={ready().kind}
+                    kind={shownCard().kind}
                     level={level()}
                     onLevel={setLevelChoice}
                     topics={topicChoices()}
@@ -654,6 +730,15 @@ function ItemScreen(props: { id: string }) {
       </Switch>
     </div>
   );
+}
+
+/**
+ * The card the learner writes themselves. `kind` is null until they pick one; `cards` keeps
+ * what they wrote for each kind they tried, so going back to one loses nothing.
+ */
+interface OwnCard {
+  kind: ItemKind | null;
+  cards: Partial<Record<ItemKind, CardContent>>;
 }
 
 /** The item is not here to process: say why, and lead back to the list. */

@@ -30,3 +30,7 @@ The learner keeps three kinds of things: vocabulary, grammar rules and study que
 - The exercise logic is simple and fully testable: kind × level × stability → exercise.
 - A new kind (for example a Quran passage) is a deliberate change: a new schema, prompt, templates and an ADR.
 - Changing an item's level adds or suspends the `recall` card and updates retention. Existing review history is kept.
+
+## Notes
+
+- 2026-12-05: a level's memory target now applies from each card's next review. A grade uses the target the item's level has in Settings at that moment, and stores it as the card's `retention`. Changing the level, or the target in Settings, does not rewrite existing cards, but their next review uses the new target (learning-model.md §4). The consequence above still holds in effect: the new level's target applies from the next review.

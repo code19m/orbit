@@ -73,7 +73,7 @@ So only items the learner wants to *use* pay the cost of the second direction.
 
 **Why desired retention.** It is the probability of recall at which FSRS schedules the next review. A higher target means shorter intervals, more reviews and stronger memory. Mapping levels to retention makes "priority" a real scheduling input, not a label. The learner can change both defaults in Settings.
 
-**When a target changes.** Each review uses the target that the item's level has at that moment. So a new target in Settings, or a new level for an item, applies to every card of that level **from the card's next review**: the interval after that review follows the new target. Due dates do not move at once; moving them all together could bring many reviews on one day. Each card stores the target its last review used.
+**When a target changes.** Each review uses the Settings target for the level the item had when the session started. So a new target in Settings, or a new level for an item, applies to every card of that level **from the card's next review**: the interval after that review follows the new target. Due dates do not move at once; moving them all together could bring many reviews on one day. Each card stores the target its last review used.
 
 ## 5. How scheduling works (FSRS)
 

@@ -109,7 +109,7 @@ export const CardFieldsSchema = v.object({
   siblingKey: id,
   topicIds,
   suspended: v.boolean(),
-  /** Desired retention, from the item's level. */
+  /** The memory target the card's last review used (learning-model.md §4). */
   retention: v.pipe(v.number(), v.minValue(0), v.maxValue(1)),
   /** Index of the next example or prompt (encoding variability). */
   rotation: count,

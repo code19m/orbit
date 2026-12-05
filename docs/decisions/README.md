@@ -24,7 +24,7 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0004](0004-firebase-only-backend.md) | Firebase as the only backend | Accepted |
 | [0005](0005-gemini-via-firebase-ai-logic.md) | Gemini through Firebase AI Logic on the Spark plan | Accepted |
 | [0006](0006-fsrs-two-button-grading.md) | FSRS scheduling with two-button grading | Accepted |
-| [0007](0007-items-cards-levels.md) | Items, cards and two learning levels | Accepted |
+| [0007](0007-items-cards-levels.md) | Items, cards and two learning levels | Accepted, amended by 0017 |
 | [0008](0008-online-only.md) | Assume a connection, and draft in the open app | Accepted, amended by 0015 and 0016 |
 | [0009](0009-allowlist-access.md) | Access through an allowlist | Accepted |
 | [0010](0010-css-tokens-kobalte.md) | CSS design tokens and unstyled Kobalte primitives | Accepted |
@@ -34,6 +34,7 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0014](0014-native-select.md) | Use the browser's own select for long lists (amends 0010) | Accepted |
 | [0015](0015-library-search-follows-every-item.md) | Library search follows every item of a state while it needs it (amends 0008) | Accepted |
 | [0016](0016-first-grade-wins.md) | Keep the first grade when two devices grade the same card (amends 0008) | Accepted |
+| [0017](0017-memory-target-applies-from-next-review.md) | Apply a changed memory target from each card's next review (amends 0007) | Accepted |
 
 ## Template
 

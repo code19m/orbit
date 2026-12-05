@@ -1,0 +1,89 @@
+import type { Card, Item, KindContent } from '~/data/schemas';
+import { exerciseFor } from '~/domain/exercise';
+import { type Exercise, type ItemKind, Rating, type Template } from '~/domain/model';
+import type { Schedule } from '~/domain/scheduler';
+
+/**
+ * One showing of a card in a session: the card, its item's content and the exercise for its
+ * memory strength (learning-model.md §8). A card graded Forgot comes back as a new turn.
+ */
+export type Turn = KindContent & { card: Card; exercise: Exercise };
+
+/** The kind of item each card template practises (architecture.md §3, Card). */
+const KIND_OF: Readonly<Record<Template, ItemKind>> = {
+  recognize: 'vocab',
+  recall: 'vocab',
+  apply: 'grammar',
+  answer: 'question',
+};
+
+/**
+ * The turn for a card, or null when its item cannot be practised: it is gone, no longer
+ * active (archived on another device), its content cannot be read, or it is of another kind.
+ */
+export function turnFor(card: Card, item: Item | undefined): Turn | null {
+  if (item?.status !== 'active' || item.content === null || item.kind !== KIND_OF[card.template]) {
+    return null;
+  }
+  const exercise = exerciseFor(card.template, card.fsrs.stability);
+  switch (item.kind) {
+    case 'vocab':
+      return { kind: item.kind, content: item.content, card, exercise };
+    case 'grammar':
+      return { kind: item.kind, content: item.content, card, exercise };
+    case 'question':
+      return { kind: item.kind, content: item.content, card, exercise };
+  }
+}
+
+/**
+ * The turn for a card graded Forgot, when it comes back: its new schedule, the next example
+ * (the stored rotation moved on with the review), and the exercise for its new strength.
+ */
+export function again(turn: Turn, schedule: Schedule): Turn {
+  const card = { ...turn.card, fsrs: schedule, rotation: turn.card.rotation + 1 };
+  return { ...turn, card, exercise: exerciseFor(card.template, schedule.stability) };
+}
+
+/** What the learner calls the card: the word, the rule or the question. */
+export function titleOf(turn: KindContent): string {
+  switch (turn.kind) {
+    case 'vocab':
+      return turn.content.term;
+    case 'grammar':
+      return turn.content.title;
+    case 'question':
+      return turn.content.question;
+  }
+}
+
+/** One stored grade. */
+export interface Graded {
+  cardId: string;
+  title: string;
+  rating: Rating;
+}
+
+export interface Outcome {
+  /** Cards graded at least once. */
+  cards: number;
+  /** Cards graded Remembered the first time they were shown. */
+  remembered: number;
+  /** Titles of the cards graded Forgot the first time, in the order they were shown. */
+  forgot: string[];
+}
+
+/**
+ * The numbers for the summary (screens.md §7). A card that came back after Forgot counts
+ * once, by its first grade, so the cards remembered and forgotten add up to the cards.
+ */
+export function outcomeOf(grades: readonly Graded[]): Outcome {
+  const first = new Map<string, Graded>();
+  for (const grade of grades) if (!first.has(grade.cardId)) first.set(grade.cardId, grade);
+  const cards = [...first.values()];
+  return {
+    cards: cards.length,
+    remembered: cards.filter((card) => card.rating === Rating.Remembered).length,
+    forgot: cards.filter((card) => card.rating === Rating.Forgot).map((card) => card.title),
+  };
+}

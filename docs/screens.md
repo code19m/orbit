@@ -112,7 +112,13 @@ The item is processed on one screen, top to bottom:
 
 ## 7. Practice (`/practice?topic=`)
 
-A focus screen: the route line on top (DESIGN.md, the signature element), the card in the middle, actions at the bottom within thumb reach.
+A focus screen: the route line on top (DESIGN.md, the signature element), the card in the middle, actions at the bottom within thumb reach. **Stop** sits before the route line, with the count ("3 of 12") after it.
+
+**Starting.** Today's **Start** opens `/practice`; `?topic=<id>` keeps to one topic and `?ahead=1` is Practise ahead. Nothing else is handed over: Practice builds the session from the same lists with the same rules and Today's time (`buildPlan` in `features/practice`), so it is the session Today showed, unless the lists changed in between: a card fell due on the next minute, or a card was graded or its item archived on another device. One difference: when big sibling groups fill the first page of new cards, so that the plan runs out of new cards before it runs out of time or reaches the new-card limit, Practice reads further pages (architecture.md §3, read budget), so the session can have more new cards than Today showed. Practise ahead reads its cards from the server, so without a connection it cannot start (below) instead of starting with only the few cards the device holds. It then reads the items of the chosen cards once, from the server, so every card shows its item's current content; a card whose item was archived meanwhile is left out.
+
+- While it builds, a skeleton in the card's shape shows, with **Today** to leave.
+- Nothing left to practise: "Nothing to practise now." with **Back to Today**.
+- It cannot start: "Could not start the session. Check your connection and try again." with **Try again**. Opened without a connection, it says so at once instead of waiting. When the connection returns, it starts by itself: it shows the loading state and, while Firestore reconnects, tries again after 1, 2, 4 and 8 seconds. If every try fails, this state shows again.
 
 **Each card** follows learning-model.md §8:
 
@@ -120,18 +126,23 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 |---|---|---|---|
 | Recognize | The word in a sentence (rotating example) | Thinks of the meaning, then **Show answer** (Space) | Definition, translations, IPA; **Forgot** (1) · **Remembered** (2) |
 | Recall | Definition and the first translation | Thinks of the word, **Show answer** | The word, IPA with play; grade |
-| Fill the gap | A gap sentence | Types (or speaks) the missing words, **Check** (Enter) | Correct, "Accepted, check the spelling", or the right answer; graded automatically, **Continue** |
-| Use it in a sentence | The word and its meaning | Writes a sentence, **Check** | The AI's verdict, correction and explanation; graded automatically. If the check fails, the card falls back to fill the gap |
-| Apply (grammar) | A practice prompt (rotating) | Thinks or types, **Show answer** | The answer and explanation; grade |
+| Fill the gap | A gap sentence | Types (or speaks) the missing words, **Check** (Enter) | "Correct.", "Accepted, check the spelling.", or "Not correct." with the right answer; graded automatically, **Continue** (Enter) |
+| Use it in a sentence | The word and its meaning | Writes a sentence, **Check** (Enter) | The AI's verdict ("Correct.", "Almost correct.", "Not correct."), correction and explanation; graded automatically. If the check fails: "Could not check your sentence. Fill the gap instead." and the card becomes fill the gap |
+| Apply (grammar) | A practice prompt (rotating) | Thinks or types (optional; Enter in the field shows the answer), **Show answer** | What they typed, the answer and explanation; grade |
 | Answer (question) | The question | Answers from memory, **Show answer** | Summary and key points; grade |
 
-- The card above the answer has a heading of its own on the screen, such as the exercise's instruction: the card's title (the word, the rule or the question) can be the answer, so the card view leaves it out until then.
+- The card above the answer has a heading of its own on the screen, the exercise's instruction: "What does it mean in this sentence?", "Which word or phrase has this meaning?", "Fill the gap", "Use it in a sentence", "Use the rule", "Answer from memory". The card's title (the word, the rule or the question) can be the answer, so the card view leaves it out until then.
+- A new card starts with focus in its answer field, or on its heading, so the keys work at once. Answer fields have the microphone, and nothing changes or marks what is typed: no spelling marks, autocorrect, automatic capitals or suggestions.
 - Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
-- A card graded Forgot comes back after at least three other cards.
-- **Stop** (Escape) ends the session at once and shows the summary; unfinished cards stay due.
-- Losing the connection pauses the session with the banner; it continues where it was.
+- A grade is stored before the next card shows. While it saves, its button is busy and a second press does nothing. A failed save shows "Could not save. Try again." and the card stays on screen to grade again; it is never skipped. Saving again never stores the grade twice.
+- A card practised on another device after the session started is skipped: the grade is not stored, "This card was practised on another device, so it is skipped here." shows, and the summary does not count it (learning-model.md §6). A card that is gone or damaged in storage is skipped the same way, with "This card could not be read, so it is skipped."; a damaged one is reported in the console once.
+- When a grade is saved again after a lost answer, the grade stored first stands, also when the other button was pressed the second time; the summary and relearning follow it.
+- A card graded Forgot comes back after at least three other cards (at once, when fewer are left), with its next example.
+- **Stop** (Escape, also while typing an answer) ends the session at once and shows the summary; unfinished cards stay due. A grade still saving when the learner stops counts in the summary; if it then fails, "Could not save. Try again." shows and the card stays due.
+- When the session length has passed, the card in progress finishes, then the summary shows (learning-model.md §7).
+- Losing the connection pauses the session with the banner: grading and the sentence check wait, and the line under the actions says "No connection. Saving needs the internet." (or "Checking"). It continues where it was.
 
-**Summary:** "Session done." The numbers in plain words ("14 cards. You remembered 11."), the time, and the cards graded Forgot as a short list. Actions: **Practise more** (primary, if anything is left), **Done** (back to Today). No praise, no score colours.
+**Summary:** "Session done." The numbers in plain words ("14 cards. You remembered 11.", or "No cards were graded."), the time ("It took 8 minutes.", "It took less than a minute."), and the cards graded Forgot as a short list, "Forgot this time". A card that came back counts once, by its first grade. Actions: **Practise more** (primary, if the next session would have cards; it leaves out the cards practised in this sitting and their siblings, and a card whose grade is still saving), **Done** (back to Today). No praise, no score colours.
 
 ## 8. Library
 
@@ -189,7 +200,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
 - A letter shortcut also works when another keyboard layout (such as Cyrillic) is active: the key at the letter's place on a Latin keyboard counts.
-- None fires while typing in a field, working in a menu or list, or in an open sheet; ⌘K / Ctrl+K follows the same rule. A focused checkbox, radio button or slider does not count as a field: it uses only Space and the arrow keys. The app-wide shortcuts take their keys before a screen sees them, so the S of G then S opens Settings and does not also start a session on Today.
+- None fires while typing in a field, working in a menu or list, or in an open sheet; ⌘K / Ctrl+K follows the same rule. Escape and ⌘/Ctrl+Enter are the exceptions in a field (§1): on Practice, Escape stops and Enter or ⌘/Ctrl+Enter checks the answer. A focused checkbox, radio button or slider does not count as a field: it uses only Space and the arrow keys. The app-wide shortcuts take their keys before a screen sees them, so the S of G then S opens Settings and does not also start a session on Today.
 
 ## 11. Messages
 
@@ -205,6 +216,10 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | No microphone | "No microphone was found." |
 | Nothing heard | "Nothing was heard. Try again a little closer to the microphone." |
 | Save failed | "Could not save. Try again." |
+| Session could not start | "Could not start the session. Check your connection and try again." |
+| Card practised on another device | "This card was practised on another device, so it is skipped here." |
+| Card gone or damaged | "This card could not be read, so it is skipped." |
+| Sentence check failed | "Could not check your sentence. Fill the gap instead." |
 | Export failed | "Could not export your data. Try again." |
 | Sign-out failed | "Could not sign out. Try again in a moment." |
 | Voice sample failed | "Could not play the sample. Try another voice." |

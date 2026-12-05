@@ -1,5 +1,13 @@
-import { doc, getDocFromServer, writeBatch } from 'firebase/firestore';
-import { describe, expect, it } from 'vitest';
+import {
+  deleteDoc,
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { describe, expect, it, vi } from 'vitest';
 import { PartialSaveError } from '~/data/batch';
 import {
   cardsAhead,
@@ -9,8 +17,15 @@ import {
   newCardsStream,
 } from '~/data/cards';
 import { exportData } from '~/data/export';
-import { approveItem, captureItem, setTopics } from '~/data/items';
-import { recentReviews, recordReview } from '~/data/reviews';
+import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
+import {
+  CardUnavailableError,
+  newReviewId,
+  ReviewedElsewhereError,
+  type ReviewInput,
+  recentReviews,
+  recordReview,
+} from '~/data/reviews';
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { userRef } from '~/data/store';
@@ -61,26 +76,35 @@ async function approvedCard(): Promise<Card> {
   return (await storedCards(store(), id)).recognize as Card;
 }
 
+/** A grade of `card`, as a session sends it. */
+function review(card: Card, change: Partial<ReviewInput> = {}): ReviewInput {
+  return {
+    reviewId: newReviewId(store()),
+    card,
+    rating: Rating.Remembered,
+    exercise: 'recognize',
+    elapsedMs: 1,
+    sessionId: 's',
+    device: 'desktop',
+    ...change,
+  };
+}
+
 describe('reviews', () => {
   it('stores the new schedule and the review log entry together', async () => {
     const card = await approvedCard();
     const scheduler = await schedulers.get(card.retention);
-    const input = {
-      card,
-      rating: Rating.Remembered,
-      exercise: 'recognize' as const,
-      elapsedMs: 7_400.6,
-      sessionId: 'session-1',
-      device: 'mobile' as const,
-    };
-    const schedule = await recordReview(store(), input, scheduler, later(1));
+    const input = review(card, { elapsedMs: 7_400.6, sessionId: 'session-1', device: 'mobile' });
+    const { rating, schedule } = await recordReview(store(), input, scheduler, later(1));
 
+    expect(rating).toBe(Rating.Remembered);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
       rotation: 1,
       fsrs: { reps: 1, dueAt: schedule.dueAt },
     });
     expect(await recentReviews(store())).toMatchObject([
       {
+        id: input.reviewId,
         cardId: card.id,
         itemId: card.itemId,
         rating: 3,
@@ -94,20 +118,111 @@ describe('reviews', () => {
     ]);
   });
 
+  it('writes nothing when the card was reviewed after the session read it', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    // Another device grades the card first.
+    const first = await recordReview(store(), review(card), scheduler, later(1));
+
+    // This session still has the card as it was before that review.
+    await expect(
+      recordReview(store(), review(card, { rating: Rating.Forgot }), scheduler, later(2)),
+    ).rejects.toBeInstanceOf(ReviewedElsewhereError);
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      rotation: 1,
+      fsrs: { reps: 1, dueAt: first.schedule.dueAt, lastReviewAt: later(1) },
+    });
+    expect(await recentReviews(store())).toHaveLength(1);
+
+    // With the card as stored now, the grade is saved.
+    const now = (await storedCards(store(), card.itemId)).recognize as Card;
+    await recordReview(store(), review(now, { rating: Rating.Forgot }), scheduler, later(3));
+    expect(await recentReviews(store())).toHaveLength(2);
+  });
+
+  it('writes nothing when a device whose clock is behind reviewed the card meanwhile', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    await recordReview(store(), review(card), scheduler, later(10));
+    const read = (await storedCards(store(), card.itemId)).recognize as Card;
+
+    // Another device, whose clock is 5 minutes behind, grades the card. Its review counts as
+    // made at the last one, so lastReviewAt stays as this session read it.
+    await recordReview(store(), review(read), scheduler, later(5));
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      fsrs: { reps: 2, lastReviewAt: later(10) },
+    });
+
+    await expect(
+      recordReview(store(), review(read, { rating: Rating.Forgot }), scheduler, later(11)),
+    ).rejects.toBeInstanceOf(ReviewedElsewhereError);
+    expect(await recentReviews(store())).toHaveLength(2);
+  });
+
+  it('stores a grade once when it is saved again after a lost answer', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    const input = review(card);
+    const saved = await recordReview(store(), input, scheduler, later(1));
+
+    // Sent again a minute later with the card as the session had it, and the other button:
+    // the stored grade stands, and the session goes on with it.
+    const again = { ...input, rating: Rating.Forgot };
+    expect(await recordReview(store(), again, scheduler, later(2))).toEqual({
+      rating: Rating.Remembered,
+      schedule: saved.schedule,
+    });
+    expect(await recentReviews(store())).toHaveLength(1);
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      rotation: 1,
+      fsrs: { reps: 1, lastReviewAt: later(1) },
+    });
+  });
+
+  it('keeps a stored grade when its card was deleted before the answer came back', async () => {
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    const input = review(card);
+    await recordReview(store(), input, scheduler, later(1));
+    // Another device deleted the item, and its cards, before this one saved again.
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), `users/alice/cards/${card.id}`));
+    });
+
+    const again = { ...input, rating: Rating.Forgot };
+    expect(await recordReview(store(), again, scheduler, later(2))).toMatchObject({
+      rating: Rating.Remembered,
+    });
+    expect(await recentReviews(store())).toHaveLength(1);
+  });
+
+  it('writes nothing for a card that is gone or damaged, and says so', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const card = await approvedCard();
+    const scheduler = await schedulers.get(card.retention);
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `users/alice/cards/${card.id}`), { fsrs: 'damaged' });
+    });
+    const gone = { ...card, id: 'gone-recognize', itemId: 'gone' };
+
+    for (const unreadable of [card, gone]) {
+      await expect(
+        recordReview(store(), review(unreadable), scheduler, later(1)),
+      ).rejects.toBeInstanceOf(CardUnavailableError);
+    }
+    expect(await recentReviews(store())).toEqual([]);
+    // Damaged data is reported once, by the read; a deleted card is not damaged.
+    expect(consoleError).toHaveBeenCalledOnce();
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`cards/${card.id}`));
+    consoleError.mockRestore();
+  });
+
   it('follows new cards apart from due ones; a reviewed card leaves the new cards', async () => {
     const card = await approvedCard();
     expect(ids(await nextValue(newCardsStream(store())))).toEqual([card.id]);
     expect(await nextValue(dueCardsStream(store(), later(60)))).toEqual([]);
     const scheduler = await schedulers.get(card.retention);
-    const input = {
-      card,
-      rating: Rating.Remembered,
-      exercise: 'recognize' as const,
-      elapsedMs: 1,
-      sessionId: 's',
-      device: 'desktop' as const,
-    };
-    await recordReview(store(), input, scheduler, NOW);
+    await recordReview(store(), review(card), scheduler, NOW);
     expect(await nextValue(newCardsStream(store()))).toEqual([]);
     // Graded Remembered as a new card: due again in 10 minutes.
     expect(await nextValue(dueCardsStream(store(), later(5)))).toEqual([]);
@@ -143,6 +258,27 @@ describe('reviews', () => {
     ]);
     expect(ids(await cardsAhead(store(), NOW, { topicId: 't1', max: 1 }))).toEqual(['c-recognize']);
     expect(await cardsAhead(store(), NOW, { topicId: 't2' })).toEqual([]);
+  });
+
+  it('reads cards ahead from the server when asked, so offline it fails instead', async () => {
+    await seed({
+      'cards/a-recognize': storedCard({
+        itemId: 'a',
+        siblingKey: 'a',
+        fsrs: schedule({ state: 2, dueAt: later(30) }),
+      }),
+    });
+    await disableNetwork(store().db);
+    try {
+      // The cache answers, with what it happens to hold.
+      await expect(cardsAhead(store(), NOW)).resolves.toBeInstanceOf(Array);
+      await expect(cardsAhead(store(), NOW, { fromServer: true })).rejects.toMatchObject({
+        code: 'unavailable',
+      });
+    } finally {
+      await enableNetwork(store().db);
+    }
+    expect(ids(await cardsAhead(store(), NOW, { fromServer: true }))).toEqual(['a-recognize']);
   });
 
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {
@@ -231,6 +367,29 @@ describe('reviews', () => {
       'y-recognize',
       'x-recognize',
     ]);
+  });
+});
+
+describe('items for practice', () => {
+  it('reads the items of a session from the server, in groups, leaving out missing ones', async () => {
+    // More ids than one `in` filter takes, so the read is split into groups.
+    const itemIds = Array.from({ length: 32 }, (_, n) => `i${String(n).padStart(2, '0')}`);
+    const docs: Record<string, Record<string, unknown>> = {
+      // A status no item can have: the parser leaves it out.
+      'items/broken': activeItem({ siblingKey: 'broken', status: 'lost' }),
+    };
+    for (const itemId of itemIds) {
+      docs[`items/${itemId}`] = activeItem({ siblingKey: itemId, content: vocabContent() });
+    }
+    await seed(docs);
+
+    const items = await readItems(store(), [...itemIds, 'missing', 'broken', 'i00']);
+    expect(items.map((item) => item.id).sort()).toEqual(itemIds);
+    expect(items.find((item) => item.id === 'i31')).toMatchObject({
+      kind: 'vocab',
+      content: { term: 'regard' },
+    });
+    expect(await readItems(store(), [])).toEqual([]);
   });
 });
 

@@ -194,7 +194,28 @@ describe('planSession', () => {
     expect(plan([card('later', { r: 0.9, due: new Date(now.getTime() + 1) })])).toEqual({
       cards: [],
       seconds: 0,
+      end: 'cards',
     });
+  });
+
+  it('says what ended it, so a caller knows when more new cards could help', () => {
+    const fresh = (count: number) =>
+      Array.from({ length: count }, (_, i) => card(`new-${i}`, { approved: count - i }));
+    // 5 min = 300 s, a new recognize card takes 16 s: 18 fit.
+    expect(plan(fresh(30), { minutes: 5, newCards: 20 }).end).toBe('time');
+    expect(plan([card('due', { r: 0.5 })], { minutes: 5, estimate: () => 200 }).end).toBe('cards');
+    expect(
+      plan([card('a', { r: 0.1 }), card('b', { r: 0.2 }), card('new')], {
+        minutes: 5,
+        estimate: () => 200,
+      }).end,
+    ).toBe('time');
+    expect(plan(fresh(5), { newCards: 3 }).end).toBe('new-cards');
+    expect(plan(fresh(3), { newCards: 3 }).end).toBe('new-cards');
+    expect(plan(fresh(3), { newCards: 0 }).end).toBe('new-cards');
+    // Siblings use up the candidates without reaching a limit.
+    const siblings = [card('s1', { sibling: 'g' }), card('s2', { sibling: 'g' })];
+    expect(plan(siblings).end).toBe('cards');
   });
 });
 
@@ -255,6 +276,16 @@ describe('planAhead', () => {
     });
     expect(ids(result)).toEqual(['soon', 'later']);
     expect(result.seconds).toBe(20);
+    expect(result.end).toBe('cards');
+    const short = planAhead([later, soon], {
+      now,
+      minutes: 0,
+      newCards: 10,
+      retrievability: (schedule) => recall.get(schedule) as number,
+      estimate: () => 10,
+    });
+    expect(ids(short)).toEqual(['soon']);
+    expect(short.end).toBe('time');
   });
 });
 

@@ -10,15 +10,13 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import { cardsAhead, newCardsStream } from '~/data/cards';
+import { cardsAhead } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
-import { live, type Source } from '~/data/live';
-import type { Card } from '~/data/schemas';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { buildPlan, mixLabel, sizeLabel } from '~/features/practice';
+import { buildPlan, createFreshCards, mixLabel, sizeLabel } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
@@ -32,12 +30,6 @@ import {
   showToast,
 } from '~/ui';
 import styles from './Today.module.css';
-
-/** No topic chosen: the app-wide list of new cards is used instead. */
-const NO_CARDS: Source<Card[]> = (next) => {
-  next([]);
-  return () => {};
-};
 
 /** True when a key press is typing, not a shortcut (screens.md §1, Focus and keyboard). */
 function isTyping(event: KeyboardEvent): boolean {
@@ -61,12 +53,7 @@ function SessionCard() {
   const navigate = useNavigate();
   const [topicId, setTopicId] = createSignal<string | undefined>(undefined);
 
-  // A topic's new cards come from their own query: the app-wide list holds only the oldest.
-  const topicFresh = live(() => {
-    const id = topicId();
-    return id === undefined ? NO_CARDS : newCardsStream(app.store, id);
-  });
-  const fresh = () => (topicId() === undefined ? app.practice.fresh() : topicFresh());
+  const fresh = createFreshCards(app, topicId);
   const plan = createMemo(() =>
     buildPlan({
       cards: [...app.practice.due(), ...fresh()],

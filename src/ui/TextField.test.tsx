@@ -35,4 +35,26 @@ describe('TextField', () => {
     expect(describedBy).toContain('Write a word first.');
     expect(screen.queryByText('One word or a short phrase.')).toBeNull();
   });
+
+  it('turns off spelling marks and phone keyboard changes when asked, in both forms', () => {
+    const off = { spellcheck: false, autocorrect: 'off', autocapitalize: 'none' } as const;
+    renderTest(() => (
+      <>
+        <TextField label="Answer" value="" onChange={() => {}} {...off} />
+        <TextField label="Sentence" value="" onChange={() => {}} {...off} multiline />
+        <TextField label="Note" value="" onChange={() => {}} />
+      </>
+    ));
+
+    for (const name of ['Answer', 'Sentence']) {
+      const field = screen.getByRole('textbox', { name });
+      expect(field.getAttribute('spellcheck')).toBe('false');
+      expect(field.getAttribute('autocorrect')).toBe('off');
+      expect(field.getAttribute('autocapitalize')).toBe('none');
+    }
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    for (const attribute of ['spellcheck', 'autocorrect', 'autocapitalize']) {
+      expect(note.hasAttribute(attribute)).toBe(false);
+    }
+  });
 });

@@ -13,6 +13,10 @@ export const routes = defineRoutes([
     path: '/capture',
     component: lazy(() => import('~/features/capture'), { export: 'ShareTarget' }),
   },
+  {
+    path: '/practice',
+    component: lazy(() => import('~/features/practice'), { export: 'Practice' }),
+  },
   { path: '/inbox', component: lazy(() => import('~/features/inbox'), { export: 'Inbox' }) },
   {
     path: '/inbox/:id',

@@ -1,0 +1,62 @@
+/*
+ * Practice (screens.md §7), a focus screen: the route line on top, the card in the middle, the
+ * actions at the bottom. The page fills the height the frame leaves, so the actions sit at the
+ * bottom of the screen even when the card is short.
+ */
+
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+}
+
+/* The ghost button's icon lines up with the card's edge. */
+.exit {
+  flex-shrink: 0;
+  margin-inline-start: calc(var(--space-3) * -1);
+}
+
+.route {
+  flex: 1;
+  min-width: 0;
+}
+
+.count {
+  flex-shrink: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.skeletonCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+@media (min-width: 40rem) {
+  .skeletonCard {
+    padding: var(--space-8);
+  }
+}
+
+.skeletonAction {
+  margin-top: auto;
+}

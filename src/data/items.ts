@@ -1,6 +1,8 @@
 import {
   type DocumentReference,
   doc,
+  documentId,
+  getDocsFromServer,
   onSnapshot,
   orderBy,
   query,
@@ -43,6 +45,29 @@ export function itemsStream(store: UserStore, status: Item['status']): Source<It
 export function itemStream(store: UserStore, itemId: string): Source<Item | null> {
   return (next, error) =>
     onSnapshot(itemRef(store, itemId), (snapshot) => next(readDoc(snapshot, parseItem)), error);
+}
+
+/** Firestore's `in` filter compares with at most 30 values. */
+const IN_LIMIT = 30;
+
+/**
+ * The items with these ids, read once, for the cards of a practice session. An id with no
+ * item, or a damaged one, is left out. The read goes to the server and fails without it, so
+ * a session never starts from a partial copy in the cache (ADR 0008).
+ */
+export async function readItems(store: UserStore, itemIds: readonly string[]): Promise<Item[]> {
+  const ids = [...new Set(itemIds)];
+  const groups = Array.from({ length: Math.ceil(ids.length / IN_LIMIT) }, (_, index) =>
+    ids.slice(index * IN_LIMIT, (index + 1) * IN_LIMIT),
+  );
+  const snapshots = await Promise.all(
+    groups.map((group) =>
+      getDocsFromServer(query(itemsRef(store), where(documentId(), 'in', group))),
+    ),
+  );
+  return snapshots.flatMap((snapshot) =>
+    snapshot.docs.flatMap((item) => readDoc(item, parseItem) ?? []),
+  );
 }
 
 export interface Capture {

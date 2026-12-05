@@ -44,13 +44,13 @@ export function buildPlan(input: PlanInput, mode: 'due' | 'ahead' = 'due'): Plan
 }
 
 /** "16 cards · about 10 min". */
-export function sizeLabel(plan: SessionPlan): string {
+export function sizeLabel(plan: Pick<SessionPlan, 'cards' | 'seconds'>): string {
   const count = plan.cards.length;
   return `${count} ${count === 1 ? 'card' : 'cards'} · about ${displayMinutes(plan.seconds)} min`;
 }
 
 /** "12 to review, 4 new"; a part that is zero is left out. */
-export function mixLabel(plan: Plan): string {
+export function mixLabel(plan: Pick<Plan, 'reviews' | 'fresh'>): string {
   const parts = [
     plan.reviews > 0 ? `${plan.reviews} to review` : '',
     plan.fresh > 0 ? `${plan.fresh} new` : '',

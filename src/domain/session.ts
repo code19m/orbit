@@ -34,10 +34,18 @@ export interface SessionOptions {
   estimate: (exercise: Exercise) => number;
 }
 
+/**
+ * Why a plan has no more cards: the next card did not fit the session length (`time`), the
+ * new cards reached their limit (`new-cards`), or every candidate was used (`cards`). Only
+ * `cards` means that more candidates, such as another page of new cards, could add more.
+ */
+export type PlanEnd = 'time' | 'new-cards' | 'cards';
+
 export interface SessionPlan {
   cards: SessionCard[];
   /** Estimated length in seconds. */
   seconds: number;
+  end: PlanEnd;
 }
 
 /** Neighbouring cards are reordered within this many places, so urgency stays close. */
@@ -103,24 +111,24 @@ function emptyFill(cards: readonly SessionCard[], options: SessionOptions): Fill
 }
 
 /**
- * Adds cards in order while they fit the time budget. Stops at the first card that does not
- * fit, so a less urgent short card never replaces a more urgent long one. The first card is
- * always added, so a session is never empty while cards are available.
- * Returns false when it stopped because a card did not fit.
+ * Adds cards in order while they fit the time budget, at most `max` of them. Stops at the
+ * first card that does not fit, so a less urgent short card never replaces a more urgent long
+ * one. The first card is always added, so a session is never empty while cards are available.
+ * Returns why it stopped.
  */
-function fill(plan: Fill, candidates: SessionCard[], budget: number, max: number): boolean {
+function fill(plan: Fill, candidates: SessionCard[], budget: number, max: number): PlanEnd {
   let added = 0;
   for (const card of candidates) {
-    if (added >= max) return true;
+    if (added >= max) return 'new-cards';
     if (plan.siblings.has(card.siblingKey)) continue;
     const seconds = secondsFor(card, plan.options);
-    if (plan.cards.length > 0 && plan.seconds + seconds > budget) return false;
+    if (plan.cards.length > 0 && plan.seconds + seconds > budget) return 'time';
     plan.cards.push(card);
     plan.seconds += seconds;
     plan.siblings.add(card.siblingKey);
     added++;
   }
-  return true;
+  return added >= max ? 'new-cards' : 'cards';
 }
 
 function similar(a: SessionCard, b: SessionCard): boolean {
@@ -172,10 +180,9 @@ export function planSession(cards: readonly SessionCard[], options: SessionOptio
 
   const state = emptyFill(cards, options);
   // New cards wait while a due card did not fit, so reviews never pile up (§7.5).
-  if (fill(state, due, budget, Number.POSITIVE_INFINITY)) {
-    fill(state, fresh, budget, options.newCards);
-  }
-  return { cards: interleave(state.cards), seconds: state.seconds };
+  const dueEnd = fill(state, due, budget, Number.POSITIVE_INFINITY);
+  const end = dueEnd === 'time' ? dueEnd : fill(state, fresh, budget, options.newCards);
+  return { cards: interleave(state.cards), seconds: state.seconds, end };
 }
 
 /**
@@ -191,8 +198,8 @@ export function planAhead(cards: readonly SessionCard[], options: SessionOptions
     options,
   );
   const state = emptyFill(cards, options);
-  fill(state, ahead, options.minutes * 60, Number.POSITIVE_INFINITY);
-  return { cards: interleave(state.cards), seconds: state.seconds };
+  const end = fill(state, ahead, options.minutes * 60, Number.POSITIVE_INFINITY);
+  return { cards: interleave(state.cards), seconds: state.seconds, end };
 }
 
 /** Puts a card graded Forgot back into the queue after at least {@link RELEARN_GAP} others. */

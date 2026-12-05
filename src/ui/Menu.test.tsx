@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { Menu, type MenuItem } from './Menu';
 
 /** New objects on every call, as a screen builds its menu from a listener's snapshot. */
@@ -13,11 +12,6 @@ const actions = (discardDisabled: boolean): MenuItem[] => [
 ];
 
 describe('Menu', () => {
-  failOnStrictReads();
-  // Picking an item closes the menu, and Kobalte then clears its focused item in an effect:
-  // the one finding the guard accepts (src/test/strict-reads.ts). Nothing else may.
-  failOnEffectFeedback();
-
   it('runs the picked item and closes', async () => {
     const picked = vi.fn();
     renderTest(() => (

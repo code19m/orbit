@@ -4,12 +4,9 @@ import { createSignal, flush, OBSERVE, Show } from 'solid-js';
 import { attribution } from 'solid-js/attribution';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { dismissToast, showToast, ToastRegion } from './Toast';
 
 describe('Toast', () => {
-  failOnStrictReads();
-
   it('shows the message and closes after its action runs', async () => {
     const onAction = vi.fn();
     renderTest(() => <ToastRegion />);

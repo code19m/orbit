@@ -11,7 +11,6 @@ import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { clearToasts, ToastRegion } from '~/ui';
 import { CaptureSheet } from './CaptureSheet';
 
@@ -72,7 +71,6 @@ beforeEach(() => {
   vi.mocked(removeItem).mockResolvedValue();
 });
 afterEach(() => clearToasts());
-failOnStrictReads();
 
 describe('CaptureSheet: one item', () => {
   it('opens with focus in the text, Enter saves, and focus returns to the opener', async () => {

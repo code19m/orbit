@@ -109,6 +109,7 @@ export default defineConfig({
           name: 'unit',
           environment: 'node',
           include: ['src/**/*.test.ts'],
+          setupFiles: ['src/test/setup-solid.ts'],
         },
       },
       {
@@ -116,7 +117,7 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['src/**/*.test.tsx'],
-          setupFiles: ['src/test/setup-dom.ts'],
+          setupFiles: ['src/test/setup-dom.ts', 'src/test/setup-solid.ts'],
         },
       },
       {

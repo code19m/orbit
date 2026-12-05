@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { Stepper } from './Stepper';
 
 interface Range {
@@ -39,8 +38,6 @@ function setup(start: number, range: Range = {}) {
 }
 
 describe('Stepper', () => {
-  failOnStrictReads();
-
   it('steps with the arrow keys, jumps with Home and End, and reads the formatted value', async () => {
     const user = userEvent.setup();
     const { value, onChange, spin } = setup(0.85);

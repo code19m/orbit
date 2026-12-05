@@ -96,7 +96,7 @@ function SettingsSkeleton() {
 
 function Practice(props: { saver: Saver }) {
   const app = useApp();
-  const session = () => props.saver.shown().session;
+  const session = () => props.saver.shown.session;
   return (
     <Section
       title="Practice"
@@ -131,7 +131,7 @@ function Practice(props: { saver: Saver }) {
 
 function MemoryTargets(props: { saver: Saver }) {
   const app = useApp();
-  const retention = () => props.saver.shown().retention;
+  const retention = () => props.saver.shown.retention;
   return (
     <Section
       title="Memory targets"
@@ -171,7 +171,7 @@ function MemoryTargets(props: { saver: Saver }) {
 function Appearance(props: { saver: Saver }) {
   const app = useApp();
   // The saver also shows a theme on its way across the app (createSaver).
-  const theme = () => props.saver.shown().theme;
+  const theme = () => props.saver.shown.theme;
   return (
     <Section
       title="Appearance"

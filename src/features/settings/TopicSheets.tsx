@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack } from 'solid-js';
 import type { Topic } from '~/data/schemas';
 import { countTopicItems, renameTopic, TopicDeletedError } from '~/data/topics';
 import { LIMITS } from '~/domain/model';
@@ -36,23 +36,22 @@ export interface RenameTopicSheetProps {
 export function RenameTopicSheet(props: RenameTopicSheetProps) {
   const app = useApp();
   const hintId = createUniqueId();
-  const [name, setName] = createSignal('', { ownedWrite: true });
+  // Each opening starts from the topic's stored name, with no name refused. Writable memos:
+  // typing and Save write them, and an opening sets them again in the same update. Closing
+  // keeps them, for the exit animation.
+  const [name, setName] = createSignal<string>(
+    (typed) => (props.open ? untrack(() => props.topic?.name ?? '') : (typed ?? '')),
+    { ownedWrite: true },
+  );
   // The name of the topic that already has the chosen name.
-  const [taken, setTaken] = createSignal<string | undefined>(undefined, { ownedWrite: true });
+  const [taken, setTaken] = createSignal<string | undefined>(
+    (refused) => (props.open ? undefined : refused),
+    { ownedWrite: true },
+  );
   const [saving, setSaving] = createSignal(false);
   // Read by the handler: the signal shows a new value only after the next flush.
   let inFlight = false;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
-
-  // Each opening starts from the topic's stored name.
-  createEffect(
-    () => props.open,
-    (open) => {
-      if (!open) return;
-      setName(untrack(() => props.topic?.name ?? ''));
-      setTaken(undefined);
-    },
-  );
 
   const blank = () => tidyTopicName(name()) === '';
 
@@ -155,32 +154,33 @@ export interface DeleteTopicSheetProps {
 export function DeleteTopicSheet(props: DeleteTopicSheetProps) {
   const app = useApp();
   const hintId = createUniqueId();
-  // Undefined while counting; null when the count failed.
-  const [count, setCount] = createSignal<number | null | undefined>(undefined, {
-    ownedWrite: true,
-  });
   const busy = () => props.progress !== null;
+  /** The topic whose items to count: while the sheet is open and no delete runs. */
+  const counted = createMemo(() => (props.open && !busy() ? props.topic?.id : undefined));
+  // Undefined while counting; null when the count failed. A writable memo: a new count starts
+  // in the same update as the opening that asks for it, so the sheet never shows the count of
+  // the topic before. The count arrives later. Closing keeps it, for the exit animation.
+  const [count, setCount] = createSignal<number | null | undefined>(
+    (shown) => (counted() === undefined ? shown : undefined),
+    { ownedWrite: true },
+  );
   let cancel: HTMLButtonElement | undefined;
 
-  createEffect(
-    () => (props.open && !busy() ? props.topic?.id : undefined),
-    (topicId) => {
-      if (topicId === undefined) return;
-      let current = true;
-      setCount(undefined);
-      countTopicItems(app.store, topicId).then(
-        (value) => {
-          if (current) setCount(value);
-        },
-        () => {
-          if (current) setCount(null);
-        },
-      );
-      return () => {
-        current = false;
-      };
-    },
-  );
+  createEffect(counted, (topicId) => {
+    if (topicId === undefined) return;
+    let current = true;
+    countTopicItems(app.store, topicId).then(
+      (value) => {
+        if (current) setCount(value);
+      },
+      () => {
+        if (current) setCount(null);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
 
   return (
     <Sheet

@@ -75,15 +75,29 @@ export function Library() {
   /** This screen's path; once the address has another, the learner has left. */
   const path = untrack(() => location.pathname);
 
+  /** A search this screen wrote to the address: a new object for each write. */
+  const [wrote, setWrote] = createSignal({ q: untrack(() => address().q) }, { ownedWrite: true });
+  const addressSearch = createMemo(() => address().q);
   // The field owns what is typed, and the address follows it after a pause in typing. Bound to
-  // the address instead, a keystroke could be undone by an address change that lands later.
-  // Plain variables: a signal shows a new value only after the next flush.
+  // the address instead, a keystroke could be undone by an address change that lands later. A
+  // writable memo: typing writes it, and a new search in the address derives it again, in the
+  // same update as that address. The search this screen wrote, landing, keeps what was typed
+  // since; any other search (a link to the Library, Back) takes the field's place. `landed` is
+  // the last write that landed or gave way to another search.
+  const [fieldSearch, setFieldSearch] = createSignal<{ q: string; landed: { q: string } }>(
+    (shown) => {
+      const q = addressSearch();
+      const own = untrack(wrote);
+      const landing = shown !== undefined && shown.landed !== own && q === own.q;
+      return { q: landing ? shown.q : q, landed: own };
+    },
+    { ownedWrite: true },
+  );
+  const query = () => fieldSearch().q;
   /** The search in the address, as this screen last wrote or read it. */
-  let written = untrack(() => address().q);
-  /** The search in the field. */
-  let typed = written;
+  const written = () =>
+    untrack(() => (fieldSearch().landed === wrote() ? addressSearch() : wrote().q));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const [query, setQuery] = createSignal(written, { ownedWrite: true });
   const filters = createMemo((): Filters => {
     const current = address();
     // A topic deleted meanwhile filters nothing out.
@@ -96,27 +110,31 @@ export function Library() {
   const state = createMemo(() => filters().state);
 
   // Every change replaces the address entry, so Back leaves the Library instead of stepping
-  // through filters. A search on its way goes with any change.
-  const write = (change: Partial<Record<FilterName, string | null | undefined>>) => {
+  // through filters. A search on its way goes with any change. A handler reads the search as it
+  // was before its own change, so one that changes it passes the new search on.
+  const write = (
+    q: string,
+    change: Partial<Record<FilterName, string | null | undefined>> = {},
+  ) => {
     clearTimeout(timer);
     timer = undefined;
-    written = typed;
-    setParams({ q: typed, ...change }, { replace: true });
+    setWrote({ q });
+    setParams({ q, ...change }, { replace: true });
   };
-  const writeSearch = () => {
+  const writeSearch = (q = untrack(query)) => {
     // Chrome moves focus out of the field when the next screen takes its place, after the
     // address changed: written then, the search would land in that screen's address.
-    if (typed === written || untrack(() => location.pathname) !== path) return;
-    write({});
+    if (q === written() || untrack(() => location.pathname) !== path) return;
+    write(q);
   };
   const search = (q: string, now = false) => {
-    typed = q;
-    setQuery(q);
+    setFieldSearch((shown) => ({ ...shown, q }));
     clearTimeout(timer);
-    if (now) writeSearch();
-    else timer = setTimeout(writeSearch, ADDRESS_PAUSE_MS);
+    if (now) writeSearch(q);
+    else timer = setTimeout(() => writeSearch(), ADDRESS_PAUSE_MS);
   };
-  const choose = (name: FilterName, value: string | undefined) => write({ [name]: value });
+  const choose = (name: FilterName, value: string | undefined) =>
+    write(untrack(query), { [name]: value });
 
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   let toggle: HTMLButtonElement | undefined;
@@ -133,13 +151,12 @@ export function Library() {
     });
   };
   const clear = () => {
-    typed = '';
-    setQuery('');
-    write({ kind: null, level: null, topic: null, state: null });
+    setFieldSearch((shown) => ({ ...shown, q: '' }));
+    write('', { kind: null, level: null, topic: null, state: null });
     focusTop();
   };
   const showArchived = () => {
-    write({ state: 'archived' });
+    write(untrack(query), { state: 'archived' });
     focusTop();
   };
 
@@ -154,18 +171,6 @@ export function Library() {
     (open) => anyChosen() || open === true,
   );
   const filtersId = createUniqueId();
-  // An address this screen did not write (a link to the Library, Back) brings its own search.
-  createEffect(
-    () => address().q,
-    (q) => {
-      if (q === written) return;
-      clearTimeout(timer);
-      timer = undefined;
-      written = q;
-      typed = q;
-      setQuery(q);
-    },
-  );
   // A link or a key that leaves the screen may leave focus in the field, so the search on its
   // way is dropped with the screen.
   onCleanup(() => clearTimeout(timer));
@@ -201,7 +206,7 @@ export function Library() {
               onChange={(q) => search(q)}
               ref={(node) => {
                 field = node;
-                node.addEventListener('blur', writeSearch);
+                node.addEventListener('blur', () => writeSearch());
               }}
               enterKeyHint="search"
               onKeyDown={(event) => {

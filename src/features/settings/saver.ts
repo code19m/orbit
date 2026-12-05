@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal } from 'solid-js';
+import { type Accessor, createProjection, createSignal } from 'solid-js';
 import { type SettingsChange, updateSettings } from '~/data/settings';
 import type { Settings } from '~/domain/settings';
 import { SAVE_FAILED } from '~/features/common';
@@ -16,8 +16,12 @@ export type SectionId =
   | 'topics';
 
 export interface Saver {
-  /** The settings to show: the stored ones, with the changes still on their way. */
-  shown: Accessor<Settings>;
+  /**
+   * The settings to show: the stored ones, with the changes still on their way. A store: a
+   * reader runs again only when the setting it reads changes, so words saved in About me, for
+   * one, do not run every control of the screen again.
+   */
+  shown: Settings;
   /**
    * Saves a change at once. Resolves true once it is stored, and false when it failed (the
    * learner is told) or the app is offline (the controls say why).
@@ -113,7 +117,7 @@ export function createSaver(app: AppServices): Saver {
   };
 
   return {
-    shown: createMemo(() => withChange(app.settings(), pending())),
+    shown: createProjection(() => withChange(app.settings(), pending())),
     saved,
     save(section, change) {
       if (!app.online()) return Promise.resolve(false);

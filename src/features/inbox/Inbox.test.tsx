@@ -28,7 +28,6 @@ import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
-import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Inbox, STATUS_PAUSE_MS } from './Inbox';
 import { InboxItem } from './InboxItem';
@@ -224,11 +223,6 @@ const backToInboxFocused = () =>
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Inbox' })),
   );
 
-// The screen's own state never trails the Inbox a step (EFFECT_RELAY_TEAR), nor corrects
-// itself after the fact (EFFECT_WRITES_OWN_SOURCE): every such finding of Solid's fails the
-// test, also one it only records, except the few from inside Kobalte (src/test/strict-reads.ts).
-failOnEffectFeedback();
-
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
@@ -243,8 +237,6 @@ beforeEach(() => {
 });
 
 describe('Inbox list', () => {
-  failOnStrictReads();
-
   it('shows a skeleton while the Inbox loads, then says when it is empty', async () => {
     const { promise, settle } = deferred();
     setup({ loading: promise });
@@ -1098,8 +1090,6 @@ describe('Inbox item: editing the card', () => {
 });
 
 describe('Inbox item: writing the card yourself', () => {
-  failOnStrictReads();
-
   const asked = 'Why is a model API considered stateless?';
   const point = 'The client resends the history.';
   /** The card as written below, tidied for approval. */

@@ -23,7 +23,6 @@ import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { clearToasts, ToastRegion } from '~/ui';
 import { Practice } from './Practice';
 
@@ -239,8 +238,6 @@ function deferred<T>() {
   });
   return { promise, settle, fail };
 }
-
-failOnStrictReads();
 
 beforeEach(() => {
   vi.resetAllMocks();

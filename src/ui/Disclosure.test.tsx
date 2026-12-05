@@ -3,12 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { Disclosure } from './Disclosure';
 
 describe('Disclosure', () => {
-  failOnStrictReads();
-
   it('opens on its own, or follows the open state its owner keeps', async () => {
     const [open, setOpen] = createSignal(false);
     const onOpenChange = vi.fn();

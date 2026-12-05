@@ -12,7 +12,7 @@ export { SegmentedControl, type SegmentOption } from './SegmentedControl';
 export { Select, type SelectOption } from './Select';
 export { Sheet } from './Sheet';
 export { ShimmerText, Skeleton } from './Shimmer';
-export { Stepper } from './Stepper';
+export { Stepper, type StepperFormat } from './Stepper';
 export { Badge, ListRowButton, ListRowLink, Surface } from './Surface';
 export { Switch } from './Switch';
 export { TextField, type TextFieldProps } from './TextField';

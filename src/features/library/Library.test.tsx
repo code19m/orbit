@@ -1,5 +1,5 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen, within } from '@testing-library/dom';
+import { fireEvent, screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { attribution } from 'solid-js/attribution';
@@ -30,7 +30,6 @@ import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
 import styles from './Library.module.css';
@@ -452,6 +451,40 @@ describe('Library list', () => {
     expect(pressed('All kinds')).toBe('true');
   });
 
+  it('takes the search from the address on Back, also one the field wrote before', async () => {
+    const { history } = setup({ items: many(12) });
+    const field = (await searchField()) as HTMLInputElement;
+    await userEvent.type(field, 'w1');
+    await vi.waitFor(() => expect(history.get()).toBe('/library?q=w1'));
+
+    // A link brings the Library with another search, in a new entry.
+    history.set({ value: '/library?q=w2' });
+    await vi.waitFor(() => expect(field.value).toBe('w2'));
+
+    history.back();
+    await vi.waitFor(() => expect(field.value).toBe('w1'));
+    expect(await rowTitles()).toEqual(['w1', 'w10', 'w11', 'w12']);
+  });
+
+  it('keeps what is typed while the search it wrote reaches the address', async () => {
+    const { history } = setup({ items: many(12) });
+    const field = (await searchField()) as HTMLInputElement;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    fireEvent.input(field, { target: { value: 'w1' } });
+    flush();
+    // The pause ends and the search goes to the address. The learner types the next letter
+    // before the address has changed.
+    vi.advanceTimersByTime(300);
+    fireEvent.input(field, { target: { value: 'w10' } });
+    flush();
+    expect(field.value).toBe('w10');
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(history.get()).toBe('/library?q=w10');
+    expect(field.value).toBe('w10');
+  });
+
   it('says when nothing matches, and Clear filters shows everything again', async () => {
     const { history } = setup({
       path: '/library?q=zebra&kind=vocab&level=master',
@@ -764,8 +797,6 @@ describe('Library list', () => {
 });
 
 describe('Library list: Filters, and an empty Library', () => {
-  failOnStrictReads();
-
   const toggle = () => screen.getByRole('button', { name: /^Filters/ });
   /** The filters as Filters controls them: phones hide them while it is closed (CSS). */
   const filtersOpen = () =>
@@ -944,8 +975,6 @@ describe('Library list: Filters, and an empty Library', () => {
 });
 
 describe('Library item: Archive and Restore toasts', () => {
-  failOnStrictReads();
-
   it('takes away the toast of the last Archive or Restore, whose Undo is stale', async () => {
     setup({ path: '/library/regard', items: [approved('regard')] });
     await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
@@ -1363,8 +1392,6 @@ describe('Library item', () => {
 });
 
 describe('Library item: Edit', () => {
-  failOnStrictReads();
-
   /** The content `approved('regard')` stores. */
   const STORED = { ...VOCAB, term: 'regard' };
   const regard = (change: Partial<Item> = {}) => approved('regard', 0, change);

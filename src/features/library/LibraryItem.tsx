@@ -1,6 +1,5 @@
 import { useParams } from '@solidjs/router';
 import {
-  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -216,18 +215,26 @@ function Approved(props: { item: Item }) {
   // save created, a second save could create them again or leave them out, so Change topics
   // waits for them. Firestore may report the item before or after the save resolves, so this
   // waits on the topics, not on the item.
-  const [created, setCreated] = createSignal<readonly string[]>([], { ownedWrite: true });
   const knownTopic = (name: string) =>
     app.topics().find((topic) => topicKey(topic.name) === topicKey(name));
-  const creatingTopics = createMemo(() => created().some((name) => !knownTopic(name)));
-  // Once they are reported, a later delete on another device does not make the button wait.
-  createEffect(creatingTopics, (waiting) => {
-    if (!waiting) setCreated([]);
-  });
+  const unreported = (names: readonly string[]) => {
+    // Read first, so the memo below follows the topics even while it waits for none: a save
+    // writes it without running it again.
+    const topics = app.topics();
+    return names.filter((name) => !topics.some((topic) => topicKey(topic.name) === topicKey(name)));
+  };
+  // The new topics not reported yet. A writable memo: a save writes them, and each report of the
+  // topics drops the ones it has, in the same update. Once dropped, a later delete on another
+  // device does not make the button wait.
+  const [created, setCreated] = createSignal<readonly string[]>(
+    (waiting) => unreported(waiting ?? []),
+    { ownedWrite: true },
+  );
+  const creatingTopics = createMemo(() => created().length > 0);
   const [editingTopics, setEditingTopics] = createSignal(false);
   const saveTopics = async (change: TopicsChange) => {
     if (!(await topics.choose(change))) return;
-    setCreated(change.names);
+    setCreated(unreported(change.names));
     setEditingTopics(false);
   };
   /** The item's topics as the screen shows them, by id: new ones once they are reported. */

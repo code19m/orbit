@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Match, onFlush, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, Match, Show, Switch } from 'solid-js';
 import { captureItem, removeItem } from '~/data/items';
 import { type ItemKind, LIMITS } from '~/domain/model';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
@@ -48,22 +48,26 @@ export function CaptureSheet(props: CaptureSheetProps) {
   const blank = () => text().trim() === '';
   const focusField = () => (mode() === 'one' ? field : pasteField)?.focus();
   const close = () => props.onOpenChange(false);
-  const many = createPasteMany((saved) => {
-    close();
-    announce({
-      message:
-        saved === 1
-          ? 'Saved. The AI is drafting the card.'
-          : `Saved ${saved} items. The AI is drafting the cards.`,
-    });
-  });
+  const many = createPasteMany(
+    () => props.open,
+    (saved) => {
+      close();
+      showToast({
+        message:
+          saved === 1
+            ? 'Saved. The AI is drafting the card.'
+            : `Saved ${saved} items. The AI is drafting the cards.`,
+      });
+    },
+  );
 
-  // Each time it opens, the sheet starts on one item, without the last save's message.
+  // Each time it opens, the sheet starts without the last save's message, on one item, or on
+  // Paste many when only Paste many holds text (the lines a save left, say).
   createEffect(
     () => props.open,
     (open) => {
       if (!open) return;
-      setMode('one');
+      setMode(blank() && many.lines().length > 0 ? 'many' : 'one');
       setFailure(null);
       many.clearNotice();
     },
@@ -104,7 +108,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
       if (kind() === typed.kind) setKind('auto');
       setWithContext(false);
       close();
-      announce({
+      showToast({
         message: 'Saved. The AI is drafting the card.',
         action: {
           label: 'Undo',
@@ -114,7 +118,8 @@ export function CaptureSheet(props: CaptureSheetProps) {
         },
       });
     } catch {
-      // The sheet stays as it was. Closed meanwhile, the toast says it instead.
+      // The sheet stays as it was, and says so next to the text. Closed meanwhile, a toast
+      // says it instead.
       if (props.open) setFailure(SAVE_FAILED);
       else showToast({ message: SAVE_FAILED });
     } finally {
@@ -219,12 +224,4 @@ export function CaptureSheet(props: CaptureSheetProps) {
       </Switch>
     </Sheet>
   );
-}
-
-/**
- * Shows a toast once the sheet has closed. While the sheet is open, everything outside it is
- * hidden from screen readers, so a toast shown at once might not be announced.
- */
-function announce(options: Parameters<typeof showToast>[0]): void {
-  onFlush(() => showToast(options));
 }

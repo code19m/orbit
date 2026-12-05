@@ -1,18 +1,18 @@
-import { type Accessor, createMemo, createSignal, Show } from 'solid-js';
+import { type Accessor, createMemo, createSignal } from 'solid-js';
 import { PartialSaveError } from '~/data/batch';
 import { captureMany } from '~/data/items';
 import { PASTE_MANY_MAX, splitLines, unsavedLines } from '~/domain/capture';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
-import { Button } from '~/ui';
+import { Button, showToast } from '~/ui';
 import styles from './PasteMany.module.css';
 
 const items = (count: number) => (count === 1 ? '1 item' : `${count} items`);
 
 interface Notice {
   message: string;
-  /** A failure is an alert; anything else is a polite status. */
+  /** A failure reads a little heavier; both are announced the same way. */
   failed: boolean;
 }
 
@@ -32,13 +32,21 @@ export interface PasteManyState {
 /**
  * "Paste many" (screens.md §5): one item per line. After a save, the field keeps only the
  * lines that were not saved, so a second save never makes the same item twice.
- * `onDone` gets the number saved when nothing is left to save.
+ * `onDone` gets the number saved when nothing is left to save. What a save says shows in the
+ * sheet, or as a toast when the sheet was closed while it saved (`isOpen`).
  */
-export function createPasteMany(onDone: (saved: number) => void): PasteManyState {
+export function createPasteMany(
+  isOpen: Accessor<boolean>,
+  onDone: (saved: number) => void,
+): PasteManyState {
   const app = useApp();
   const [text, setText] = createSignal('');
   const [saving, setSaving] = createSignal(false);
   const [notice, setNotice] = createSignal<Notice | null>(null);
+  const tell = (next: Notice) => {
+    if (isOpen()) setNotice(next);
+    else showToast({ message: next.message });
+  };
   const lines = createMemo(() => splitLines(text()));
   const more = createMemo(
     () => lines().length === PASTE_MANY_MAX && splitLines(unsavedLines(text(), lines())).length > 0,
@@ -60,12 +68,12 @@ export function createPasteMany(onDone: (saved: number) => void): PasteManyState
     } catch (error) {
       if (error instanceof PartialSaveError) {
         saved = error.saved;
-        setNotice({
+        tell({
           message: `Saved ${error.saved} of ${error.total}. Try again to save the rest.`,
           failed: true,
         });
       } else {
-        setNotice({ message: SAVE_FAILED, failed: true });
+        tell({ message: SAVE_FAILED, failed: true });
       }
     } finally {
       inFlight = false;
@@ -79,7 +87,7 @@ export function createPasteMany(onDone: (saved: number) => void): PasteManyState
     // A partial save already said how many were saved.
     if (saved < batch.length) return;
     if (left) {
-      setNotice({ message: `Saved ${items(saved)}. Save again for the rest.`, failed: false });
+      tell({ message: `Saved ${items(saved)}. Save again for the rest.`, failed: false });
     } else {
       onDone(saved);
     }
@@ -118,21 +126,17 @@ export function PasteMany(props: PasteManyProps) {
         ref={props.ref}
         description={app.online() ? 'One item per line.' : needsConnection('Saving')}
       />
-      <p class={styles.count}>
-        {props.state.more()
-          ? `${items(PASTE_MANY_MAX)}, the most at once. The rest stay here for the next save.`
-          : items(props.state.lines().length)}
-      </p>
-      <Show when={props.state.notice()}>
-        {(notice) => (
-          <p
-            class={notice().failed ? styles.failure : styles.notice}
-            role={notice().failed ? 'alert' : 'status'}
-          >
-            {notice().message}
-          </p>
-        )}
-      </Show>
+      <div class={styles.meta}>
+        <p class={styles.count}>
+          {props.state.more()
+            ? `${items(PASTE_MANY_MAX)}, the most at once. The rest stay here for the next save.`
+            : items(props.state.lines().length)}
+        </p>
+        {/* Always on the page, so a screen reader announces each new message. */}
+        <p class={props.state.notice()?.failed ? styles.failure : styles.notice} role="status">
+          {props.state.notice()?.message}
+        </p>
+      </div>
       <Button
         variant="ghost"
         size="small"

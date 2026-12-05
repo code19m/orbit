@@ -205,6 +205,8 @@ describe('CaptureSheet: one item', () => {
 });
 
 describe('CaptureSheet: Paste many', () => {
+  /** The one live region that says what the last save did. */
+  const notice = () => within(dialog()).getByRole('status');
   const paste = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
     await openSheet(user);
     await user.click(within(dialog()).getByRole('button', { name: 'Paste many' }));
@@ -253,8 +255,8 @@ describe('CaptureSheet: Paste many', () => {
       words.slice(0, 200),
       NOW,
     );
-    expect((await within(dialog()).findByRole('status')).textContent).toBe(
-      'Saved 200 items. Save again for the rest.',
+    await waitFor(() =>
+      expect(notice().textContent).toBe('Saved 200 items. Save again for the rest.'),
     );
     expect((field('Items') as HTMLTextAreaElement).value).toBe(words.slice(200).join('\n'));
     expect(within(dialog()).getByText('3 items')).toBeTruthy();
@@ -271,8 +273,8 @@ describe('CaptureSheet: Paste many', () => {
     await paste(user, lines.join('\n'));
     await user.click(saveButton('Save 45 items'));
 
-    expect((await within(dialog()).findByRole('alert')).textContent).toBe(
-      'Saved 30 of 45. Try again to save the rest.',
+    await waitFor(() =>
+      expect(notice().textContent).toBe('Saved 30 of 45. Try again to save the rest.'),
     );
     expect((field('Items') as HTMLTextAreaElement).value).toBe(lines.slice(30).join('\n'));
 
@@ -294,10 +296,33 @@ describe('CaptureSheet: Paste many', () => {
     await paste(user, 'put off\nregardless');
     await user.click(saveButton('Save 2 items'));
 
-    expect((await within(dialog()).findByRole('alert')).textContent).toBe(
-      'Could not save. Try again.',
-    );
+    await waitFor(() => expect(notice().textContent).toBe('Could not save. Try again.'));
     expect((field('Items') as HTMLTextAreaElement).value).toBe('put off\nregardless');
+  });
+
+  it('closed during the save, says what the save did in a toast, and opens on what is left', async () => {
+    const lines = Array.from({ length: 45 }, (_, i) => `question ${i}`);
+    let fail = (_error: Error) => {};
+    vi.mocked(captureMany).mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    setup();
+    const user = userEvent.setup();
+    await paste(user, lines.join('\n'));
+    await user.click(saveButton('Save 45 items'));
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fail(new PartialSaveError(30, 45, { cause: new Error('unavailable') }));
+
+    expect(await screen.findByText('Saved 30 of 45. Try again to save the rest.')).toBeTruthy();
+    await user.click(opener());
+    await screen.findByRole('dialog', { name: 'Paste many' });
+    expect((field('Items') as HTMLTextAreaElement).value).toBe(lines.slice(30).join('\n'));
+    expect(notice().textContent).toBe('');
   });
 
   it('goes back to one item, with focus in its field', async () => {

@@ -67,13 +67,14 @@ No streaks, no history chart, no "you studied N days".
 - **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
 - **Kind** (optional, segmented: Let the AI decide · Word or phrase · Grammar · Question). Default: Let the AI decide. A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
 - **Save** (primary, in the sheet's footer). The sheet closes, focus returns to where it was, and a toast says "Saved. The AI is drafting the card." with **Undo** (6 s). If Undo fails: "Could not undo. You can discard the item in the Inbox."
-- Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet: while a sheet is open, a toast behind it is hidden from screen readers.
-- Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet always opens on one item.
-- **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200 at once; past that: "200 items, the most at once. The rest stay here for the next save." **Save 12 items**; then the sheet closes with "Saved 12 items. The AI is drafting the cards." (no Undo). Lines past 200 stay in the field: "Saved 200 items. Save again for the rest." A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps only the unsaved lines in the field, so saving again never makes an item twice. **Add one item** goes back.
+- Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet, under the field the learner is working in. If the sheet was closed before the save ended, a toast says it instead.
+- Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet opens on one item, or on Paste many when only Paste many holds text (the lines a save left, for example).
+- **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200 at once; past that: "200 items, the most at once. The rest stay here for the next save." **Save 12 items**; then the sheet closes with "Saved 12 items. The AI is drafting the cards." (no Undo). Lines past 200 stay in the field: "Saved 200 items. Save again for the rest." A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps only the unsaved lines in the field, so saving again never makes an item twice. These messages show under the count, in one status line that screen readers announce; if the sheet was closed before the save ended, a toast says them instead. **Add one item** goes back.
 
 **Share target** (`/capture?title&text&url`, Android): saves at once with the shared text and the page as source, then shows "Saved to your Inbox." with the saved text, **Open Inbox** (primary) and **Undo**. After Undo: "Removed from your Inbox." with **Go to Today**. Nothing to save (an empty share): "There was nothing to save in what you shared." with **Go to Today**.
 
-- **Saved once.** After saving, the query leaves the address: the history entry is replaced and keeps the result, so a reload or Back shows the result and saves nothing. While the save is on its way, showing the page again waits for it instead of saving again.
+- **Saved once.** Before anything is written, the share leaves the address: the history entry is replaced (not added) and keeps the shared text with an item id made on the device. The save creates the item under that id only if no item has it yet. So a reload, Back or Try again, also after leaving during the save, never makes a second item. After saving, the entry keeps the result, and a reload or Back shows it.
+- **One account.** The entry also names the account. A result kept for another account is ignored, so its Undo never reaches the wrong Inbox.
 - **Offline on arrival:** "No connection. Saving needs the internet." and "Orbit saves it when you are back online." The page saves once the connection returns, while it is open (architecture.md §7).
 - **Failed:** "Could not save. Try again." with **Try again**.
 
@@ -174,7 +175,7 @@ Grouped on one page, each change saved at once (no Save button) with a quiet "Sa
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
 - A letter shortcut also works when another keyboard layout (such as Cyrillic) is active: the key at the letter's place on a Latin keyboard counts.
-- None fires while typing in a field, working in a menu or list, or in an open sheet; ⌘K / Ctrl+K follows the same rule. The app-wide shortcuts take their keys before a screen sees them, so the S of G then S opens Settings and does not also start a session on Today.
+- None fires while typing in a field, working in a menu or list, or in an open sheet; ⌘K / Ctrl+K follows the same rule. A focused checkbox, radio button or slider does not count as a field: it uses only Space and the arrow keys. The app-wide shortcuts take their keys before a screen sees them, so the S of G then S opens Settings and does not also start a session on Today.
 
 ## 11. Messages
 

@@ -2,7 +2,7 @@ import { browserHistory, createRouter } from '@solidjs/router';
 import { screen, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush, Loading } from 'solid-js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { captureOnce, newItemId, removeItem } from '~/data/items';
 import type { UserStore } from '~/data/store';
@@ -11,6 +11,7 @@ import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { clearToasts, ToastRegion } from '~/ui';
 import { ShareTarget } from './ShareTarget';
 
@@ -72,6 +73,24 @@ function open(start: { online?: boolean } = {}) {
   return { store, setOnline, unmount };
 }
 
+const MATCH_MEDIA = window.matchMedia.bind(window);
+
+/**
+ * How the page was opened: as the installed app (display-mode standalone), as an Android share
+ * opens it, or in a browser tab; and from which page (`''` for none).
+ */
+function launch(as: 'app' | 'tab', referrer = '') {
+  const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...MATCH_MEDIA(query),
+    matches: as === 'app' && query === '(display-mode: standalone)',
+  }));
+  const from = vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer);
+  onTestFinished(() => {
+    media.mockRestore();
+    from.mockRestore();
+  });
+}
+
 /** Arrives from another app's share sheet: a new history entry with the shared query. */
 function arrive(url: string, state: unknown = null) {
   window.history.pushState(state, '', url);
@@ -99,6 +118,7 @@ const status = () => screen.getByRole('status');
 const entryShare = () => (window.history.state as { share?: unknown } | null)?.share;
 
 beforeEach(() => {
+  launch('app');
   let made = 0;
   vi.mocked(newItemId).mockImplementation(() => `item-${++made}`);
   vi.mocked(captureOnce).mockResolvedValue();
@@ -110,6 +130,8 @@ afterEach(() => {
 });
 
 describe('ShareTarget', () => {
+  failOnStrictReads();
+
   it('moves the share and its item id into the history entry, then saves it once', async () => {
     const entryAtSave: unknown[] = [];
     vi.mocked(captureOnce).mockImplementation(async () => {
@@ -265,5 +287,88 @@ describe('ShareTarget', () => {
 
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
     expect(vi.mocked(captureOnce).mock.calls.map(([, id]) => id)).toEqual(['item-1', 'item-1']);
+  });
+
+  describe('when the installed app was not opened directly, as by a link', () => {
+    const WAITING = {
+      status: 'review',
+      id: 'item-1',
+      text: 'regardless of the rain',
+      source: 'https://ex.com/a',
+    };
+
+    it('in a browser tab, shows what was shared and saves it only on Save', async () => {
+      launch('tab');
+      arrive(SHARED);
+      const { store } = open();
+      const user = userEvent.setup();
+
+      // At once: it never says "Saving" first.
+      expect(status().textContent).toContain('Save this to your Inbox?');
+      expect(status().getAttribute('aria-busy')).toBeNull();
+      expect(screen.getByText('regardless of the rain')).toBeTruthy();
+      expect(screen.getByText('Source: https://ex.com/a')).toBeTruthy();
+      expect(
+        screen.getByText('Orbit saves at once only what you share to it from another app.'),
+      ).toBeTruthy();
+      // The share leaves the address for the history entry, which waits with its item id.
+      await waitFor(() => expect(entryShare()).toEqual({ ...WAITING, uid: store.uid }));
+      expect(window.location.pathname + window.location.search).toBe('/capture');
+      expect(screen.getByRole('link', { name: 'Go to Today' }).getAttribute('href')).toBe('/');
+      expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
+      expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(captureOnce)).toHaveBeenCalledWith(store, 'item-1', CAPTURE, NOW);
+    });
+
+    it('in the installed app, waits for Save when a page linked here', async () => {
+      launch('app', 'https://elsewhere.example/page');
+      arrive(SHARED);
+      open();
+
+      expect(await screen.findByText('Save this to your Inbox?')).toBeTruthy();
+      await waitFor(() => expect(entryShare()).toMatchObject(WAITING));
+      expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
+    });
+
+    it('still waits after a reload, and Save pressed twice saves once, under the first id', async () => {
+      launch('tab');
+      arrive(SHARED);
+      const first = open();
+      await waitFor(() => expect(entryShare()).toMatchObject(WAITING));
+
+      first.unmount();
+      open();
+      const save = await screen.findByRole('button', { name: 'Save' });
+      expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
+      save.click();
+      save.click();
+
+      expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
+      expect(vi.mocked(captureOnce).mock.calls.map(([, id]) => id)).toEqual(['item-1']);
+      expect(vi.mocked(newItemId)).toHaveBeenCalledTimes(1);
+    });
+
+    it('offline, Save waits for the connection and says why', async () => {
+      launch('tab');
+      arrive(SHARED);
+      const { setOnline } = open({ online: false });
+      const user = userEvent.setup();
+
+      const save = await screen.findByRole('button', { name: 'Save' });
+      expect(save.hasAttribute('disabled')).toBe(true);
+      expect(screen.getByText('No connection. Saving needs the internet.')).toBeTruthy();
+
+      setOnline(true);
+      await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
+      expect(screen.queryByText('No connection. Saving needs the internet.')).toBeNull();
+      await user.click(save);
+
+      expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
+      expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
+    });
   });
 });

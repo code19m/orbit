@@ -1,3 +1,4 @@
+import { openAsInstalledApp } from './support/app';
 import { expect, expectAccessible, signIn, test } from './support/fixtures';
 
 test.describe('signed out', () => {
@@ -13,6 +14,8 @@ test.describe('signed out', () => {
   });
 
   test('opens the address it was given once signed in', async ({ page, learner }) => {
+    // A share to the installed app while signed out: it still saves at once after sign-in.
+    await openAsInstalledApp(page);
     await page.goto('/capture?text=serendipity');
     await signIn(page, learner);
     const status = page.getByRole('main').getByRole('status');

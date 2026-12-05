@@ -48,3 +48,10 @@
   color: var(--color-ink-2);
   font-size: var(--text-meta);
 }
+
+/* Where the shared text came from, saved with it. */
+.source {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}

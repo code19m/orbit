@@ -6,6 +6,19 @@ import { expect, settle } from './fixtures';
  * so they read like the product; a new screen adds its own here.
  */
 
+/**
+ * Opens the next pages as the installed app, as an Android share opens it: they match
+ * `(display-mode: standalone)`. Playwright cannot install the app, and Chromium's media
+ * emulation does not cover the display mode, so the page's media query answers it here.
+ */
+export async function openAsInstalledApp(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) =>
+      matchMedia(query === '(display-mode: standalone)' ? 'all' : query);
+  });
+}
+
 /** The main navigation: the sidebar on laptops, the tab bar on phones. */
 export const navigation = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
 

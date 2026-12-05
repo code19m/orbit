@@ -1,6 +1,7 @@
 export { createOnline, type OnlineWindow } from './connectivity';
 export { type DeviceKind, type DeviceWindow, deviceKind } from './device';
 export { downloadFile } from './download';
+export { isDirectAppLaunch, type LaunchWindow } from './launch';
 export {
   createDevicePrefs,
   type DevicePrefs,

@@ -5,6 +5,7 @@ import {
   goTo,
   inboxList,
   inboxRow,
+  openAsInstalledApp,
   toast,
 } from './support/app';
 import { expect, expectAccessible, test } from './support/fixtures';
@@ -61,12 +62,16 @@ test.describe('the capture sheet', () => {
 });
 
 test.describe('the share target', () => {
-  test('saves a shared page once, and Undo removes it', async ({ signedIn: page }) => {
-    const shared = new URLSearchParams({
-      title: 'Word of the day',
-      text: 'serendipity',
-      url: 'https://example.com/words',
-    });
+  const shared = new URLSearchParams({
+    title: 'Word of the day',
+    text: 'serendipity',
+    url: 'https://example.com/words',
+  });
+
+  test('saves a share to the installed app at once, and once only; Undo removes it', async ({
+    signedIn: page,
+  }) => {
+    await openAsInstalledApp(page);
     await page.goto(`/capture?${shared}`);
 
     const status = page.getByRole('main').getByRole('status');
@@ -95,6 +100,44 @@ test.describe('the share target', () => {
     await page.getByRole('link', { name: 'Go to Today' }).click();
     await goTo(page, 'Inbox');
     await expect(page.getByText('Your Inbox is empty.')).toBeVisible();
+  });
+
+  test('saves what a link on a website sent only once the learner presses Save', async ({
+    signedIn: page,
+  }) => {
+    // A browser tab, opened by a link that sends no referrer (rel="noreferrer").
+    await page.goto(`/capture?${shared}`);
+
+    const status = page.getByRole('main').getByRole('status');
+    await expect(status).toContainText('Save this to your Inbox?');
+    await expect(status).toContainText('serendipity');
+    await expect(status).toContainText('Source: https://example.com/words');
+    await expectAccessible(page);
+    // Nothing is saved: not on arrival, not after a reload, which still asks.
+    await expect(page).toHaveURL(/\/capture$/);
+    await page.reload();
+    await expect(status).toContainText('Save this to your Inbox?');
+    await goTo(page, 'Inbox');
+    await expect(page.getByText('Your Inbox is empty.')).toBeVisible();
+
+    await page.goBack();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(status).toContainText('Saved to your Inbox.');
+    await page.getByRole('link', { name: 'Open Inbox' }).click();
+    await expect(inboxList(page).getByRole('link')).toHaveCount(1);
+    await expect(inboxRow(page, 'serendipity')).toBeVisible();
+  });
+
+  test('in the installed app too, waits for Save when another page linked here', async ({
+    signedIn: page,
+  }) => {
+    await openAsInstalledApp(page);
+    await page.goto(`/capture?${shared}`, { referer: 'https://elsewhere.example/page' });
+
+    await expect(page.getByRole('main').getByRole('status')).toContainText(
+      'Save this to your Inbox?',
+    );
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
   test('says when there was nothing to save', async ({ signedIn: page }) => {

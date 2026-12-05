@@ -8,3 +8,4 @@ export {
   type QuestionPart,
   type VocabPart,
 } from './CardView';
+export { LEVEL_LABELS, LEVEL_OPTIONS, levelNote } from './levels';

@@ -1,6 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
-const PORT = 4173;
+/**
+ * `pnpm test:e2e` starts the emulators and the e2e dev server on 4173. To run against a dev
+ * server on another port (another checkout already uses 4173), start
+ * `pnpm exec vite --mode e2e --port 4190 --strictPort` and run with `E2E_PORT=4190`.
+ */
+const PORT = Number(process.env.E2E_PORT ?? 4173);
 const CI = Boolean(process.env.CI);
 
 export default defineConfig({
@@ -20,7 +25,8 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'pnpm dev:e2e',
+    command:
+      PORT === 4173 ? 'pnpm dev:e2e' : `pnpm exec vite --mode e2e --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: !CI,
     timeout: 60_000,

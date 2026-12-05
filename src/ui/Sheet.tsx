@@ -73,15 +73,31 @@ function inertOutside(own: readonly Element[]): () => void {
 }
 
 /**
+ * The longest motion token, `--duration-very-slow`, in milliseconds: no exit animation should
+ * run longer. Unreadable, as without the tokens, it is 0: the exit animations take their
+ * durations from the tokens, so there is no motion to wait for.
+ */
+function longestMotionMs(): number {
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue('--duration-very-slow')
+    .trim();
+  const match = /^(\d*\.?\d+)(ms|s)$/.exec(value);
+  if (!match) return 0;
+  return Number(match[1]) * (match[2] === 's' ? 1000 : 1);
+}
+
+/**
  * Waits for the exit animations still running. Looping ones (shimmer, skeleton) never finish;
  * they are skipped. Hidden tabs pause animations, so the wait also ends once the longest of
- * them would have finished. Their timing comes from the motion tokens, so nothing here
- * repeats a duration.
+ * them would have finished, and never later than the longest motion token: a longer animation
+ * must not keep a closed sheet, and Kobalte's scroll lock, on the page. Durations come from
+ * the motion tokens, so nothing here repeats one.
  */
 function exitAnimationsEnd(element: HTMLElement): Promise<unknown> {
   const exits = element
     .getAnimations({ subtree: true })
     .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+  if (exits.length === 0) return Promise.resolve();
   const left = (animation: Animation) => {
     const end = animation.effect?.getComputedTiming().endTime;
     const now = animation.currentTime;
@@ -89,7 +105,7 @@ function exitAnimationsEnd(element: HTMLElement): Promise<unknown> {
   };
   return Promise.race([
     Promise.all(exits.map((animation) => animation.finished.catch(() => undefined))),
-    wait(Math.max(0, ...exits.map(left))),
+    wait(Math.min(longestMotionMs(), Math.max(0, ...exits.map(left)))),
   ]);
 }
 

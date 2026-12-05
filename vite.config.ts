@@ -1,14 +1,43 @@
 import { fileURLToPath, URL } from 'node:url';
 import solid from '@solidjs/vite-plugin';
+import type { Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+import { deployProblems } from './src/data/config.ts';
 
 // Manifest colours must be literal values. They mirror --shell and --bg in src/styles/tokens.css.
 const SHELL_LIGHT = '#0E2A47';
 const BG_LIGHT = '#EFF1F0';
 
+/**
+ * Writes `.vite/deploy-check.json` into the build: what stops this build from going live,
+ * checked against the env the build really used. Any build may be made without a real config
+ * (CI does); `scripts/check-deploy.mjs` refuses to deploy one (firebase.json "predeploy").
+ * firebase-tools gives predeploy commands the id of the project being deployed to as
+ * GCLOUD_PROJECT, so the build is also checked against that project. The Hosting "ignore" list
+ * in firebase.json skips the files in dot-folders, so this one is never deployed.
+ */
+function deployCheck(): Plugin {
+  let problems: string[] = [];
+  return {
+    name: 'orbit:deploy-check',
+    apply: 'build',
+    configResolved(config) {
+      problems = deployProblems(config.env, process.env.GCLOUD_PROJECT);
+    },
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: '.vite/deploy-check.json',
+        source: `${JSON.stringify({ problems }, null, 2)}\n`,
+      });
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
+    deployCheck(),
     solid(),
     VitePWA({
       strategies: 'generateSW',
@@ -61,7 +90,7 @@ export default defineConfig({
     rolldownOptions: { output: { comments: { legal: true } } },
     target: 'es2023',
     sourcemap: true,
-    // Read by scripts/check-budget.mjs. Hosting ignores dot-folders, so it is never deployed.
+    // Read by scripts/check-budget.mjs. Never deployed: firebase.json skips files in dot-folders.
     manifest: true,
   },
   test: {

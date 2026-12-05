@@ -22,6 +22,7 @@
     "format": "biome check --write .",
     "check:layers": "node scripts/check-layers.mjs",
     "check:budget": "node scripts/check-budget.mjs",
+    "check:deploy": "node scripts/check-deploy.mjs",
     "test": "vitest run --project unit --project dom",
     "test:watch": "vitest --project unit --project dom",
     "test:coverage": "vitest run --project unit --project dom --coverage",

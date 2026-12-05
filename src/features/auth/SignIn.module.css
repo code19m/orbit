@@ -13,7 +13,8 @@
   gap: var(--space-4);
   width: min(100%, var(--width-prose-short));
   text-align: center;
-  animation: enter var(--duration-slow) var(--ease-smooth-out);
+  /* No entrance animation: the panel replaces the loading frame at once. A fade from nothing
+     would show an empty page in between. */
 }
 
 .logo {
@@ -52,11 +53,4 @@
 
 .error {
   color: var(--color-danger);
-}
-
-@keyframes enter {
-  from {
-    opacity: 0;
-    transform: translateY(var(--distance-base));
-  }
 }

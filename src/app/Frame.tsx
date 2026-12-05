@@ -1,5 +1,5 @@
-import { useLocation } from '@solidjs/router';
-import type { JSX } from '@solidjs/web';
+import { useLocation, useRouteMatches } from '@solidjs/router';
+import { Dynamic, type JSX } from '@solidjs/web';
 import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
 import { Logo } from '~/features/auth/Logo';
@@ -20,7 +20,7 @@ const SECTIONS: readonly Section[] = [
   { href: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
-/** The title and back link for a path. Detail screens go back to their list. */
+/** The title and back link for a screen's path. Detail screens go back to their list. */
 function placeOf(pathname: string): { title: string; back: string | null } {
   const [, first = '', second] = pathname.split('/');
   const section = SECTIONS.find((candidate) => candidate.href === `/${first}`);
@@ -47,7 +47,13 @@ export interface FrameProps {
  */
 export function Frame(props: FrameProps) {
   const location = useLocation();
-  const place = createMemo(() => placeOf(location.pathname));
+  const matches = useRouteMatches();
+  // An address with no screen (routes.ts): the page has its own h1, "This page does not exist.",
+  // and the header shows only the app's name, with no way back to a section.
+  const notFound = createMemo(() => matches().some((match) => match.route.info?.notFound));
+  const place = createMemo(() =>
+    notFound() ? { title: 'Orbit', back: null } : placeOf(location.pathname),
+  );
   // Practice is a focus screen: no header, tab bar or sidebar (screens.md §2).
   const focus = () => location.pathname === '/practice';
 
@@ -145,7 +151,9 @@ export function Frame(props: FrameProps) {
                 </a>
               )}
             </Show>
-            <h1 class={styles.title}>{place().title}</h1>
+            <Dynamic component={notFound() ? 'p' : 'h1'} class={styles.title}>
+              {place().title}
+            </Dynamic>
             <Show when={props.onCapture}>
               {(capture) => (
                 <IconButton

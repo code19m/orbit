@@ -2,6 +2,16 @@ import { defineRoutes } from '@solidjs/router';
 import { lazy } from 'solid-js';
 import { NotFound } from './states';
 
+declare module '@solidjs/router' {
+  interface RouteInfo {
+    /**
+     * The address matches no screen. The page names itself, so the frame's title is not the
+     * page's heading.
+     */
+    notFound?: boolean;
+  }
+}
+
 /**
  * The screens (architecture.md §4, Routes). Each one is its own chunk, loaded when it is
  * first opened. Sign-in is not a route: the app shows it in place of any screen while
@@ -34,5 +44,5 @@ export const routes = defineRoutes([
     path: '/settings',
     component: lazy(() => import('~/features/settings'), { export: 'Settings' }),
   },
-  { path: '*404', component: NotFound },
+  { path: '*404', component: NotFound, info: { notFound: true } },
 ]);

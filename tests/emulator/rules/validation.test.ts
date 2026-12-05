@@ -43,6 +43,10 @@ describe('items', () => {
     await assertSucceeds(write('users/alice/items/i2', inboxItem({ text: 'ж'.repeat(2000) })));
   });
 
+  it('accepts a new Inbox item with the kind the learner chose at capture', async () => {
+    await assertSucceeds(write(path, inboxItem({ kind: 'question' })));
+  });
+
   it.each([
     ['an approved item', activeItem()],
     ['an Inbox item with an approval time', inboxItem({ approvedAt: NOW })],

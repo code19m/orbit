@@ -48,6 +48,8 @@ export interface Capture {
   text: string;
   source: CaptureSource;
   context?: { sentence?: string; source?: string } | undefined;
+  /** The kind the learner chose while capturing; null or left out lets the AI decide. */
+  kind?: ItemKind | null | undefined;
 }
 
 /** Captured text that cannot be saved; `reason` picks the message. */
@@ -88,7 +90,7 @@ function newItem(
   now: Date,
 ) {
   return {
-    kind: null,
+    kind: capture.kind ?? null,
     lang: 'en',
     text: checkedText(capture.text),
     source: capture.source,
@@ -108,8 +110,9 @@ function newItem(
 }
 
 /**
- * Saves a capture to the Inbox; the draft worker picks it up. Returns the new item's id.
- * Throws {@link CaptureError} for empty or too long text.
+ * Saves a capture to the Inbox; the draft worker picks it up. A kind chosen at capture is
+ * stored in the same write, so the first draft is already written for it. Returns the new
+ * item's id. Throws {@link CaptureError} for empty or too long text.
  */
 export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
   const [id] = await captureAll(store, [capture], () => ({ parentId: null }), now);

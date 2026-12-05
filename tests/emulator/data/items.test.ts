@@ -81,6 +81,23 @@ describe('capture', () => {
     expect(inbox[0]?.context).toEqual({ source: 'https://ex.com' });
   });
 
+  it('stores the kind chosen at capture in the same write, and drafting reads it', async () => {
+    const id = await captureItem(
+      store(),
+      { text: 'present perfect', source: 'text', kind: 'grammar' },
+      NOW,
+    );
+    // Revision 0: the kind came with the capture, not with a later change that restarts it.
+    expect(await item(id)).toMatchObject({
+      kind: 'grammar',
+      content: null,
+      status: 'inbox',
+      draft: { state: 'pending', revision: 0 },
+      updatedAt: NOW,
+    });
+    expect(await claimDraft(store(), id, 'phone', NOW)).toMatchObject({ kind: 'grammar' });
+  });
+
   it('saves the most lines Paste many allows', async () => {
     const texts = Array.from({ length: 200 }, (_, i) => `word ${i}`);
     const ids = await captureMany(store(), texts, NOW);

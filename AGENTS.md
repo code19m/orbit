@@ -48,6 +48,7 @@ Use Node 24 (`.nvmrc`) and pnpm.
 | `pnpm test:emulator` | Firestore rules and data-layer tests against the emulator |
 | `pnpm test:e2e` | Playwright on desktop and mobile Chromium, against emulators and the fake AI |
 | `pnpm build` / `pnpm check:budget` | Production build / first-route JS budget (150 KB gzipped) |
+| `pnpm check:deploy` | Refuses a build that must not go live (missing config, emulators, fake AI, debug token). `firebase deploy` runs `pnpm build` and this first |
 | `pnpm verify` | Everything CI's main job runs, in order |
 | `pnpm icons` | Regenerate PNG icons from `public/favicon.svg` |
 

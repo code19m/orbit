@@ -219,7 +219,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 
 **Loading.** The first paint needs no Firebase: the entry chunk holds the router, the frame and the loading state. The gate, which loads Firebase, and every screen are separate chunks loaded on demand, so the first route stays within its budget (§9).
 
-**Theme.** The chosen theme is stored in Settings and mirrored to local storage (`orbit.theme`). A short script in `index.html` reads the mirror before the first paint, so a dark theme never flashes light.
+**Theme.** The chosen theme is stored in Settings and mirrored to local storage (`orbit.theme`). A short script in `index.html` reads the mirror before the first paint, so a dark theme never flashes light. The Content Security Policy allows that script by its hash (§6).
 
 ### State
 
@@ -271,11 +271,15 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 | Authorization | Rules allow `users/{uid}/**` only when `request.auth.uid == uid` and `access/{uid}` exists ([ADR 0009](decisions/0009-allowlist-access.md)) |
 | Data validation in rules | Exact keys, types, enum values and size limits for every document (`firestore.rules`, tested in `tests/emulator/rules/`). A card's id must be `{itemId}-{template}`. Content is checked as a map; its fields are validated by the client. `reviews` are create-only, cards are never deleted, and only Inbox items that were never approved can be deleted. An approved item keeps its approval time and kind, and never returns to the Inbox. The data layer checks the same limits before it writes, so the learner sees a clear message instead of a refused write |
 | App Check | reCAPTCHA Enterprise, enforced for Firestore and AI Logic. AI Logic calls use limited-use tokens (replay protection). A debug token is read only in development builds and belongs in `.env.development.local`: `vite build` also loads `.env.local`, and a token in the deployed app would let any browser pass App Check |
-| Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill |
+| Quota abuse | AI Logic per-user rate limit lowered from the default 100 to 20 requests/min. No billing account, so the worst case is a used-up free tier, never a bill. That worst case includes App Check's reCAPTCHA assessments (below), which can stop the owner's own Firestore access until the next month |
+| Content Security Policy | Enforced: `frame-ancestors`, `base-uri`, `object-src` (`firebase.json`). The full policy is sent as `Content-Security-Policy-Report-Only` until it has been checked in a browser on a real deployment ([deploy.md step 10](deploy.md#10-check-the-headers-and-the-content-security-policy)): scripts from the app, the theme script in `index.html` by its sha256 hash, Google's sign-in loader (`apis.google.com`) and reCAPTCHA; connections only to the Auth, Firestore, App Check and AI Logic APIs and reCAPTCHA; frames only from the app's own site (`/__/auth/`, as `authDomain` is the Hosting domain) and reCAPTCHA. Inline styles are allowed because reCAPTCHA's widget is reported to need them; Orbit's own code sets styles only through the DOM, which the policy does not limit. A unit test (`app/hosting.test.ts`) fails when the theme script changes without its hash |
+| Deploys | `firebase deploy` builds the app afresh before every Hosting deploy (`predeploy` in `firebase.json`) and refuses a build with an empty required value, the emulators, the fake AI or an App Check debug token (`deployProblems` in `data/config.ts`, the same list `readConfig` uses; `scripts/check-deploy.mjs`). Builds without a config, as in CI, still work and show "Orbit is not set up yet." |
 | API key | The Firebase web config is public by design. The key is restricted in Google Cloud to the Hosting domains and the Firebase APIs used |
 | Secrets | None in the repository. Per-deployment config comes from `.env.local` (`.env.example` is committed) |
 
 **Known gap:** AI Logic does not check the allowlist. Someone who signs in on the deployed origin and passes App Check can spend the AI free tier up to the rate limit, but cannot read or write any data. A Cloud Functions proxy would close this, but it needs the Blaze plan; rejected for v1 in [ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md).
+
+The same person can also use up App Check's reCAPTCHA assessments. Without billing, reCAPTCHA allows 10,000 a calendar month for the whole organization, then answers HTTP 429 until the 1st ([reCAPTCHA billing](https://cloud.google.com/recaptcha/docs/billing-information)). Replay protection takes a new limited-use token, so one assessment, for every AI request ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check)); each open app also refreshes its token about twice an hour. At 20 AI requests a minute, 10,000 assessments last about 8 hours. App Check then most likely cannot issue tokens, and enforced Firestore refuses the owner as well, until the 1st; Google's documentation does not state this, so it is likely, not certain. Recovery: unenforce App Check for Firestore until the 1st, while the rules and the allowlist keep protecting the data, then enforce it again ([deploy.md](deploy.md#app-check-runs-out-of-assessments)). Replay protection stays on, as Firebase recommends.
 
 ## 7. Connectivity and sync
 
@@ -329,7 +333,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 │   ├── app/  features/  ui/  styles/
 │   ├── domain/  data/  ai/  platform/
 ├── tests/e2e/  tests/emulator/
-├── scripts/              layer check, bundle budget, icon generator
+├── scripts/              layer check, bundle budget, deploy check, icon generator
 ├── firebase.json  firestore.rules  firestore.indexes.json
 └── .github/
 ```

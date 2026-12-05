@@ -20,6 +20,7 @@ export type ConfigResult = { ok: true; config: DataConfig } | { ok: false; missi
 
 type Env = Record<string, string | boolean | undefined>;
 
+/** The web config every deployment sets in `.env.local` (see `.env.example`). */
 const REQUIRED = [
   'VITE_FIREBASE_API_KEY',
   'VITE_FIREBASE_AUTH_DOMAIN',
@@ -27,10 +28,20 @@ const REQUIRED = [
   'VITE_FIREBASE_APP_ID',
 ] as const;
 
+/** App Check's site key: optional in development, required in a production build. */
+const SITE_KEY = 'VITE_RECAPTCHA_ENTERPRISE_SITE_KEY';
+
 const read = (env: Env, key: string): string => {
   const value = env[key];
   return typeof value === 'string' ? value.trim() : '';
 };
+
+/** The required values that are empty, in the order of `.env.example`. */
+function missingValues(env: Env, production: boolean): string[] {
+  const missing: string[] = REQUIRED.filter((key) => read(env, key) === '');
+  if (production && read(env, SITE_KEY) === '') missing.push(SITE_KEY);
+  return missing;
+}
 
 /**
  * Reads the deployment's Firebase config from Vite's env (`.env.local`, see `.env.example`).
@@ -49,10 +60,9 @@ export function readConfig(env: Env): ConfigResult {
       },
     };
   }
-  const siteKey = read(env, 'VITE_RECAPTCHA_ENTERPRISE_SITE_KEY');
-  const missing: string[] = REQUIRED.filter((key) => read(env, key) === '');
-  if (env.PROD === true && siteKey === '') missing.push('VITE_RECAPTCHA_ENTERPRISE_SITE_KEY');
+  const missing = missingValues(env, env.PROD === true);
   if (missing.length > 0) return { ok: false, missing };
+  const siteKey = read(env, SITE_KEY);
   return {
     ok: true,
     config: {
@@ -67,4 +77,28 @@ export function readConfig(env: Env): ConfigResult {
       appCheckDebugToken: env.DEV === true ? read(env, 'VITE_APPCHECK_DEBUG_TOKEN') || null : null,
     },
   };
+}
+
+/**
+ * Why a build made with this env must not go live; empty when it may. Every Hosting deploy
+ * checks it on a fresh build (firebase.json "predeploy", vite.config.ts, scripts/check-deploy.mjs),
+ * so a copy that would show "Orbit is not set up yet.", use the emulators or the fake AI
+ * (`VITE_AI`, read in app/SignedIn.tsx), or carry an App Check debug token never ships.
+ */
+export function deployProblems(env: Env): string[] {
+  const problems = missingValues(env, true).map((key) => `${key} is empty.`);
+  if (read(env, 'VITE_USE_EMULATORS') === 'true') {
+    problems.push('VITE_USE_EMULATORS is true: the app would use the local emulators.');
+  }
+  if (read(env, 'VITE_AI') === 'fake') {
+    problems.push('VITE_AI is fake: the app would use the test AI instead of Gemini.');
+  }
+  // Vite copies every VITE_ value into the build, even one the app does not read.
+  if (read(env, 'VITE_APPCHECK_DEBUG_TOKEN') !== '') {
+    problems.push(
+      'VITE_APPCHECK_DEBUG_TOKEN is set: anyone could read it from the app and pass App Check. ' +
+        'Keep it in .env.development.local only.',
+    );
+  }
+  return problems;
 }

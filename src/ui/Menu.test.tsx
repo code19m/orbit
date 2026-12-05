@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/dom';
+import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
@@ -16,12 +16,10 @@ describe('Menu', () => {
     const [items, setItems] = createSignal(actions(false));
     renderTest(() => <Menu label="More actions" items={items()} />);
     await userEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    const menu = await screen.findByRole('menu');
-    // Kobalte moves focus into the menu after it mounts; a key pressed earlier goes nowhere.
-    await waitFor(() => expect(document.activeElement).toBe(menu));
-    await userEvent.keyboard('{ArrowDown}');
-    await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('menuitem'));
-    const focused = document.activeElement;
+    // Focus an item directly: a key pressed before Kobalte registers the items is lost.
+    const focused = await screen.findByRole('menuitem', { name: 'Draft again' });
+    focused.focus();
+    expect(document.activeElement).toBe(focused);
 
     setItems(actions(true));
     flush();

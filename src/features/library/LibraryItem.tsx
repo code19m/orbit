@@ -7,6 +7,7 @@ import {
   For,
   Loading,
   Match,
+  onSettled,
   Repeat,
   resolve,
   Show,
@@ -60,6 +61,9 @@ const OFFLINE = needsConnection('Changing this item');
 /** Library item (screens.md §8): the card, its cards' states, and what can change. */
 export function LibraryItem() {
   const params = useParams<{ id: string }>();
+  const library = useLibrary();
+  // Back to the search this item was opened from reads nothing again.
+  onSettled(() => library.stay());
   return (
     <div class={styles.page}>
       {/* Keyed: another item gets a fresh screen, with its own listener and choices. */}
@@ -222,6 +226,9 @@ function Approved(props: { item: Item }) {
   const saveTopics = async (change: TopicsChange) => {
     if (await topics.choose(change)) setEditingTopics(false);
   };
+  // New topics just saved by name: until the listener reports them, the sheet would not know
+  // them, and a second save could create them again. Change topics waits until then.
+  const creatingTopics = () => topics.value().names.length > 0;
 
   const undoArchive = (itemId: string, archived: boolean) => {
     writes
@@ -306,6 +313,7 @@ function Approved(props: { item: Item }) {
                   variant="secondary"
                   size="small"
                   icon="tag"
+                  busy={creatingTopics()}
                   disabled={!app.online()}
                   aria-describedby={app.online() ? undefined : hintId}
                   onClick={() => setEditingTopics(true)}
@@ -321,7 +329,7 @@ function Approved(props: { item: Item }) {
             <TopicsSheet
               open={editingTopics()}
               onOpenChange={setEditingTopics}
-              topics={topics.value()}
+              topicIds={topics.value().topicIds}
               saving={topics.saving()}
               onSave={(change) => void saveTopics(change)}
             />

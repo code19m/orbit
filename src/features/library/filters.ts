@@ -1,6 +1,7 @@
 import type { LibraryStatus } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import { ITEM_KINDS, type ItemKind, LEVELS, type Level } from '~/domain/model';
+import { foldApostrophes } from '~/domain/text';
 import { kindOf, titleOf } from './words';
 
 /**
@@ -35,6 +36,11 @@ export function readFilters(params: Params): Filters {
   };
 }
 
+/** The same text for the same filters, to keep something for each set of them. */
+export function filtersKey(filters: Filters): string {
+  return JSON.stringify([filters.q, filters.kind, filters.level, filters.topic, filters.state]);
+}
+
 /** True when the list shows only some of a status's items. */
 export function isFiltered(filters: Filters): boolean {
   return (
@@ -50,11 +56,7 @@ export function isFiltered(filters: Filters): boolean {
  * Apostrophes first: NFKD turns "´" into a space and a combining accent.
  */
 function fold(text: string): string {
-  return text
-    .replace(/[‘’ʻʼ`´]/g, "'")
-    .normalize('NFKD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase();
+  return foldApostrophes(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
 /** What a search looks through: the title, what was captured, meanings and translations. */

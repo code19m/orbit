@@ -177,6 +177,22 @@ describe('topics of a Library item', () => {
     ]);
   });
 
+  it('treats names that differ only in their apostrophe as one topic', async () => {
+    const id = await approvedItem('til', NOW);
+    await setDoc(topicRef(store(), 'uz'), { name: 'O‘zbek', createdAt: NOW });
+    await setTopics(store(), id, [], retention, schedulers, later(1), {
+      names: ["o'zbek", 'Oʻzbek tili', 'O’zbek tili'],
+      known: [{ id: 'uz', name: 'O‘zbek', createdAt: NOW }],
+    });
+
+    const topics = await storedTopics(store());
+    expect(topics).toHaveLength(2);
+    // A new name keeps the apostrophe it was typed with.
+    const created = topics.find((topic) => topic.name === 'Oʻzbek tili')?.id;
+    expect(created).toBeDefined();
+    expect((await storedItem(store(), id))?.topicIds).toEqual(['uz', created]);
+  });
+
   it('creates no topic beyond the limit', async () => {
     const id = await approvedItem('regard', NOW);
     const own = Array.from({ length: LIMITS.topicsPerItem }, (_, n) => `t${n}`);

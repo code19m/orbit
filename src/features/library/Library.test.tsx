@@ -2,7 +2,7 @@ import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush, Loading } from 'solid-js';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { itemsCardsStream } from '~/data/cards';
 import {
@@ -29,7 +29,7 @@ import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
 import { LibraryItem } from './LibraryItem';
-import { LibraryProvider, PAGE_SIZE } from './session';
+import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from './session';
 
 vi.mock('~/data/items', async (original) => ({
   ...(await original<typeof import('~/data/items')>()),
@@ -241,6 +241,26 @@ const pressKey = (key: string, init: KeyboardEventInit = {}, target: EventTarget
 /** The limits the Library's page listeners were opened with, in order. */
 const pageLimits = () =>
   vi.mocked(libraryStream).mock.calls.map(([, status, count]) => [status, count]);
+/** Fake timers stand in for the time before the Library lets go of what it follows. */
+const waiting = () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  return userEvent.setup({ delay: null });
+};
+/** Lets the page listeners report each listener they close, by its limit. */
+function closingPages(): (number | 'all')[] {
+  const closed: (number | 'all')[] = [];
+  vi.mocked(libraryStream).mockImplementation((_store, status, count) => {
+    const source = follow(() => pageOf(status, count));
+    return (next, fail) => {
+      const stop = source(next, fail);
+      return () => {
+        closed.push(count);
+        stop();
+      };
+    };
+  });
+  return closed;
+}
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -260,6 +280,10 @@ beforeEach(() => {
   vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(restoreItem).mockResolvedValue();
   vi.mocked(setTopics).mockResolvedValue();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('Library list', () => {
@@ -372,6 +396,22 @@ describe('Library list', () => {
     await userEvent.type(field, 'a');
     await userEvent.tab();
     expect(history.get()).toBe('/library?q=rega');
+  });
+
+  it('keeps a search on its way out of the next screen’s address', async () => {
+    const { history } = setup({ items: [approved('regard')] });
+    const field = await searchField();
+    await userEvent.type(field, 'reg');
+
+    // Another screen opens with focus still in the field, as Back or a shortcut can do.
+    history.set({ value: '/library/regard' });
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    // Chrome then tells the field, now gone, that it lost focus.
+    field.dispatchEvent(new FocusEvent('blur'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    flush();
+
+    expect(history.get()).toBe('/library/regard');
   });
 
   it('takes the search from the address when another link leads to the Library', async () => {
@@ -517,6 +557,33 @@ describe('Library list', () => {
     change({ items: [approved('fresh', -1), ...db.items] });
     await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 1));
     expect(document.activeElement).toBe(field);
+    // Also when focus is nowhere: Show more moved it once, and that is done.
+    field.blur();
+    change({ items: [approved('fresher', -2), ...db.items] });
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 2));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('does not grow the page for a document that could not be read', async () => {
+    vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+      follow(() => {
+        const page = pageOf(status, count);
+        // w3 is damaged: read, but left out of the page.
+        return { ...page, items: page.items.filter((item) => item.id !== 'w3') };
+      }),
+    );
+    setup({ items: many(PAGE_SIZE + 5) });
+
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE - 1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pageLimits()).toEqual([['active', PAGE_SIZE]]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 4));
+    expect(pageLimits()).toEqual([
+      ['active', PAGE_SIZE],
+      ['active', PAGE_SIZE * 2],
+    ]);
   });
 
   it('leaves focus alone when the learner moves it while Show more loads', async () => {
@@ -554,6 +621,40 @@ describe('Library list', () => {
     expect(pageLimits()).toHaveLength(2);
   });
 
+  it('follows the rest of the state only while a search needs it', async () => {
+    const closed = closingPages();
+    const user = waiting();
+    const { history } = setup({ path: '/library?q=w75', items: many(PAGE_SIZE * 3) });
+    expect(await rowTitles()).toEqual(['w75']);
+    const field = await searchField();
+    // However long the search is on screen.
+    await vi.advanceTimersByTimeAsync(LET_GO_AFTER_MS);
+    expect(closed).toEqual([PAGE_SIZE]);
+
+    // Cleared, then another search soon after: nothing is read again.
+    await user.click(field);
+    await user.keyboard('{Escape}');
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE));
+    await user.type(field, 'w6');
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(11));
+    expect(closed).toEqual([PAGE_SIZE]);
+
+    // Cleared for a while: back to one page.
+    await user.clear(field);
+    await vi.advanceTimersByTimeAsync(LET_GO_AFTER_MS);
+    expect(closed).toEqual([PAGE_SIZE, 'all']);
+    expect(pageLimits().at(-1)).toEqual(['active', PAGE_SIZE]);
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+
+    // Leaving the Library lets go too.
+    await user.type(field, 'w75');
+    await vi.waitFor(async () => expect(await rowTitles()).toEqual(['w75']));
+    history.set({ value: '/inbox' });
+    expect(await screen.findByText('Inbox screen')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(LET_GO_AFTER_MS);
+    expect(closed).toEqual([PAGE_SIZE, 'all', PAGE_SIZE, 'all']);
+  });
+
   it('keeps the rows on screen while the rest of the state loads, however the search changes', async () => {
     const rest = deferred();
     vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
@@ -575,17 +676,20 @@ describe('Library list', () => {
   });
 
   it('reads nothing again when the learner comes back, and shows the same rows', async () => {
+    const user = waiting();
     const { history } = setup({
       path: '/library?kind=vocab',
       items: many(PAGE_SIZE + 5),
       cards: [cardOf('w1', 'recognize', 3)],
     });
     expect(await rowTitles()).toHaveLength(PAGE_SIZE);
-    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await user.click(screen.getByRole('button', { name: 'Show more' }));
     await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5));
 
-    await userEvent.click(within(await list()).getByRole('link', { name: /^w1Word/ }));
+    // However long the item stays open, the filter keeps every item it looked through.
+    await user.click(within(await list()).getByRole('link', { name: /^w1Word/ }));
     expect(await screen.findByRole('heading', { name: 'w1' })).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(LET_GO_AFTER_MS);
     history.back();
 
     expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5);
@@ -754,15 +858,19 @@ describe('Library item', () => {
     // Shown at once, before the listener reports it.
     expect(screen.getByText('Travel, Work, Café talk')).toBeTruthy();
 
-    // Opened again before the listener reports it, the sheet keeps the new topic.
-    await userEvent.click(screen.getByRole('button', { name: 'Change topics' }));
-    const again = await screen.findByRole('dialog', { name: 'Topics' });
-    expect(
-      within(again).getByRole('button', { name: 'Café talk' }).getAttribute('aria-pressed'),
-    ).toBe('true');
-    await userEvent.click(within(again).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(...saved);
+    // Until then, the sheet would not know the new topic, and a second save could create it
+    // again: Change topics waits, and keeps focus.
+    const changeTopics = button('Change topics');
+    expect(changeTopics.getAttribute('aria-busy')).toBe('true');
+    expect(changeTopics.disabled).toBe(false);
+    await userEvent.click(changeTopics);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    change({ items: [{ ...regard(), topicIds: ['t-travel', 't-work', 't-cafe'] }] });
+    await vi.waitFor(() => expect(button('Change topics').getAttribute('aria-busy')).toBeNull());
+    await userEvent.click(button('Change topics'));
+    expect(await screen.findByRole('dialog', { name: 'Topics' })).toBeTruthy();
+    expect(vi.mocked(setTopics)).toHaveBeenCalledTimes(2);
   });
 
   it('allows up to 10 topics', async () => {

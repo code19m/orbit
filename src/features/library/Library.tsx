@@ -1,4 +1,4 @@
-import { useSearchParams } from '@solidjs/router';
+import { useLocation, useSearchParams } from '@solidjs/router';
 import {
   createEffect,
   createMemo,
@@ -21,7 +21,7 @@ import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Button, ButtonLink, Chip, ChipRow, EmptyState, Icon, Skeleton, Surface } from '~/ui';
-import { type Filters, isFiltered, matcher, readFilters } from './filters';
+import { type Filters, filtersKey, isFiltered, matcher, readFilters } from './filters';
 import styles from './Library.module.css';
 import { LoadFailed } from './LoadFailed';
 import { PAGE_SIZE, useLibrary } from './session';
@@ -47,7 +47,10 @@ type FilterName = 'kind' | 'level' | 'topic' | 'state';
 export function Library() {
   const app = useApp();
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const address = createMemo(() => readFilters(params));
+  /** This screen's path; once the address has another, the learner has left. */
+  const path = untrack(() => location.pathname);
 
   // The field owns what is typed, and the address follows it after a pause in typing. Bound to
   // the address instead, a keystroke could be undone by an address change that lands later.
@@ -78,7 +81,10 @@ export function Library() {
     setParams({ q: typed, ...change }, { replace: true });
   };
   const writeSearch = () => {
-    if (typed !== written) write({});
+    // Chrome moves focus out of the field when the next screen takes its place, after the
+    // address changed: written then, the search would land in that screen's address.
+    if (typed === written || untrack(() => location.pathname) !== path) return;
+    write({});
   };
   const search = (q: string, now = false) => {
     typed = q;
@@ -105,8 +111,8 @@ export function Library() {
       setQuery(q);
     },
   );
-  // Leaving the screen first moves focus out of the field, which writes the search. A write
-  // here would change the next screen's address, so one still waiting is dropped.
+  // A link or a key that leaves the screen may leave focus in the field, so the search on its
+  // way is dropped with the screen.
   onCleanup(() => clearTimeout(timer));
 
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -256,26 +262,35 @@ function Results(props: { filters: Filters; onClear: () => void }) {
   const matches = createMemo(() => page().items.filter(matcher(props.filters)));
 
   // The rows shown, kept for the session per set of filters, so Back shows the same rows.
-  const key = createMemo(() => JSON.stringify(props.filters));
+  const key = createMemo(() => filtersKey(props.filters));
   const shown = () => {
     const rows = library.rows();
     return rows.key === key() ? rows.count : PAGE_SIZE;
   };
   const visible = createMemo(() => matches().slice(0, shown()));
-  // Fewer matches than rows to show, and older items to look through. Without a search or
-  // filter, the page grows (Show more). With one, the rest of the state is read once: looking
-  // through ever longer pages would read the newest items again each time.
-  const short = createMemo(() => matches().length < shown() && page().more);
+  // Fewer rows than to show, and older items to look through. Without a search or filter, the
+  // page's documents count: one that could not be read is left out of the rows, but a page
+  // grown for it would come up short again.
+  const short = createMemo(
+    () => (isFiltered(props.filters) ? matches().length : page().read) < shown() && page().more,
+  );
+  // Without a search or filter, the page grows (Show more).
   createEffect(
     () =>
-      short()
-        ? { status: props.filters.state, seen: page(), all: isFiltered(props.filters) }
-        : null,
+      short() && !isFiltered(props.filters) ? { status: props.filters.state, seen: page() } : null,
     (wanted) => {
-      if (wanted?.all) library.growAll(wanted.status);
-      else if (wanted) library.grow(wanted.status, wanted.seen);
+      if (wanted) library.grow(wanted.status, wanted.seen);
     },
   );
+  // With one, every item of the state is followed instead, until the search and filters are
+  // cleared or the learner leaves the Library: looking through ever longer pages would read the
+  // newest items again each time. While they are followed, every search looks through them.
+  const whole = createMemo(() =>
+    isFiltered(props.filters) && (short() || library.followsAll(props.filters.state))
+      ? props.filters.state
+      : null,
+  );
+  createEffect(whole, (status) => (status ? library.holdAll(status) : undefined));
   const more = () => matches().length > shown() || page().more;
 
   // Each row says when its item is next due; archived items have nothing due.

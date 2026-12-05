@@ -4,7 +4,14 @@ import { itemsCardsStream } from '~/data/cards';
 import { type LibraryPage, libraryStream } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
-import { createLibrarySession, IDLE_CARD_GROUPS, type LibrarySession, PAGE_SIZE } from './session';
+import { filtersKey, readFilters } from './filters';
+import {
+  createLibrarySession,
+  IDLE_CARD_GROUPS,
+  LET_GO_AFTER_MS,
+  type LibrarySession,
+  PAGE_SIZE,
+} from './session';
 
 vi.mock('~/data/items', async (original) => ({
   ...(await original<typeof import('~/data/items')>()),
@@ -52,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   dispose();
   vi.resetAllMocks();
+  vi.useRealTimers();
 });
 
 /** A screen that shows these items' cards until it is hidden. */
@@ -65,6 +73,31 @@ function show(itemIds: string[]): () => void {
 
 /** The item ids of each card listener opened, in order. */
 const opened = () => vi.mocked(itemsCardsStream).mock.calls.map(([, ids]) => ids);
+
+/** The lengths each page listener was opened with, in order. */
+const limits = () => vi.mocked(libraryStream).mock.calls.map(([, , count]) => count);
+
+/** Lets the listeners send their pages, and the list read them. */
+async function settle() {
+  await Promise.resolve();
+  flush();
+}
+
+/** A list that reads the active page, which follows each new length. Returns what closed. */
+function followPages(): (number | 'all')[] {
+  const closed: (number | 'all')[] = [];
+  vi.mocked(libraryStream).mockImplementation((_store, _status, count) => (next) => {
+    queueMicrotask(() => next(count === 'all' ? pageOf(100, false) : pageOf(count, true)));
+    return () => closed.push(count);
+  });
+  createRoot(() =>
+    createEffect(
+      () => session.page('active'),
+      () => {},
+    ),
+  );
+  return closed;
+}
 
 describe('Library session', () => {
   it('follows the cards of items in groups of 30, and each item once', () => {
@@ -92,6 +125,19 @@ describe('Library session', () => {
     kept();
   });
 
+  it('never closes a group that a screen shows again after it was idle', () => {
+    const closed: string[][] = [];
+    vi.mocked(itemsCardsStream).mockImplementation((_store, ids) => () => () => {
+      closed.push([...ids]);
+    });
+    show(groupIds(0))();
+    const again = show(groupIds(0));
+    for (let n = 1; n <= IDLE_CARD_GROUPS + 1; n++) show(groupIds(n))();
+
+    expect(closed).toEqual([groupIds(1)]);
+    again();
+  });
+
   it('keeps the groups a screen still shows when its rows change', () => {
     const closed: string[][] = [];
     vi.mocked(itemsCardsStream).mockImplementation((_store, ids) => () => () => {
@@ -115,22 +161,7 @@ describe('Library session', () => {
   });
 
   it('grows a page only from a full page of the length last asked for', async () => {
-    vi.mocked(libraryStream).mockImplementation((_store, _status, count) => (next) => {
-      queueMicrotask(() => next(count === 'all' ? pageOf(100, false) : pageOf(count, true)));
-      return () => {};
-    });
-    const limits = () => vi.mocked(libraryStream).mock.calls.map(([, , count]) => count);
-    const settle = async () => {
-      await Promise.resolve();
-      flush();
-    };
-    // The list reads the page, which follows each new length.
-    createRoot(() =>
-      createEffect(
-        () => session.page('active'),
-        () => {},
-      ),
-    );
+    followPages();
     await settle();
     expect(limits()).toEqual([PAGE_SIZE]);
 
@@ -150,17 +181,72 @@ describe('Library session', () => {
     await settle();
     expect(limits()).toEqual([PAGE_SIZE, PAGE_SIZE * 2, PAGE_SIZE * 4]);
 
-    // A search reads the whole status once; nothing grows after that.
-    session.growAll('active');
+    // While every item is followed, nothing grows.
+    session.holdAll('active');
     await settle();
     session.grow('active', pageOf(PAGE_SIZE * 4, true));
-    await settle();
-    session.growAll('active');
     await settle();
     expect(limits()).toEqual([PAGE_SIZE, PAGE_SIZE * 2, PAGE_SIZE * 4, 'all']);
 
     // Each status has its own page.
     touch(() => session.page('archived'));
     expect(vi.mocked(libraryStream).mock.calls.at(-1)?.slice(1)).toEqual(['archived', PAGE_SIZE]);
+  });
+
+  it('follows every item while a search holds them, and lets go a while after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const closed = followPages();
+    await settle();
+    const wait = async (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      await settle();
+    };
+
+    const first = session.holdAll('active');
+    const second = session.holdAll('active');
+    await settle();
+    expect(limits()).toEqual([PAGE_SIZE, 'all']);
+    expect(session.followsAll('active')).toBe(true);
+
+    // One search still holds them; letting go twice counts once.
+    first();
+    first();
+    await wait(LET_GO_AFTER_MS);
+    // Held again soon after nothing held them, they are not read again.
+    second();
+    await wait(LET_GO_AFTER_MS - 1);
+    const third = session.holdAll('active');
+    await wait(LET_GO_AFTER_MS);
+    expect(closed).toEqual([PAGE_SIZE]);
+
+    // While an item screen is open, nothing is let go.
+    const leave = session.stay();
+    third();
+    await wait(LET_GO_AFTER_MS);
+    expect(closed).toEqual([PAGE_SIZE]);
+
+    // Then a page again: the length asked before, or more for the rows the list without
+    // filters shows. Rows of a search do not count.
+    session.setRows({ key: filtersKey(readFilters({ q: 'w' })), count: PAGE_SIZE * 5 });
+    flush();
+    leave();
+    leave();
+    await wait(LET_GO_AFTER_MS);
+    expect(session.followsAll('active')).toBe(false);
+    expect(closed).toEqual([PAGE_SIZE, 'all']);
+
+    const fourth = session.holdAll('active');
+    await settle();
+    session.setRows({ key: filtersKey(readFilters({})), count: PAGE_SIZE * 3 });
+    flush();
+    fourth();
+    await wait(LET_GO_AFTER_MS);
+    expect(limits()).toEqual([PAGE_SIZE, 'all', PAGE_SIZE, 'all', PAGE_SIZE * 3]);
+
+    // Signing out leaves nothing waiting to run.
+    session.holdAll('active')();
+    expect(vi.getTimerCount()).toBe(1);
+    dispose();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

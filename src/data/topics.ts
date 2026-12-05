@@ -31,15 +31,15 @@ function topicName(name: string): string {
   return clean;
 }
 
-/** The topic with this name, ignoring case and Unicode form. */
+/** The topic with this name, ignoring case, Unicode form and the kind of apostrophe. */
 function findTopic(topics: readonly Topic[], name: string): Topic | undefined {
   const key = topicKey(name);
   return topics.find((topic) => topicKey(topic.name) === key);
 }
 
 /**
- * Finds a topic by name, ignoring case and Unicode form, or creates it. The AI suggests names;
- * this keeps "LLMs" and "llms" from becoming two topics.
+ * Finds a topic by name, as {@link findTopic} does, or creates it. The AI suggests names; this
+ * keeps "LLMs" and "llms" from becoming two topics.
  */
 export async function ensureTopic(
   store: UserStore,

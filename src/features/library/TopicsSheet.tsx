@@ -33,8 +33,8 @@ const newKey = (name: string) => `new:${topicKey(name)}`;
 export interface TopicsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The item's topics as the screen shows them, new ones just saved by name included. */
-  topics: TopicsChange;
+  /** The item's topics when the sheet opens. */
+  topicIds: readonly string[];
   saving: boolean;
   /** Saves the change; the sheet closes once it is saved. */
   onSave: (change: TopicsChange) => void;
@@ -53,25 +53,15 @@ export function TopicsSheet(props: TopicsSheetProps) {
   let body: HTMLDivElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
 
-  // Each opening starts from the item's topics as the screen shows them. Right after a save,
-  // that can include new topics by name that the item's listener has not reported yet.
+  // Each opening starts from the item's topics as stored. The item screen opens the sheet only
+  // once new topics from the last save are stored.
   createEffect(
     () => props.open,
     (open) => {
       if (!open) return;
       // Read once: a change from another device while the sheet is open keeps the choices.
-      const { topicIds, names } = untrack(() => props.topics);
-      const known = untrack(() => app.topics());
-      const ids = new Set(topicIds);
-      const fresh: string[] = [];
-      for (const each of names) {
-        // A new topic the topics listener already reported is picked as itself.
-        const same = known.find((topic) => topicKey(topic.name) === topicKey(each));
-        if (same) ids.add(same.id);
-        else fresh.push(each);
-      }
-      setPicked(new Set([...ids, ...fresh.map(newKey)]));
-      setAdded(fresh);
+      setPicked(new Set(untrack(() => props.topicIds)));
+      setAdded([]);
       setName('');
     },
   );

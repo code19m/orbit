@@ -1,4 +1,3 @@
-import type { Locator, Page } from '@playwright/test';
 import {
   choose,
   draftCard,
@@ -6,16 +5,14 @@ import {
   goTo,
   inboxList,
   inboxRow,
+  libraryRows,
   openInboxItem,
   quickCapture,
+  screenMessage,
   toast,
 } from './support/app';
 import { discardElsewhere } from './support/emulator';
 import { expect, expectAccessible, test } from './support/fixtures';
-
-/** The message that takes the place of an item that left the Inbox. */
-const gone = (page: Page, message: string): Locator =>
-  page.getByRole('main').getByRole('paragraph').filter({ hasText: message });
 
 test('an empty Inbox says how to fill it', async ({ signedIn: page }) => {
   await goTo(page, 'Inbox');
@@ -148,7 +145,7 @@ test('an item handled on another device says so', async ({ signedIn: page, learn
 
   await discardElsewhere(learner, itemId);
 
-  await expect(gone(page, 'This item was handled on another device.')).toBeVisible();
+  await expect(screenMessage(page, 'This item was handled on another device.')).toBeVisible();
   await expect(page.getByRole('main').getByRole('status')).toHaveText(
     'This item was handled on another device.',
   );
@@ -158,5 +155,57 @@ test('an item handled on another device says so', async ({ signedIn: page, learn
 
   // An old address of the item, opened later.
   await page.goto(`/inbox/${itemId}`);
-  await expect(gone(page, 'This item is no longer in the Inbox.')).toBeVisible();
+  await expect(screenMessage(page, 'This item is no longer in the Inbox.')).toBeVisible();
+});
+
+test('the card is stored as the learner and the AI changed it, with the related word marked', async ({
+  signedIn: page,
+}) => {
+  await quickCapture(page, 'serendipity');
+  await openInboxItem(page, 'serendipity');
+  const draft = page.getByRole('region', { name: 'Draft' });
+  const approve = page.getByRole('button', { name: 'Approve' });
+
+  await draft.getByRole('button', { name: 'Edit card' }).click();
+  await draft.getByRole('textbox', { name: 'Meaning in simple English' }).fill('A happy accident.');
+  // The card's own term; the word family's members have the same label further down.
+  const term = draft.getByRole('textbox', { name: 'Word or phrase' }).first();
+  await term.fill('');
+  await expect(approve).toBeDisabled();
+  await expect(approve).toHaveAccessibleDescription(
+    'Fix the card first. Write the word or phrase.',
+  );
+  await term.fill('serendipity');
+  await expect(approve).toBeEnabled();
+  await draft.getByRole('button', { name: 'Done' }).click();
+  await expect(draft.getByText('A happy accident.')).toBeVisible();
+  await expect(draft.getByText('Your changes are saved when you approve.')).toBeVisible();
+
+  const composer = page.getByRole('textbox', { name: 'Ask about this card, or ask for a change' });
+  const thread = page.getByRole('list', { name: 'Questions and changes' });
+  await composer.fill('Is it formal?');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(thread.getByText('About vocab: Is it formal?')).toBeVisible();
+  await thread.getByRole('button', { name: 'Add to notes' }).click();
+  await expect(draft.getByText('About vocab: Is it formal?')).toBeVisible();
+
+  // The fake AI's change rewrites the notes, and only them.
+  await composer.fill('Say where it comes from.');
+  await page.getByRole('button', { name: 'Change the card' }).click();
+  await expect(
+    thread.getByText('The card was changed. The changed parts are highlighted.'),
+  ).toBeVisible();
+  await expect(draft.getByText('Changed as asked: Say where it comes from.')).toBeVisible();
+  await expect(draft.getByText('Changed:', { exact: true })).toHaveCount(1);
+  await expect(draft.getByText('A happy accident.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Learn this too: serendipity family' }).click();
+  await approve.click();
+
+  await expect(toast(page, 'Added 1 related word to your Inbox.')).toBeVisible();
+  await expect(inboxRow(page, 'serendipity family')).toBeVisible();
+  await goTo(page, 'Library');
+  await libraryRows(page).filter({ hasText: 'serendipity' }).click();
+  await expect(page.getByText('A happy accident.')).toBeVisible();
+  await expect(page.getByText('Changed as asked: Say where it comes from.')).toBeVisible();
 });

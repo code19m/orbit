@@ -13,12 +13,22 @@ export const navigation = (page: Page): Locator => page.getByRole('navigation', 
  * Goes to a screen with the navigation. The Inbox link's name starts with its badge
  * ("2 cards ready to check Inbox"), so the name is matched at its end.
  */
-export async function goTo(page: Page, screen: 'Today' | 'Inbox' | 'Settings'): Promise<void> {
+export async function goTo(
+  page: Page,
+  screen: 'Today' | 'Inbox' | 'Library' | 'Settings',
+): Promise<void> {
   await navigation(page)
     .getByRole('link', { name: new RegExp(`${screen}$`) })
     .click();
   await expect(page.getByRole('heading', { level: 1, name: screen })).toBeVisible();
 }
+
+/**
+ * A message shown in place of the screen's content, such as "Nothing matches.". A live region
+ * says the same words to screen readers, so this finds the paragraph that is shown.
+ */
+export const screenMessage = (page: Page, message: string): Locator =>
+  page.getByRole('main').getByRole('paragraph').filter({ hasText: message });
 
 /** A toast with exactly this message. */
 export const toast = (page: Page, message: string): Locator =>
@@ -77,3 +87,42 @@ export async function openInboxItem(page: Page, text: string): Promise<void> {
   await inboxRow(page, text).click();
   await expect(draftCard(page, text)).toBeVisible();
 }
+
+// Practice ----------------------------------------------------------------------------------
+
+/** Today's line with the size of the session, such as "3 cards · about 2 min". */
+export const sessionSize = (page: Page, cards: number): Locator =>
+  page.getByText(new RegExp(`^${cards} cards? · about \\d+ min$`));
+
+/** Starts the session from Today and waits for its first card. */
+export async function startSession(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(exercise(page)).toBeVisible();
+}
+
+/**
+ * The card's first heading: what to do, such as "Answer from memory" (screens.md §7). The
+ * answer can bring a heading of its own, such as the word.
+ */
+export const exercise = (page: Page): Locator =>
+  page.getByRole('article').getByRole('heading', { level: 2 }).first();
+
+/** Shows the answer of a self-graded card, then grades it. */
+export async function answer(page: Page, grade: 'Forgot' | 'Remembered'): Promise<void> {
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  await page.getByRole('button', { name: grade }).click();
+}
+
+export const summary = (page: Page): Locator =>
+  page.getByRole('heading', { level: 2, name: 'Session done.' });
+
+// Library -----------------------------------------------------------------------------------
+
+export const libraryList = (page: Page): Locator =>
+  page.getByRole('list', { name: 'Library items' });
+
+/** The rows of the Library list: each is a link to its item. */
+export const libraryRows = (page: Page): Locator => libraryList(page).getByRole('link');
+
+export const librarySearch = (page: Page): Locator =>
+  page.getByRole('textbox', { name: 'Search the Library' });

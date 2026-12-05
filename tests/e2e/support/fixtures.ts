@@ -1,6 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test as base, expect, type Page } from '@playwright/test';
-import { createLearner, deleteLearner, grantAccess, type Learner } from './emulator';
+import {
+  type Approved,
+  createLearner,
+  deleteLearner,
+  grantAccess,
+  type Learner,
+  storeApproved,
+} from './emulator';
 
 export { expect } from '@playwright/test';
 
@@ -70,21 +77,36 @@ async function tryToSignIn(page: Page, learner: Learner): Promise<string | null>
 interface Fixtures {
   /** Whether {@link Fixtures.learner} is on the allowlist. Set with `test.use({ access: false })`. */
   access: boolean;
+  /**
+   * What the learner did before the test, stored without the screens, for tests about what
+   * comes after it: items approved, oldest first. Set with
+   * `test.use({ stored: { approved: [...] } })`. An object, not a list: Playwright would read
+   * a list of two objects as a value and its options.
+   */
+  stored: { approved: readonly Approved[] };
   /** A new Google account for this test only, so tests never see each other's data. */
   learner: Learner;
+  /** The ids of the approved items in {@link Fixtures.stored}, in the same order. */
+  approvedIds: string[];
   /** The page, signed in as the learner, on Today with its data loaded. */
   signedIn: Page;
 }
 
 export const test = base.extend<Fixtures>({
   access: [true, { option: true }],
+  stored: [{ approved: [] }, { option: true }],
   learner: async ({ access }, use) => {
     const learner = await createLearner();
     if (access) await grantAccess(learner);
     await use(learner);
     await deleteLearner(learner);
   },
-  signedIn: async ({ page, learner }, use) => {
+  approvedIds: async ({ learner, stored }, use) => {
+    const { approved } = stored;
+    await use(approved.length > 0 ? await storeApproved(learner, approved) : []);
+  },
+  // What was stored is there before the app starts, so the first screen shows it.
+  signedIn: async ({ page, learner, approvedIds: _stored }, use) => {
     await page.goto('/');
     await signIn(page, learner);
     await expect(page.getByRole('heading', { level: 2, name: 'Capture' })).toBeVisible();

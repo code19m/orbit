@@ -1,0 +1,167 @@
+import { Rating } from '~/domain/model';
+import {
+  answer,
+  draftCard,
+  emptyInbox,
+  exercise,
+  goTo,
+  inboxRow,
+  quickCapture,
+  screenMessage,
+  sessionSize,
+  startSession,
+  summary,
+  toast,
+} from './support/app';
+import { practiseElsewhere } from './support/emulator';
+import { expect, expectAccessible, test } from './support/fixtures';
+
+test('a captured word, rule and question are approved, then practised to the summary', async ({
+  signedIn: page,
+}) => {
+  await quickCapture(page, 'serendipity');
+  await quickCapture(page, 'present perfect tense');
+  await quickCapture(page, 'why is the sky blue?');
+  await goTo(page, 'Inbox');
+  await inboxRow(page, 'why is the sky blue?').click();
+  // Approve opens the item below, so they are approved newest first, and practised in that order.
+  for (const title of ['why is the sky blue?', 'present perfect tense', 'serendipity']) {
+    await expect(draftCard(page, title)).toBeVisible();
+    await page.getByRole('button', { name: 'Approve' }).click();
+  }
+  await expect(emptyInbox(page)).toBeVisible();
+
+  // The word's two cards are siblings, so a session shows one of them.
+  await goTo(page, 'Today');
+  await expect(sessionSize(page, 3)).toBeVisible();
+  await startSession(page);
+
+  const card = page.getByRole('article');
+  await expect(exercise(page)).toHaveText('Answer from memory');
+  await expect(card.getByText('why is the sky blue?')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  await expect(card.getByText('A short answer to: why is the sky blue?')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Forgot' }).click();
+
+  // The rule's prompt takes a typed answer; Enter shows it next to the right one.
+  await expect(exercise(page)).toHaveText('Use the rule');
+  const typed = page.getByRole('textbox', { name: 'Your answer' });
+  await expect(typed).toBeFocused();
+  await typed.fill('live');
+  await typed.press('Enter');
+  await expect(card.getByText('You wrote')).toBeVisible();
+  await expect(card.getByText('A fact.')).toBeVisible();
+  await page.getByRole('button', { name: 'Remembered' }).click();
+
+  await expect(exercise(page)).toHaveText(
+    /^(What does it mean in this sentence\?|Which word or phrase has this meaning\?)$/,
+  );
+  await answer(page, 'Remembered');
+
+  // Forgot brought the question back, after the other cards.
+  await expect(exercise(page)).toHaveText('Answer from memory');
+  await expect(card.getByText('why is the sky blue?')).toBeVisible();
+  await answer(page, 'Remembered');
+
+  await expect(summary(page)).toBeFocused();
+  // A card that came back counts once, by its first grade.
+  await expect(page.getByText('3 cards. You remembered 2.')).toBeVisible();
+  await expect(
+    page.getByRole('region', { name: 'Forgot this time' }).getByRole('listitem'),
+  ).toHaveText(['why is the sky blue?']);
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Done' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+});
+
+test.describe('with approved questions', () => {
+  test.use({
+    stored: {
+      approved: [
+        { text: 'why is the sky blue?' },
+        { text: 'what is a noun?' },
+        { text: 'how do tides work?' },
+      ],
+    },
+  });
+
+  test('Stop ends the session at once, and the cards not graded stay due', async ({
+    signedIn: page,
+    isMobile,
+  }) => {
+    await expect(sessionSize(page, 3)).toBeVisible();
+    await startSession(page);
+    // New cards come in the order they were approved.
+    await expect(page.getByRole('article').getByText('why is the sky blue?')).toBeVisible();
+    await answer(page, 'Remembered');
+    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+
+    // Escape is the laptop's key for Stop (screens.md §10).
+    if (isMobile) await page.getByRole('button', { name: 'Stop' }).click();
+    else await page.keyboard.press('Escape');
+
+    await expect(summary(page)).toBeVisible();
+    await expect(page.getByText('1 card. You remembered 1.')).toBeVisible();
+    await page.getByRole('link', { name: 'Done' }).click();
+    await expect(sessionSize(page, 2)).toBeVisible();
+  });
+
+  test('without a connection, grading waits and says why, and a session starts once back online', async ({
+    signedIn: page,
+    context,
+  }) => {
+    await startSession(page);
+    await page.getByRole('button', { name: 'Show answer' }).click();
+    const remembered = page.getByRole('button', { name: 'Remembered' });
+
+    await context.setOffline(true);
+
+    await expect(remembered).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Forgot' })).toBeDisabled();
+    await expect(page.getByText('No connection. Saving needs the internet.')).toBeVisible();
+
+    await context.setOffline(false);
+
+    await remembered.click();
+    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await page.getByRole('link', { name: 'Done' }).click();
+
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Start' }).click();
+
+    await expect(screenMessage(page, 'Could not start the session.')).toBeVisible();
+    await expect(screenMessage(page, 'Check your connection and try again.')).toBeVisible();
+
+    await context.setOffline(false);
+
+    // It tries again for 15 seconds while Firestore reconnects (screens.md §7).
+    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible({
+      timeout: 20_000,
+    });
+  });
+
+  test('a card practised on another device meanwhile is skipped, and not counted', async ({
+    signedIn: page,
+    learner,
+    approvedIds,
+  }) => {
+    await startSession(page);
+    await expect(page.getByRole('article').getByText('why is the sky blue?')).toBeVisible();
+
+    await practiseElsewhere(learner, approvedIds[0] ?? '', 'answer', Rating.Forgot);
+    await answer(page, 'Remembered');
+
+    await expect(
+      toast(page, 'This card was practised on another device, so it is skipped here.'),
+    ).toBeVisible();
+    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+    await answer(page, 'Remembered');
+    await expect(page.getByRole('article').getByText('how do tides work?')).toBeVisible();
+    await answer(page, 'Remembered');
+
+    await expect(page.getByText('2 cards. You remembered 2.')).toBeVisible();
+  });
+});

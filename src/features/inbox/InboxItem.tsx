@@ -9,9 +9,11 @@ import {
   Show,
   Switch,
 } from 'solid-js';
+import { PartialSaveError } from '~/data/batch';
 import {
   type Approval,
   approveItem,
+  captureRelated,
   DraftChangedError,
   discardItem,
   editCapture,
@@ -23,10 +25,10 @@ import {
 import type { Item } from '~/data/schemas';
 import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
-import { KIND_LABELS } from '~/features/card';
+import { type FamilyMember, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { ButtonLink, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
+import { ButtonLink, Chip, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
 import { AskSection } from './Ask';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { createConversation } from './conversation';
@@ -45,6 +47,12 @@ const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
 const FIX_CARD = 'Fix the card first.';
 const CHANGING = 'The AI is changing the card.';
+const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve.';
+const RELATED_FAILED = 'Could not add the related words to your Inbox.';
+const relatedAdded = (count: number) =>
+  `Added ${count} related ${count === 1 ? 'word' : 'words'} to your Inbox.`;
+const relatedPartly = (saved: number, total: number) =>
+  `Added ${saved} of ${total} related words to your Inbox.`;
 
 type Action = 'approve' | 'discard' | 'edit' | 'restart';
 
@@ -155,6 +163,55 @@ function ItemScreen(props: { id: string }) {
   });
   const changing = () => conversation.running() === 'change';
 
+  // Word family members to learn too (screens.md §6), by term. They are captured as their own
+  // Inbox items once the card is approved.
+  const [related, setRelated] = createSignal<ReadonlySet<string>>(new Set(), {
+    ownedWrite: true,
+  });
+  const toggleRelated = (member: FamilyMember) => {
+    const key = keyOf(member.term);
+    const next = new Set(related());
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setRelated(next);
+  };
+  /** The marked members of the card as approved: one removed by an edit is left out. */
+  const relatedTerms = (approved: CardContent): string[] => {
+    if (approved.kind !== 'vocab') return [];
+    const terms = new Map<string, string>();
+    for (const member of approved.content.family) {
+      const key = keyOf(member.term);
+      if (related().has(key) && !terms.has(key)) terms.set(key, member.term);
+    }
+    return [...terms.values()];
+  };
+  const familyAction = (member: FamilyMember) => (
+    <Chip
+      pressed={related().has(keyOf(member.term))}
+      aria-label={`Learn this too: ${member.term}`}
+      disabled={working() !== null}
+      onClick={() => toggleRelated(member)}
+    >
+      Learn this too
+    </Chip>
+  );
+  /**
+   * Captures the marked members after the approval. The screen has moved on by then, so the
+   * result is a toast, and Try again captures the ones not saved yet.
+   */
+  const addRelated = async (parent: Pick<Item, 'id' | 'siblingKey'>, terms: readonly string[]) => {
+    try {
+      await captureRelated(app.store, parent, terms, app.now());
+      showToast({ message: relatedAdded(terms.length) });
+    } catch (error) {
+      const saved = error instanceof PartialSaveError ? error.saved : 0;
+      showToast({
+        message: saved > 0 ? relatedPartly(saved, terms.length) : RELATED_FAILED,
+        action: { label: 'Try again', onAction: () => void addRelated(parent, terms.slice(saved)) },
+      });
+    }
+  };
+
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
   const level = (): Level => levelChoice() ?? proposal()?.level ?? 'recognize';
@@ -186,6 +243,7 @@ function ItemScreen(props: { id: string }) {
       setEdits(null);
       setEditingCard(false);
       setChanged(new Set<string>());
+      setRelated(new Set<string>());
       // A change asked for the old draft would replace the new one.
       conversation.stopChange();
       if (ownRestart) ownRestart = false;
@@ -323,8 +381,13 @@ function ItemScreen(props: { id: string }) {
         app.now(),
       );
     });
-    if (done) leave(before, item.id);
-    else setLeaving(false);
+    if (!done) {
+      setLeaving(false);
+      return;
+    }
+    leave(before, item.id);
+    const terms = relatedTerms(check.card);
+    if (terms.length > 0) void addRelated(item, terms);
   };
 
   const undoDiscard = (itemId: string) => {
@@ -451,6 +514,8 @@ function ItemScreen(props: { id: string }) {
                 valid={cardCheck()?.ok === true}
                 locked={working() !== null || changing()}
                 changed={changed()}
+                familyAction={familyAction}
+                familyHint={LEARN_TOO_HINT}
                 onEdit={() => setEditingCard(true)}
                 onDone={() => setEditingCard(false)}
                 onChange={edit}

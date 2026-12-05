@@ -4,8 +4,10 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type AiClient, AiError } from '~/ai/client';
+import { PartialSaveError } from '~/data/batch';
 import {
   approveItem,
+  captureRelated,
   DraftChangedError,
   discardItem,
   editCapture,
@@ -33,6 +35,7 @@ vi.mock('~/data/items', async (original) => ({
   // The real error classes: the screen tells them apart.
   ...(await original<typeof import('~/data/items')>()),
   approveItem: vi.fn(),
+  captureRelated: vi.fn(),
   discardItem: vi.fn(),
   editCapture: vi.fn(),
   redraft: vi.fn(),
@@ -193,6 +196,7 @@ const backToInboxFocused = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
+  vi.mocked(captureRelated).mockResolvedValue([]);
   vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(editCapture).mockResolvedValue();
   vi.mocked(redraft).mockResolvedValue();
@@ -953,5 +957,107 @@ describe('Inbox item: Ask the AI', () => {
     expect(screen.getByText('No connection. Asking the AI needs the internet.')).toBeTruthy();
     pressKey('Enter', { ctrlKey: true }, composer());
     expect(AI.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('Inbox item: word family', () => {
+  const FAMILY: Proposal = {
+    ...PROPOSAL,
+    content: {
+      ...VOCAB,
+      family: [{ term: 'meticulously', note: 'adverb' }, { term: 'meticulousness' }],
+    },
+  };
+  const learnToo = (term: string) =>
+    screen.getByRole('button', { name: `Learn this too: ${term}` });
+
+  it('captures the marked members as Inbox items once the card is approved', async () => {
+    const { history } = setup({ inbox: [ready('a', {}, FAMILY), ready('b')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulousness' }));
+    expect(learnToo('meticulousness').getAttribute('aria-pressed')).toBe('true');
+    expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
+    expect(
+      screen.getByText('Learn this too adds the word to your Inbox when you approve.'),
+    ).toBeTruthy();
+
+    await user.click(await approveButton());
+    // Not before the card is approved.
+    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
+    saving.settle();
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
+    expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
+      STORE,
+      expect.objectContaining({ id: 'a', siblingKey: 'a' }),
+      ['meticulousness'],
+      NOW,
+    );
+    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+  });
+
+  it('leaves out a member the learner removed, and captures nothing when approving fails', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
+    await user.click(learnToo('meticulousness'));
+
+    await user.click(screen.getByRole('button', { name: 'Edit card' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Related word 1' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    vi.mocked(approveItem).mockRejectedValueOnce(new Error('offline'));
+    await user.click(await approveButton());
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
+
+    await user.click(await approveButton());
+    await vi.waitFor(() =>
+      expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
+        STORE,
+        expect.anything(),
+        ['meticulousness'],
+        NOW,
+      ),
+    );
+  });
+
+  it('says when the members could not be added, and Try again adds the rest', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    vi.mocked(captureRelated)
+      .mockRejectedValueOnce(new PartialSaveError(1, 2, { cause: new Error('unavailable') }))
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(['x']);
+
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
+    await user.click(learnToo('meticulousness'));
+    await user.click(await approveButton());
+
+    expect(await screen.findByText('Added 1 of 2 related words to your Inbox.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Could not add the related words to your Inbox.')).toBeTruthy();
+    await user.click(screen.getAllByRole('button', { name: 'Try again' }).at(-1) as HTMLElement);
+    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+
+    const calls = vi.mocked(captureRelated).mock.calls.map((call) => call[2]);
+    expect(calls).toEqual([
+      ['meticulously', 'meticulousness'],
+      ['meticulousness'],
+      ['meticulousness'],
+    ]);
+  });
+
+  it('forgets the marks when a new draft arrives', async () => {
+    const { snapshot } = setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Learn this too: meticulously' }),
+    );
+
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: FAMILY })]);
+    expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
   });
 });

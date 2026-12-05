@@ -97,6 +97,7 @@ The item is processed on one screen, top to bottom:
 2. **The draft**, rendered as the card will look, by kind:
    - **Word or phrase:** term, US and UK IPA with play buttons, register, senses with definition and each translation (with its note), examples, the word family with a **Learn this too** toggle on each member, typical mistakes.
    - **Grammar:** title, rule, pattern, examples, mistakes, translations, practice prompts.
+   - **Learn this too** is a toggle chip at the end of each word family member, with one line under the family: "Learn this too adds the word to your Inbox when you approve." Nothing is saved when it is pressed. After a successful **Approve**, the pressed members of the card as approved (a member removed by an edit is left out) are captured as new Inbox items, siblings of the approved item, so a session never shows them next to it. The next item is already open by then, so a toast says how it went: "Added 2 related words to your Inbox.", or "Could not add the related words to your Inbox." (or "Added 1 of 2 related words to your Inbox.") with **Try again**, which adds the ones not saved yet. A new draft clears the marks.
    - Practice sentences (vocab gaps) and practice prompts sit behind a disclosure with their count, so the answers are not in view while the learner reads the card.
    - **Question:** question, summary answer, key points, example (code in a code block). If the AI proposes a split: "This asks several things. Learn them as separate questions?" with the parts and **Split**.
    - **Edit card** opens the card's fields in its place: the same parts in the same order, each a text field with the microphone, and each list with Add, Move up, Move down and Remove (DESIGN.md, List editor). Practice sentences and prompts stay behind their disclosure, which opens by itself while something in it needs a change. Each translation language of the learner has a field, so a missing one can be written in.
@@ -240,6 +241,8 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | The AI changed the card | "The card was changed. The changed parts are highlighted." |
 | The AI changed nothing | "The AI did not change anything." |
 | Answer added to notes | "Added to notes." |
+| Related words added | "Added 2 related words to your Inbox." ("1 related word" for one) |
+| Related words not added | "Could not add the related words to your Inbox." or "Added 1 of 2 related words to your Inbox.", with **Try again** |
 | Item discarded | "Item discarded." with **Undo** |
 | Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
 | Pronunciation failed | "Could not play the word. Try again." |

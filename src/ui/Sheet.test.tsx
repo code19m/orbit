@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { Sheet } from './Sheet';
 
 function Harness(props: { onOpenChange?: (open: boolean) => void }) {
@@ -49,6 +50,42 @@ function Stacked() {
   );
 }
 
+type Step = 'closed' | 'open' | 'saved';
+
+/** Sets the state of the `Derived` sheet from the test, outside any event, and flushes. */
+let stepTo: (next: Step) => void = () => {};
+
+/** A sheet whose `open` is worked out from other state, as a screen's often is. */
+function Derived(props: { onOpenAutoFocus?: (event: Event) => void }) {
+  const [step, setStep] = createSignal<Step>('closed');
+  stepTo = (next) => {
+    setStep(next);
+    flush();
+  };
+  return (
+    <>
+      <button type="button" onClick={() => setStep('open')}>
+        Open
+      </button>
+      <Sheet
+        open={step() === 'open'}
+        onOpenChange={(next) => setStep(next ? 'open' : 'closed')}
+        title="Edit card"
+        onOpenAutoFocus={props.onOpenAutoFocus}
+      >
+        <button type="button">Inside</button>
+      </Sheet>
+    </>
+  );
+}
+
+/** Waits until the browser has drawn `count` frames. */
+async function frames(count: number) {
+  for (let drawn = 0; drawn < count; drawn++) {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+}
+
 /** A direct child of <body>, removed when the test ends. */
 function bodyPart(html = '') {
   const part = document.createElement('div');
@@ -70,9 +107,7 @@ const overlayOf = (dialog: Element) =>
 
 /**
  * Opens the sheet from `opener` and waits until the sheet has moved focus inside, two
- * animation frames after it opens. That first focus still comes when the sheet closes sooner.
- * A browser keeps it out of the closing sheet, which is inert; jsdom does not, so a test that
- * closed the sheet sooner would lose the focus it returned to the opener.
+ * animation frames after it opens.
  */
 async function openFrom(opener: HTMLElement) {
   await userEvent.click(opener);
@@ -82,6 +117,8 @@ async function openFrom(opener: HTMLElement) {
 }
 
 describe('Sheet', () => {
+  failOnStrictReads();
+
   it('opens as a dialog named by its title and moves focus into it', async () => {
     renderTest(() => <Harness />);
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -231,6 +268,41 @@ describe('Sheet', () => {
       expect(first.isConnected).toBe(true);
       expect(first.closest('[inert]')).not.toBeNull();
       finish();
+    });
+
+    it('takes no focus when it closes before its first focus, two frames after it opens', async () => {
+      const finish = stubExitAnimation();
+      const onOpenAutoFocus = vi.fn();
+      renderTest(() => <Derived onOpenAutoFocus={onOpenAutoFocus} />);
+      const opener = screen.getByRole('button', { name: 'Open' });
+      opener.focus();
+
+      stepTo('open');
+      const dialog = screen.getByRole('dialog');
+      stepTo('closed');
+      await frames(4);
+
+      // A browser would also keep focus out of the closing sheet, which is inert; jsdom does not.
+      expect(dialog.isConnected).toBe(true);
+      expect(dialog.contains(document.activeElement)).toBe(false);
+      expect(document.activeElement).toBe(opener);
+      // The screen is not asked where to put the focus of a sheet that has closed.
+      expect(onOpenAutoFocus).not.toHaveBeenCalled();
+      finish();
+    });
+
+    it('still leaves the page when its open state is worked out as closed again', async () => {
+      const finish = stubExitAnimation();
+      renderTest(() => <Derived />);
+      const dialog = await openFrom(screen.getByRole('button', { name: 'Open' }));
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(dialog.closest('[inert]')).not.toBeNull());
+
+      // The state moves on while the sheet closes; `open` is false again.
+      stepTo('saved');
+      finish();
+
+      await waitFor(() => expect(dialog.isConnected).toBe(false));
     });
 
     it('does not wait for looping animations such as a shimmer', async () => {

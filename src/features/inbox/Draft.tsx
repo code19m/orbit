@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { createUniqueId, For, Match, onSettled, Show, Switch } from 'solid-js';
+import { createEffect, createUniqueId, For, Match, onSettled, Show, Switch } from 'solid-js';
 import type { CardContent } from '~/domain/edit';
 import { CardEditor, CardView, type FamilyMember, focusFirstIssue } from '~/features/card';
 import { needsConnection } from '~/features/common';
@@ -44,8 +44,27 @@ export interface DraftSectionProps {
  */
 export function DraftSection(props: DraftSectionProps) {
   const headingId = createUniqueId();
+  let heading: HTMLHeadingElement | undefined;
+  let notice: HTMLParagraphElement | undefined;
   let editButton: HTMLButtonElement | undefined;
   let editor: HTMLDivElement | undefined;
+  // The control last in use in this section, to notice when it goes away with focus in it.
+  let lastFocused: Element | null = null;
+
+  // The draft can change under the learner: a new one from another device closes the fields
+  // they type in, and a draft written again hides the card. Focus that went with them lands
+  // on the notice that says so, else on the heading, not on the page.
+  createEffect(
+    () => [props.view, props.card, props.editing],
+    () => {
+      queueMicrotask(() => {
+        const lost = document.activeElement === null || document.activeElement === document.body;
+        if (!lost || lastFocused === null || lastFocused.isConnected) return;
+        lastFocused = null;
+        (notice?.isConnected ? notice : heading)?.focus();
+      });
+    },
+  );
   const failed = () =>
     props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
 
@@ -61,9 +80,22 @@ export function DraftSection(props: DraftSectionProps) {
   };
 
   return (
-    <section class={styles.draft} aria-labelledby={headingId}>
+    <section
+      class={styles.draft}
+      aria-labelledby={headingId}
+      onFocusIn={(event) => {
+        lastFocused = event.target as Element;
+      }}
+    >
       <div class={styles.head}>
-        <h2 id={headingId} class={styles.label}>
+        <h2
+          id={headingId}
+          class={styles.label}
+          tabindex={-1}
+          ref={(node) => {
+            heading = node;
+          }}
+        >
           Draft
         </h2>
         <Show when={props.card}>
@@ -84,14 +116,28 @@ export function DraftSection(props: DraftSectionProps) {
               </Button>
             }
           >
-            <Button variant="ghost" size="small" icon="check" onClick={done}>
+            {/* Edit card is off while editing waits, so Done waits too: it would leave focus
+                nowhere. */}
+            <Button
+              variant="ghost"
+              size="small"
+              icon="check"
+              disabled={props.locked}
+              onClick={done}
+            >
               Done
             </Button>
           </Show>
         </Show>
       </div>
       <Show when={props.changedElsewhere}>
-        <p class={styles.notice}>
+        <p
+          class={styles.notice}
+          tabindex={-1}
+          ref={(node) => {
+            notice = node;
+          }}
+        >
           <Icon name="refresh" size="small" />
           {CHANGED}
         </p>
@@ -203,8 +249,10 @@ function EditorPanel(props: {
 export function SplitOffer(props: {
   parts: readonly string[];
   splitting: boolean;
-  /** Another write or AI change is running. */
+  /** Another write, an AI change or the capture edit is running. */
   disabled: boolean;
+  /** Why Split waits, such as for a connection. */
+  hint: string | undefined;
   online: boolean;
   onSplit: () => void;
 }) {
@@ -228,9 +276,7 @@ export function SplitOffer(props: {
         >
           Split
         </Button>
-        <Show when={!props.online}>
-          <span class={styles.hint}>{needsConnection('Splitting')}</span>
-        </Show>
+        <Show when={props.hint}>{(hint) => <span class={styles.hint}>{hint()}</span>}</Show>
       </div>
     </section>
   );

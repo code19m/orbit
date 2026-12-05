@@ -14,6 +14,7 @@ import {
 
 const PROMPT = 'Ask about this card, or ask for a change';
 const FIX_FIRST = 'Fix the card first to ask for a change.';
+const STOPPED = 'Stopped.';
 
 export interface AskSectionProps {
   conversation: Conversation;
@@ -64,8 +65,11 @@ export function AskSection(props: AskSectionProps) {
       <h2 id={headingId} class={styles.label}>
         Ask the AI
       </h2>
+      {/* Each piece of news is a new node, so the same words twice are read twice. */}
       <p class="visually-hidden" role="status">
-        {chat().news()}
+        <Show when={chat().news()} keyed>
+          {(news) => <span>{news.text}</span>}
+        </Show>
       </p>
       <Show when={chat().turns().length > 0}>
         <ol class={styles.thread} aria-label="Questions and changes">
@@ -75,6 +79,7 @@ export function AskSection(props: AskSectionProps) {
                 turn={turn()}
                 online={props.online}
                 busy={chat().running() !== null}
+                disabled={props.disabled}
                 locked={props.disabled || chat().running() === 'change'}
                 onStop={() => {
                   chat().stop();
@@ -138,6 +143,8 @@ function TurnView(props: {
   turn: Turn;
   online: boolean;
   busy: boolean;
+  /** Another write is running, such as the approval: no request starts. */
+  disabled: boolean;
   /** The card cannot change now: it is being approved, or the AI is changing it. */
   locked: boolean;
   onStop: () => void;
@@ -206,6 +213,9 @@ function TurnView(props: {
           <Match when={props.turn.state === 'unchanged'}>
             <p class={styles.note}>{NO_CHANGE}</p>
           </Match>
+          <Match when={props.turn.state === 'stopped'}>
+            <p class={styles.note}>{STOPPED}</p>
+          </Match>
           <Match when={failed()}>
             {(turn) => (
               <>
@@ -215,7 +225,7 @@ function TurnView(props: {
                   variant="ghost"
                   size="small"
                   icon="refresh"
-                  disabled={!props.online || props.busy}
+                  disabled={!props.online || props.busy || props.disabled}
                   onClick={() => props.onRetry()}
                 >
                   Try again

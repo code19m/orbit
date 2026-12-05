@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal, onCleanup, untrack } from 'solid-js';
 import { AiError } from '~/ai/client';
 import type { Proposal } from '~/domain/content';
 import { type CardContent, changedParts } from '~/domain/edit';
@@ -19,12 +19,19 @@ type Outcome =
   | { state: 'changed' }
   | { state: 'unchanged' };
 
-/** One request in the thread, and how it ended. */
+/** One request in the thread, and how it ended. A stopped one keeps the learner's words. */
 export type Turn = { id: number; mode: AskMode; text: string } & (
   | { state: 'pending' }
   | Outcome
   | { state: 'failed'; message: string }
+  | { state: 'stopped' }
 );
+
+/** Something for screen readers to hear. Each is new, so the same words twice are read twice. */
+export interface News {
+  id: number;
+  text: string;
+}
 
 export interface ConversationOptions {
   /** The card as the learner sees it, with their edits. */
@@ -46,14 +53,22 @@ export interface Conversation {
   setText: (text: string) => void;
   /** The request running now, if any: one at a time. */
   running: () => AskMode | null;
+  /**
+   * True from the moment a change is sent until it ends. For handlers: `running` shows a new
+   * request only after the screen's next update.
+   */
+  changing: () => boolean;
   send: (mode: AskMode) => void;
   retry: (id: number) => void;
-  /** Stops the running request; its words go back to the composer. */
+  /**
+   * Stops the running request. Its words go back to the composer when that is empty; else the
+   * turn stays in the thread, marked as stopped.
+   */
   stop: () => void;
   /** Stops a running change: the card it would change was replaced. */
   stopChange: () => void;
   /** What the last request brought, for screen readers. */
-  news: () => string;
+  news: () => News | undefined;
   addToNotes: (id: number) => void;
 }
 
@@ -98,7 +113,9 @@ export function createConversation(options: ConversationOptions): Conversation {
   const [turns, setTurns] = createSignal<readonly Turn[]>([], owned);
   const [text, setText] = createSignal('', owned);
   const [running, setRunning] = createSignal<AskMode | null>(null, owned);
-  const [news, setNews] = createSignal('');
+  const [news, setNews] = createSignal<News | undefined>(undefined);
+  let nextNews = 0;
+  const tell = (text: string) => setNews({ id: nextNews++, text });
   // Read by the handlers: the signal shows a new value only after the next flush.
   let current: { id: number; mode: AskMode; text: string; controller: AbortController } | undefined;
   let nextId = 0;
@@ -152,7 +169,7 @@ export function createConversation(options: ConversationOptions): Conversation {
     current = undefined;
     setRunning(null);
     update(id, { id, mode, text: words, ...outcome });
-    setNews(newsOf(outcome));
+    tell(newsOf(outcome));
   };
 
   const send = (mode: AskMode) => {
@@ -175,29 +192,48 @@ export function createConversation(options: ConversationOptions): Conversation {
 
   const stop = () => {
     if (current === undefined) return;
-    const { id, text: words, controller } = current;
+    const { id, mode, text: words, controller } = current;
     controller.abort();
     current = undefined;
     setRunning(null);
-    setTurns((list) => list.filter((each) => each.id !== id));
-    // The words are not lost: they wait in the composer, unless the learner wrote new ones.
-    if (text().trim() === '') setText(words);
+    // The words are never lost: they wait in the composer, or, when the learner has written
+    // new ones there, in the thread. Read untracked: a new draft stops a change from an effect.
+    if (untrack(text).trim() === '') {
+      setTurns((list) => list.filter((each) => each.id !== id));
+      setText(words);
+    } else {
+      update(id, { id, mode, text: words, state: 'stopped' });
+    }
   };
 
+  const changing = () => current?.mode === 'change';
+
   const stopChange = () => {
-    if (current?.mode === 'change') stop();
+    if (changing()) stop();
   };
 
   const addToNotes = (id: number) => {
     const turn = turns().find((each) => each.id === id);
     // A running change replaces the card as it was when it started: a note added now would go.
-    if (turn?.state !== 'answered' || turn.added || current?.mode === 'change') return;
+    if (turn?.state !== 'answered' || turn.added || changing()) return;
     options.onAddToNotes(turn.answer);
     update(id, { ...turn, added: true });
-    setNews(ADDED_TO_NOTES);
+    tell(ADDED_TO_NOTES);
   };
 
   onCleanup(() => current?.controller.abort());
 
-  return { turns, text, setText, running, send, retry, stop, stopChange, addToNotes, news };
+  return {
+    turns,
+    text,
+    setText,
+    running,
+    changing,
+    send,
+    retry,
+    stop,
+    stopChange,
+    addToNotes,
+    news,
+  };
 }

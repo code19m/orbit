@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   Loading,
   Match,
   resolve,
@@ -131,9 +132,10 @@ function ItemScreen(props: { id: string }) {
     { equals: (a, b) => a === b || (a !== undefined && b !== undefined && sameContent(a, b)) },
   );
   const card = () => edits() ?? draftCard();
+  // Checked as the editor checks it, so the hint names the field that Done goes to.
   const cardCheck = createMemo(() => {
     const shownCard = card();
-    return shownCard ? checkContent(shownCard) : undefined;
+    return shownCard ? checkContent(shownCard, app.settings().translationLanguages) : undefined;
   });
   const edited = () => {
     const mine = edits();
@@ -334,22 +336,34 @@ function ItemScreen(props: { id: string }) {
   // controls are removed and the shortcut goes with `approvable`.
   const idle = () => !inFlight && app.online();
 
-  /** Runs a write and explains a failure. Resolves true when it succeeded. */
+  /**
+   * Runs a write and explains a failure. Resolves true when it succeeded. The controls turn off
+   * while it runs, which takes focus from the one in use, such as a field the learner approved
+   * from with ⌘/Ctrl+Enter: after a failure, focus goes back to it.
+   */
   const attempt = async (action: Action, write: () => Promise<unknown>): Promise<boolean> => {
+    const focused = document.activeElement;
     inFlight = true;
     setWorking(action);
+    let done = false;
     try {
       await write();
-      return true;
+      done = true;
     } catch (error) {
       if (error instanceof NotInInboxError) setGone(true);
       else if (error instanceof DraftChangedError) noteChangedElsewhere();
       else showToast({ message: SAVE_FAILED });
-      return false;
     } finally {
       inFlight = false;
       setWorking(null);
     }
+    if (!done) {
+      // The controls are on again now, so focus can go back.
+      flush();
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost && focused instanceof HTMLElement && focused.isConnected) focused.focus();
+    }
+    return done;
   };
 
   const approvable = () =>
@@ -409,7 +423,9 @@ function ItemScreen(props: { id: string }) {
   const split = async () => {
     const item = current();
     const parts = splitParts();
-    if (!idle() || changing() || item === undefined || parts === undefined) return;
+    // The capture edit would be lost with the item; a change would land on a card now gone.
+    const busy = editing() !== null || conversation.changing();
+    if (!idle() || busy || item === undefined || parts === undefined) return;
     setLeaving(true);
     let ids: string[] = [];
     const done = await attempt('split', async () => {
@@ -513,6 +529,12 @@ function ItemScreen(props: { id: string }) {
     return () => document.removeEventListener('keydown', onKey);
   });
 
+  /** Why Split waits. The Approve hint says when the AI is changing the card. */
+  const splitHint = () => {
+    if (!app.online()) return needsConnection('Splitting');
+    return editing() !== null ? FINISH_EDIT : undefined;
+  };
+
   const hint = () => {
     if (!app.online()) return needsConnection('Approving');
     if (editing() !== null) return FINISH_EDIT;
@@ -576,7 +598,8 @@ function ItemScreen(props: { id: string }) {
                     <SplitOffer
                       parts={parts()}
                       splitting={working() === 'split'}
-                      disabled={working() !== null || changing()}
+                      disabled={working() !== null || editing() !== null || changing()}
+                      hint={splitHint()}
                       online={app.online()}
                       onSplit={() => void split()}
                     />

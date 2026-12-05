@@ -228,9 +228,8 @@ describe('Settings: saving', () => {
   });
 
   it('shows a new theme at once, even while its write waits for an earlier one', async () => {
-    const { writes, showTheme, leave } = setup({ hold: true });
+    const { writes, showTheme } = setup({ hold: true });
     const user = userEvent.setup();
-    expect(showTheme).toHaveBeenLastCalledWith('system');
     const description = () =>
       within(group('Appearance')).getByText(/^Orbit (follows|stays)/).textContent;
     expect(description()).toBe('Orbit follows the light or dark setting of your device.');
@@ -246,14 +245,44 @@ describe('Settings: saving', () => {
     await vi.waitFor(() => expect(writes).toHaveLength(2));
     writes[1]?.fail();
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(showTheme).toHaveBeenLastCalledWith('system');
-
-    // Away from Settings, the app shows the stored theme.
-    leave();
+    // Nothing is shown ahead of the stored theme any more.
     expect(showTheme).toHaveBeenLastCalledWith(undefined);
+    expect(radio('System').checked).toBe(true);
   });
 
-  it('says a voice is saved at once, even when a write on its way fails', async () => {
+  it('keeps showing a theme on its way after the learner leaves Settings', async () => {
+    const { writes, showTheme, leave } = setup({ hold: true });
+    const user = userEvent.setup();
+
+    await user.click(radio('20 min'));
+    await user.click(radio('Dark'));
+    leave();
+    expect(showTheme).toHaveBeenLastCalledWith('dark');
+
+    writes[0]?.land();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(showTheme).toHaveBeenLastCalledWith('dark');
+    // Once stored, the stored settings show it.
+    writes[1]?.land();
+    await vi.waitFor(() => expect(showTheme).toHaveBeenLastCalledWith(undefined));
+  });
+
+  it('says a voice is saved at once, even when a write of another group fails', async () => {
+    speechWith([voice('daniel', 'en-GB'), voice('google-uk', 'en-GB')]);
+    const { writes } = setup({ hold: true });
+    const user = userEvent.setup();
+
+    await user.click(radio('20 min'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'UK voice' }), 'google-uk');
+    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+
+    writes[0]?.fail();
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(radio('10 min').checked).toBe(true);
+    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+  });
+
+  it('takes back "Saved" when a change of the same group fails', async () => {
     speechWith([voice('daniel', 'en-GB'), voice('google-uk', 'en-GB')]);
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
@@ -265,7 +294,7 @@ describe('Settings: saving', () => {
     writes[0]?.fail();
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(radio('US').checked).toBe(true);
-    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+    expect(within(group('Pronunciation')).queryByText('Saved')).toBeNull();
   });
 });
 

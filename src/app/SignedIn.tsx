@@ -1,14 +1,6 @@
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  createSignal,
-  Errored,
-  Loading,
-  onCleanup,
-} from 'solid-js';
+import { type Accessor, createMemo, createSignal, Errored, Loading, onCleanup } from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { createFakeClient } from '~/ai/fake';
 import { createGeminiClient } from '~/ai/gemini';
@@ -24,7 +16,7 @@ import { startDrafting } from './drafting';
 import { Frame } from './Frame';
 import { createAppServices } from './services';
 import { PageSkeleton, ScreenFailed } from './states';
-import { applyTheme } from './theme';
+import { followTheme } from './theme';
 
 /** How long the fake AI takes, so tests see the working states. */
 const FAKE_AI_DELAY_MS = 400;
@@ -62,11 +54,7 @@ export default function SignedIn(props: SignedInProps) {
   startDrafting(app);
   // A toast's Undo writes to this account: it must not outlive the sign-out.
   onCleanup(clearToasts);
-  // One place applies the theme. Settings shows a choice before it is stored; the memo then
-  // ignores the stored settings catching up, so each new theme is applied once. (An effect
-  // alone runs again whenever its sources change, even to the same theme.)
-  const theme = createMemo(() => shownTheme() ?? app.settings().theme);
-  createEffect(theme, (value) => applyTheme(value));
+  followTheme(shownTheme, () => app.settings().theme);
 
   const location = useLocation();
   const readyCount = createMemo(

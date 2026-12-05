@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Loading, onSettled, Show } from 'solid-js';
+import { createSignal, For, Loading, Show } from 'solid-js';
 import { exportData } from '~/data/export';
 import {
   NEW_CARD_LIMITS,
@@ -166,11 +166,8 @@ function MemoryTargets(props: { saver: Saver }) {
 
 function Appearance(props: { saver: Saver }) {
   const app = useApp();
+  // The saver also shows a theme on its way across the app (createSaver).
   const theme = () => props.saver.shown().theme;
-  // A new theme shows at once, even when its write waits for an earlier one: the stored
-  // settings would have it only once it is sent.
-  createEffect(theme, (value) => app.showTheme(value));
-  onSettled(() => () => app.showTheme(undefined));
   return (
     <Section
       title="Appearance"

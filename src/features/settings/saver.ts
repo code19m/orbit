@@ -63,15 +63,32 @@ export function createSaver(app: AppServices): Saver {
   let sending: SettingsChange | null = null;
   let queued: SettingsChange = {};
   let waiting: ((stored: boolean) => void)[] = [];
+  // The sections with changes in the next write; the section whose "Saved" shows.
+  let queuedSections = new Set<SectionId>();
   let latest: SectionId | null = null;
+  let status: SectionId | null = null;
   const [pending, setPending] = createSignal<SettingsChange>({});
   const [saved, setSaved] = createSignal<SectionId | null>(null);
 
+  const showSaved = (section: SectionId | null) => {
+    status = section;
+    setSaved(section);
+  };
+  // A theme among the changes on their way shows across the app at once, also after the
+  // learner leaves Settings: the stored settings have it only once its write is sent, which
+  // may wait for an earlier write.
+  const showPending = (change: SettingsChange) => {
+    setPending(change);
+    app.showTheme(change.theme);
+  };
+
   const send = async () => {
     const change = queued;
+    const sections = queuedSections;
     const done = waiting;
     sending = change;
     queued = {};
+    queuedSections = new Set();
     waiting = [];
     let stored = true;
     try {
@@ -79,13 +96,16 @@ export function createSaver(app: AppServices): Saver {
     } catch {
       stored = false;
       showToast({ message: SAVE_FAILED });
+      // A section's "Saved" no longer holds when one of its changes failed (a voice chosen
+      // while the accent was on its way).
+      if (status !== null && sections.has(status)) showSaved(null);
     }
     sending = null;
     // Only the newer changes are left to show; a failed one shows the stored value again.
-    setPending(queued);
+    showPending(queued);
     for (const resolve of done) resolve(stored);
     if (waiting.length > 0) void send();
-    else if (stored) setSaved(latest);
+    else if (stored) showSaved(latest);
   };
 
   return {
@@ -94,17 +114,18 @@ export function createSaver(app: AppServices): Saver {
     save(section, change) {
       if (!app.online()) return Promise.resolve(false);
       latest = section;
-      setSaved(null);
+      showSaved(null);
       queued = merged(queued, change);
-      setPending(merged(sending ?? {}, queued));
+      queuedSections.add(section);
+      showPending(merged(sending ?? {}, queued));
       const result = new Promise<boolean>((resolve) => waiting.push(resolve));
       if (sending === null) void send();
       return result;
     },
     savedHere(section) {
       latest = section;
-      // Saved already, whatever happens to a write still on its way.
-      setSaved(section);
+      // Saved already, whatever happens to a write of another section still on its way.
+      showSaved(section);
     },
   };
 }

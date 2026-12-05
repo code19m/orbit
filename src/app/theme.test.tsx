@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { createRoot, createSignal, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
-import { applyTheme, THEME_KEY } from './theme';
+import type { Settings } from '~/domain/settings';
+import { applyTheme, followTheme, THEME_KEY } from './theme';
 
 class MemoryStorage {
   readonly items = new Map<string, string>();
@@ -53,5 +55,47 @@ describe('applyTheme', () => {
     applyTheme('dark', root, full);
 
     expect(root.dataset.theme).toBe('dark');
+  });
+});
+
+describe('followTheme', () => {
+  function follow(stored: Settings['theme']) {
+    const applied: Settings['theme'][] = [];
+    const [shown, setShown] = createSignal<Settings['theme']>();
+    const [settings, setSettings] = createSignal(stored);
+    createRoot(() => followTheme(shown, settings, (theme) => applied.push(theme)));
+    flush();
+    const step = (change: () => void) => {
+      change();
+      flush();
+    };
+    return {
+      applied,
+      show: (theme?: Settings['theme']) => step(() => setShown(theme)),
+      store: (theme: Settings['theme']) => step(() => setSettings(theme)),
+    };
+  }
+
+  it('applies a shown theme at once, and once, as the stored settings catch up', () => {
+    const { applied, show, store } = follow('system');
+    expect(applied).toEqual(['system']);
+
+    show('dark');
+    expect(applied).toEqual(['system', 'dark']);
+
+    store('dark');
+    show(undefined);
+    expect(applied).toEqual(['system', 'dark']);
+  });
+
+  it('applies the stored theme again once nothing is shown ahead of it', () => {
+    const { applied, show, store } = follow('light');
+
+    show('dark');
+    show(undefined);
+    expect(applied).toEqual(['light', 'dark', 'light']);
+
+    store('system');
+    expect(applied).toEqual(['light', 'dark', 'light', 'system']);
   });
 });

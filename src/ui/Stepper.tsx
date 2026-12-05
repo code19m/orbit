@@ -1,6 +1,6 @@
 import { I18nProvider } from '@kobalte/core/i18n';
 import { NumberField } from '@kobalte/core/number-field';
-import { createMemo, createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, flush, Show, untrack } from 'solid-js';
 import { Icon } from './Icon';
 import buttonStyles from './IconButton.module.css';
 import styles from './Stepper.module.css';
@@ -29,10 +29,10 @@ function decimals(step: number): number {
 
 /**
  * A number within a small range, changed one step at a time: memory targets, speech speed.
- * Kobalte's NumberField gives the spin button: Up and Down arrows step, Page Up and Page Down
- * take ten steps, Home and End jump to the ends, and a typed value is kept within the range
- * when the field is left. The minus and plus buttons are for the pointer, so they stay out of
- * the Tab order and return focus to the value.
+ * Kobalte's NumberField gives the spin button: Up and Down arrows step, Home and End jump to
+ * the ends, and a typed value is kept within the range when the field is left. Page Up and
+ * Page Down take ten steps. The minus and plus buttons are for the pointer, so they stay out
+ * of the Tab order and return focus to the value.
  */
 export function Stepper(props: StepperProps) {
   const formatter = createMemo(() => new Intl.NumberFormat(LOCALE, props.formatOptions));
@@ -42,13 +42,40 @@ export function Stepper(props: StepperProps) {
   // new one.
   const [text, setText] = createSignal(() => formatter().format(props.value));
 
-  // Kobalte reports the start value, and each keystroke of a typed value ("9" on the way to
-  // "90%"). Only a whole value within the range is a change.
-  const onRawValueChange = (raw: number) => {
-    if (props.disabled || Number.isNaN(raw) || raw < props.min || raw > props.max) return;
-    const next = Number(raw.toFixed(decimals(props.step)));
-    if (next !== props.value) props.onChange(next);
+  const onGrid = (value: number) => Number(value.toFixed(decimals(props.step)));
+  const change = (next: number) => {
+    if (!props.disabled && next !== props.value) props.onChange(next);
   };
+
+  // Kobalte reports the start value, and each keystroke of a typed value ("9" on the way to
+  // "90%"). Only a whole value within the range is a change. Kobalte calls this from an effect
+  // callback, where reads would not track; untrack says that is meant.
+  const onRawValueChange = (raw: number) =>
+    untrack(() => {
+      if (!Number.isNaN(raw) && raw >= props.min && raw <= props.max) change(onGrid(raw));
+    });
+
+  // Kobalte's Page Up and Page Down snap to tens of steps counted from the minimum and stop at
+  // the last one below the maximum: 93% would go to 90%. Here they take ten steps from the
+  // value, up to the ends. This listener runs first (capture phase) and keeps the key from
+  // Kobalte.
+  const onPageKey = (event: KeyboardEvent) => {
+    const direction = { PageUp: 1, PageDown: -1 }[event.key];
+    if (!direction || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const next = onGrid(props.value + direction * 10 * props.step);
+    change(Math.min(props.max, Math.max(props.min, next)));
+  };
+
+  // Once the learner commits or leaves the field, it shows the stored value: a typed value
+  // that was not stored (an empty field, or 125% where the step is 10%) must not stay. It runs
+  // after Kobalte has committed the text, and the flush applies what that changed.
+  const settle = () =>
+    queueMicrotask(() => {
+      flush();
+      setText(formatter().format(props.value));
+    });
 
   return (
     <I18nProvider locale={LOCALE}>
@@ -74,7 +101,10 @@ export function Stepper(props: StepperProps) {
             </NumberField.Description>
           </Show>
         </div>
-        <div class={styles.control}>
+        <div
+          class={styles.control}
+          ref={(node) => node.addEventListener('keydown', onPageKey, true)}
+        >
           <NumberField.DecrementTrigger
             aria-label={`Decrease ${props.label}`}
             title={`Decrease ${props.label}`}
@@ -82,7 +112,7 @@ export function Stepper(props: StepperProps) {
           >
             <Icon name="minus" />
           </NumberField.DecrementTrigger>
-          <NumberField.Input class={styles.value} />
+          <NumberField.Input class={styles.value} onChange={settle} onBlur={settle} />
           <NumberField.IncrementTrigger
             aria-label={`Increase ${props.label}`}
             title={`Increase ${props.label}`}

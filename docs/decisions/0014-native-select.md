@@ -26,5 +26,5 @@ Kobalte 2 has a Select: a button that opens a listbox in a popover. On a phone, 
 
 - On phones the list is the device's full-height picker, which is easier to use for long lists of voice names.
 - The open list cannot be styled; it looks like the platform. The closed field still looks like Orbit.
-- `Select` is the one interactive component in `src/ui/` without Kobalte. Its focus ring needs a forced-colours path like the text field's: a transparent outline that the system colours.
+- `Select` is the one form control in `src/ui/` that does not use Kobalte. (Buttons, icon buttons and chips are plain buttons, which need no primitive.) Its focus ring needs a forced-colours path like the text field's: a transparent outline that the system colours.
 - If a future list needs rich rows (icons, two lines), that list needs a Kobalte Select or a Sheet and a new decision.

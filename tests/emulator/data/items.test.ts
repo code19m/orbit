@@ -30,6 +30,7 @@ import type { Item } from '~/data/schemas';
 import { itemsRef, topicRef } from '~/data/store';
 import type { GrammarContent, VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
+import type { Schedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
 import { nextValue, storedCards, storedItem, storedTopics, useStore } from './store';
@@ -307,19 +308,17 @@ describe('approval and level', () => {
     expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', created]);
   });
 
-  it('leaves no new topic behind when the approval is refused', async () => {
+  it('leaves no new topic behind when the approval fails after choosing its topics', async () => {
     const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    const seen = (await item(id)).draft.revision;
-    await editCapture(store(), id, { text: 'regardless' }, later(1));
-    const approval = {
-      ...approved('master'),
-      newTopics: { names: ['Phrasal verbs'], known: [] },
-      revision: seen,
-    };
-    await expect(
-      approveItem(store(), id, approval, retention, schedulers, later(2)),
-    ).rejects.toEqual(new DraftChangedError());
+    const failure = new Error('The scheduler did not load.');
+    // The scheduler loads on demand, after the topics are chosen in the transaction.
+    const unloaded: Schedulers = { ...schedulers, get: () => Promise.reject(failure) };
+    const approval = { ...approved('master'), newTopics: { names: ['Phrasal verbs'], known: [] } };
+    await expect(approveItem(store(), id, approval, retention, unloaded, NOW)).rejects.toBe(
+      failure,
+    );
     expect(await storedTopics(store())).toEqual([]);
+    expect((await item(id)).status).toBe('inbox');
   });
 
   it('approves content whose optional field the AI left blank', async () => {

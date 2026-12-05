@@ -211,7 +211,7 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 - **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area). A large button has 12 px of side padding on screens narrower than 360 px (22.5 rem) and 20 px from there, so two side by side, such as **Forgot** and **Remembered** or **Practise more** and **Done**, keep their whole labels down to 320 px. With 20 px they need about 340 px; the 12 px also covers phones from 340 to 359 px wide, on purpose, to leave room for differences in font rendering.
 - **Primary:** navy fill, white label. One per screen.
 - **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
-- **Hover / press:** colour shift on hover (150 ms); press scales to 0.98.
+- **Hover / press:** colour shift on hover (150 ms); press scales to 0.98. Hover styles apply only where the pointer can hover (`@media (hover: hover)`): on a touch screen, a tapped control would keep them.
 - **Busy:** keeps its label (for screen readers), adds `aria-busy`, ignores presses, and shows a slow shimmer sweep. It uses `aria-disabled`, not `disabled`, so keyboard focus stays on it.
 - Buttons default to `type="button"`, so they never submit a form by accident.
 
@@ -223,7 +223,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 - **Style:** pill, 36 px, outlined with a hairline and no fill; an invisible extension gives a 44 px hit area.
 - **Toggle chips** (filters) set `aria-pressed` and turn navy when pressed. **Action chips** (suggestions) have no pressed state.
-- Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways.
+- Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways. It then reaches the edges of its container: it takes the container's side padding as its own (16 px; a container with other padding sets `--chip-row-bleed`), and chips fade as they pass under it, so a cut chip shows that the row goes on.
 - On phones, several rows of filter chips wait behind a **Filters** button beside the search (a disclosure, with a `Badge` for how many are chosen), so the content starts right under the search. Wider screens show the rows and no button.
 
 ### Surfaces and lists
@@ -314,6 +314,7 @@ Motion tokens follow the transitions.dev scale (see the `transitions-dev` and `t
 - **Do** give every icon-only control a text label.
 - **Do** keep field text at 16 px.
 - **Do** test both themes and reduced motion for every new component.
+- **Do** put hover styles inside `@media (hover: hover)`.
 
 ### Don't:
 

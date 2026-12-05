@@ -41,9 +41,11 @@
   color: var(--color-ink-2);
 }
 
-.ghost:hover:not(:disabled) {
-  background: var(--color-surface-2);
-  color: var(--color-ink);
+@media (hover: hover) {
+  .ghost:hover:not(:disabled) {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
 }
 
 .shell {
@@ -55,9 +57,11 @@
   outline-color: var(--color-on-shell);
 }
 
-.shell:hover:not(:disabled) {
-  background: var(--color-shell-hover);
-  color: var(--color-on-shell);
+@media (hover: hover) {
+  .shell:hover:not(:disabled) {
+    background: var(--color-shell-hover);
+    color: var(--color-on-shell);
+  }
 }
 
 .soft {
@@ -65,16 +69,20 @@
   color: var(--color-accent);
 }
 
-.soft:hover:not(:disabled) {
-  filter: brightness(var(--brightness-soft-hover));
+@media (hover: hover) {
+  .soft:hover:not(:disabled) {
+    filter: brightness(var(--brightness-soft-hover));
+  }
 }
 
 .danger {
   color: var(--color-danger);
 }
 
-.danger:hover:not(:disabled) {
-  background: var(--color-surface-2);
+@media (hover: hover) {
+  .danger:hover:not(:disabled) {
+    background: var(--color-surface-2);
+  }
 }
 
 /* Recording: the only place red fills a control. */

@@ -85,8 +85,10 @@
   transition: background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.link:hover {
-  background: var(--color-surface-2);
+@media (hover: hover) {
+  .link:hover {
+    background: var(--color-surface-2);
+  }
 }
 
 .link:focus-visible {

@@ -27,8 +27,11 @@
   box-shadow: inset 0 var(--border-width) 0 var(--color-border);
 }
 
-.row:hover {
-  background: var(--color-surface-2);
+/* Only where a pointer hovers: on a touch screen a tapped row would stay grey (DESIGN.md). */
+@media (hover: hover) {
+  .row:hover {
+    background: var(--color-surface-2);
+  }
 }
 
 .row:focus-visible {

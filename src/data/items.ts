@@ -552,13 +552,19 @@ interface CardTarget {
   item: CardOwner;
   topicIds: readonly string[];
   active: boolean;
+  /** The memory target of the item's level now, stored on the cards this creates. */
   retention: number;
 }
 
 /**
  * Brings an item's cards in line with its kind, level and status: creates the missing ones,
  * suspends the ones it no longer needs, resumes the ones it needs again, and copies the
- * topics and memory target to all of them.
+ * topics to all of them.
+ *
+ * A card's `retention` is the memory target its last review used, so only a new card gets
+ * the current one. Grading takes the target from the item's level and Settings at the time
+ * of the review (learning-model.md §4), so a new level or target applies to every card from
+ * its next review, whatever its stored `retention` says.
  */
 async function syncCards(
   tx: Transaction,
@@ -593,7 +599,7 @@ async function syncCards(
       : resume.has(card.template)
         ? false
         : card.suspended;
-    tx.update(cardRef(store, item.id, card.template), { suspended, topicIds, retention });
+    tx.update(cardRef(store, item.id, card.template), { suspended, topicIds });
   }
 }
 
@@ -695,7 +701,10 @@ async function changeApproved(
   });
 }
 
-/** Recognize ↔ Master: adds or suspends the recall card and changes the memory target. */
+/**
+ * Recognize ↔ Master: adds or suspends the recall card. The new level's memory target applies
+ * to each card from its next review.
+ */
 export async function changeLevel(
   store: UserStore,
   itemId: string,

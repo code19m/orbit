@@ -17,6 +17,7 @@ describe('turnFor', () => {
       'its content cannot be read',
       { ...item('a', { kind: 'vocab', content: VOCAB }), content: null },
     ],
+    ['its level cannot be read', item('a', { kind: 'vocab', content: VOCAB }, { level: null })],
     ['its item is of another kind', item('a', { kind: 'grammar', content: GRAMMAR })],
   ])('leaves a card out when %s', (_, entry) => {
     expect(turnFor(card('a'), entry)).toBeNull();

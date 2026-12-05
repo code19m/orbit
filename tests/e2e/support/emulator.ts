@@ -277,8 +277,10 @@ export async function storeApproved(
 
 /**
  * Another device grades one of the item's cards now, writing what `recordReview` in
- * src/data/reviews.ts writes: the card's next schedule and the review log entry, together.
- * The exercise comes from the card's stability before the review, as in the app.
+ * src/data/reviews.ts writes: the card's next schedule and the memory target it used, and the
+ * review log entry, together. The exercise comes from the card's stability before the review,
+ * as in the app. The target is the card's stored one: these learners keep the default targets
+ * and their items' levels, so it is the one the app would use.
  *
  * It does not make `recordReview`'s own checks (the review id, and that the card is still as
  * the session read it): the other device is the one that gets there first. A session on this
@@ -299,8 +301,11 @@ export async function practiseElsewhere(
   const { schedule, before } = scheduler.review(card.fsrs, cardId, rating, now);
   await commit([
     {
-      update: { name: documentName(path), fields: toFields({ fsrs: schedule }) },
-      updateMask: { fieldPaths: ['fsrs'] },
+      update: {
+        name: documentName(path),
+        fields: toFields({ fsrs: schedule, retention: scheduler.retention }),
+      },
+      updateMask: { fieldPaths: ['fsrs', 'retention'] },
       updateTransforms: [{ fieldPath: 'rotation', increment: toValue(1) }],
       currentDocument: { exists: true },
     },

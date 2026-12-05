@@ -1,13 +1,14 @@
 import type { Card, Item, KindContent } from '~/data/schemas';
 import { exerciseFor } from '~/domain/exercise';
-import { type Exercise, type ItemKind, Rating, type Template } from '~/domain/model';
+import { type Exercise, type ItemKind, type Level, Rating, type Template } from '~/domain/model';
 import type { Schedule } from '~/domain/scheduler';
 
 /**
- * One showing of a card in a session: the card, its item's content and the exercise for its
- * memory strength (learning-model.md §8). A card graded Forgot comes back as a new turn.
+ * One showing of a card in a session: the card, its item's content and level, and the exercise
+ * for its memory strength (learning-model.md §8). The level picks the memory target the grade
+ * uses (§4). A card graded Forgot comes back as a new turn.
  */
-export type Turn = KindContent & { card: Card; exercise: Exercise };
+export type Turn = KindContent & { card: Card; level: Level; exercise: Exercise };
 
 /** The kind of item each card template practises (architecture.md §3, Card). */
 const KIND_OF: Readonly<Record<Template, ItemKind>> = {
@@ -19,20 +20,27 @@ const KIND_OF: Readonly<Record<Template, ItemKind>> = {
 
 /**
  * The turn for a card, or null when its item cannot be practised: it is gone, no longer
- * active (archived on another device), its content cannot be read, or it is of another kind.
+ * active (archived on another device), its content or level cannot be read, or it is of
+ * another kind.
  */
 export function turnFor(card: Card, item: Item | undefined): Turn | null {
-  if (item?.status !== 'active' || item.content === null || item.kind !== KIND_OF[card.template]) {
+  if (
+    item?.status !== 'active' ||
+    item.content === null ||
+    item.level === null ||
+    item.kind !== KIND_OF[card.template]
+  ) {
     return null;
   }
+  const { level } = item;
   const exercise = exerciseFor(card.template, card.fsrs.stability);
   switch (item.kind) {
     case 'vocab':
-      return { kind: item.kind, content: item.content, card, exercise };
+      return { kind: item.kind, content: item.content, card, level, exercise };
     case 'grammar':
-      return { kind: item.kind, content: item.content, card, exercise };
+      return { kind: item.kind, content: item.content, card, level, exercise };
     case 'question':
-      return { kind: item.kind, content: item.content, card, exercise };
+      return { kind: item.kind, content: item.content, card, level, exercise };
   }
 }
 

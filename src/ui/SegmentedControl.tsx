@@ -24,14 +24,21 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
   // without a transition at first and on resize, but under Solid 2 it reads its own flag before
   // the write lands, so the indicator would slide in from the corner when the page opens.
   const [moving, setMoving] = createSignal(false);
-  const settle = () => setMoving(false);
+  // With reduced motion there is no slide, so no transition event would clear the mark.
+  const slides = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // A pick just as the last slide ends starts a new one in the same frame; reading the running
+  // animations applies the pending style first, so that new slide is seen and keeps the mark.
+  const settle = (event: TransitionEvent) => {
+    const indicator = event.currentTarget as HTMLElement;
+    if (!indicator.getAnimations?.().length) setMoving(false);
+  };
   return (
     <Kobalte
       class={styles.root}
       data-moving={moving() ? '' : undefined}
       value={props.value}
       onChange={(value) => {
-        setMoving(true);
+        setMoving(slides());
         props.onChange(value as T);
       }}
       disabled={props.disabled ?? false}

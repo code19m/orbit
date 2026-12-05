@@ -59,4 +59,35 @@ describe('SegmentedControl', () => {
     flush();
     expect(moving()).toBe(false);
   });
+
+  it('does not mark the control as moving with reduced motion, where nothing would clear it', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) => ({
+      ...original(query),
+      matches: query.includes('reduce'),
+    });
+    try {
+      const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
+      renderTest(() => (
+        <SegmentedControl
+          label="Accent"
+          options={[
+            { value: 'us', label: 'US' },
+            { value: 'uk', label: 'UK' },
+          ]}
+          value={accent()}
+          onChange={setAccent}
+        />
+      ));
+
+      await userEvent.click(screen.getByRole('radio', { name: 'UK' }));
+
+      expect(accent()).toBe('uk');
+      expect(screen.getByRole('radiogroup', { name: 'Accent' }).hasAttribute('data-moving')).toBe(
+        false,
+      );
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });

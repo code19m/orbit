@@ -93,20 +93,22 @@ No streaks, no history chart, no "you studied N days".
 
 The item is processed on one screen, top to bottom:
 
-1. **Capture:** the text and context as captured, with **Edit** (changing the text drafts the card again).
+1. **Capture:** the text and context as captured, with **Edit** (saving a change drafts the card again). In the edit form, ⌘/Ctrl+Enter saves and Escape cancels. **Approve** waits until the edit is saved or cancelled: "Save or cancel the edit first."
 2. **The draft**, rendered as the card will look, by kind:
    - **Word or phrase:** term, US and UK IPA with play buttons, register, senses with definition and each translation (with its note), examples, the word family with a **Learn this too** toggle on each member, typical mistakes.
    - **Grammar:** title, rule, pattern, examples, mistakes, translations, practice prompts.
+   - Practice sentences (vocab gaps) and practice prompts sit behind a disclosure with their count, so the answers are not in view while the learner reads the card.
    - **Question:** question, summary answer, key points, example (code in a code block). If the AI proposes a split: "This asks several things. Learn them as separate questions?" with the parts and **Split**.
    - Every field can be edited in place. Edits are validated as they are typed (domain/content.ts) and saved when the learner approves.
 3. **Ask the AI:** a composer at the bottom ("Ask about this card, or ask for a change"). Two actions: **Ask** (an answer appears in a thread above, with **Add to notes**) and **Change the card** (the AI returns a revised draft; changed parts are highlighted until the next edit).
-4. **Decide** (a sticky footer):
+4. **Decide**, below the draft:
    - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
-   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic**.
-   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens, or the list when none is left.
-   - In a menu: **Change kind**, **Draft again**, **Discard** (red, last).
-- While the draft is being written, the draft area shows a skeleton with "Writing the card". A failed draft shows the reason and **Try again**; the learner can also fill in the card by hand.
-- If another device approved or discarded the item: "This item was handled on another device." with **Back to Inbox**. If it was edited elsewhere while open: "This item changed on another device." and the new draft.
+   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved, in the same write. A draft that changes while the item is open brings its own suggestions: the level and topics follow it again, except the topics the learner typed, which stay pressed.
+5. **A sticky footer** with the menu and **Approve**. Level and topics stay in the page, not in the footer: together they would cover half of a phone screen and hide the card being checked.
+   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens (the one below it in the list, else the first one left), or the list when none is left. The item that was approved or discarded leaves the browser history, so Back does not return to it.
+   - In a menu: **Change kind to …** (one entry for each other kind), **Draft again**, **Discard** (red, last). Discard opens the next item like Approve and shows "Item discarded." with **Undo**, which returns the item to the Inbox.
+- While the draft is being written, the draft area shows a skeleton with "Writing the card". When the draft arrives while the item is open, screen readers hear "The card is ready." A failed draft shows the reason and **Try again**; the learner can also fill in the card by hand.
+- If another device approved or discarded the item: "This item was handled on another device." with **Back to Inbox**. If it was edited elsewhere while open, or Approve found a newer draft: "This item changed on another device. Check the new draft." and the new draft. An address with no Inbox item: "This item is no longer in the Inbox." with **Back to Inbox**.
 
 ## 7. Practice (`/practice?topic=`)
 
@@ -123,6 +125,7 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 | Apply (grammar) | A practice prompt (rotating) | Thinks or types, **Show answer** | The answer and explanation; grade |
 | Answer (question) | The question | Answers from memory, **Show answer** | Summary and key points; grade |
 
+- The card above the answer has a heading of its own on the screen, such as the exercise's instruction: the card's title (the word, the rule or the question) can be the answer, so the card view leaves it out until then.
 - Feedback is always shown before the next card (learning-model.md §6), and announced politely to screen readers.
 - A card graded Forgot comes back after at least three other cards.
 - **Stop** (Escape) ends the session at once and shows the summary; unfinished cards stay due.
@@ -171,6 +174,7 @@ Grouped on one page, each change saved at once (no Save button) with a quiet "Sa
 | Enter | Practice | Check, Continue |
 | Escape | Practice | Stop |
 | ⌘/Ctrl+Enter | Inbox item | Approve |
+| ⌘/Ctrl+Enter, Escape | Inbox item, editing the capture | Save, Cancel |
 | ? | Anywhere | Show these shortcuts |
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
@@ -193,3 +197,8 @@ Grouped on one page, each change saved at once (no Save button) with a quiet "Sa
 | Save failed | "Could not save. Try again." |
 | Handled elsewhere | "This item was handled on another device." |
 | Changed elsewhere | "This item changed on another device. Check the new draft." |
+| Not in the Inbox | "This item is no longer in the Inbox." |
+| Edit still open | "Save or cancel the edit first." |
+| Item discarded | "Item discarded." with **Undo** |
+| Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
+| Pronunciation failed | "Could not play the word. Try again." |

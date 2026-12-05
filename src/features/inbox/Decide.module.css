@@ -1,0 +1,103 @@
+/*
+ * Decide (screens.md §6): level and topics close the page; the menu and Approve stay in a
+ * sticky bar above the tab bar (phones) or the window's edge (laptops).
+ */
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+.topics {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.label {
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.hint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}
+
+/* The marble strip lets the page scroll under the bar without a third shadow height. */
+.bar {
+  position: sticky;
+  bottom: calc(var(--size-tabbar) + var(--safe-bottom));
+  z-index: var(--layer-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-block: var(--space-3);
+  background: var(--color-bg);
+  box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
+}
+
+@media (min-width: 64rem) {
+  .bar {
+    bottom: 0;
+    padding-bottom: var(--space-5);
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.approve {
+  flex: 1;
+}
+
+/*
+ * Focus Not Obscured (WCAG 2.4.11, technique C43): while the bar is on screen, an element
+ * scrolled into view for focus stops clear of what covers the page's edges: the sticky header
+ * and the tab bar on phones, and the bar itself. The bar is its padding and the Approve button,
+ * plus a line when it shows a hint.
+ */
+:global(html):has(.bar) {
+  --bar-height: calc(var(--space-3) * 2 + var(--size-button));
+  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
+    calc(var(--size-tabbar) + var(--safe-bottom) + var(--bar-height));
+}
+
+:global(html):has(.bar .hint) {
+  --bar-height: calc(
+    var(--space-3) *
+    2 +
+    var(--size-button) +
+    var(--space-2) +
+    var(--text-meta) *
+    var(--leading-body)
+  );
+}
+
+@media (min-width: 64rem) {
+  :global(html):has(.bar) {
+    --bar-height: calc(var(--space-3) + var(--space-5) + var(--size-button));
+    scroll-padding-block: 0 var(--bar-height);
+  }
+
+  :global(html):has(.bar .hint) {
+    --bar-height: calc(
+      var(--space-3) +
+      var(--space-5) +
+      var(--size-button) +
+      var(--space-2) +
+      var(--text-meta) *
+      var(--leading-body)
+    );
+  }
+}

@@ -1,0 +1,105 @@
+/*
+ * The Inbox item (screens.md §6), top to bottom: the capture, the draft, the choices, and the
+ * sticky bar with Approve. One reading column; the page fills the height the frame leaves
+ * (its main is a flex column), so the bar sits at the bottom even when the draft is short.
+ */
+
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--width-reading);
+}
+
+.draft {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.label {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.card {
+  padding: var(--space-5);
+}
+
+@media (min-width: 40rem) {
+  .card {
+    padding: var(--space-6) var(--space-8);
+  }
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  animation: notice-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* The icon sits on the first line of text. */
+.notice svg {
+  flex-shrink: 0;
+  margin-top: calc((var(--leading-body) * var(--text-small) - var(--size-icon-small)) / 2);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--distance-small) * -1));
+  }
+}
+
+.writing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.gapAbove {
+  margin-top: var(--space-3);
+}
+
+.failed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding: var(--space-5);
+}
+
+.failedTitle {
+  font-size: var(--text-lead);
+  font-weight: var(--weight-semibold);
+}
+
+.reason {
+  color: var(--color-ink-2);
+}
+
+.retry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2-5);
+}
+
+.hint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}

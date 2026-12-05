@@ -5,6 +5,7 @@ import iconButtonStyles from './IconButton.module.css';
 import styles from './Menu.module.css';
 
 export interface MenuItem {
+  /** Unique in its menu: it also keeps the item, and keyboard focus on it, across updates. */
   label: string;
   icon?: IconName | undefined;
   /** Destructive actions are red and listed last. */
@@ -35,15 +36,19 @@ export function Menu(props: MenuProps) {
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class={styles.content}>
-          <For each={props.items}>
+          {/* Keyed by label: a new list of equal items keeps the elements, so an open menu
+              keeps its keyboard position. */}
+          <For each={props.items} keyed={(item) => item.label}>
             {(item) => (
               <DropdownMenu.Item
-                class={[styles.item, item.danger && styles.danger]}
-                disabled={item.disabled ?? false}
-                onSelect={() => item.onSelect()}
+                class={[styles.item, item().danger && styles.danger]}
+                disabled={item().disabled ?? false}
+                onSelect={() => item().onSelect()}
               >
-                <Show when={item.icon}>{(name) => <Icon name={name()} class={styles.icon} />}</Show>
-                <DropdownMenu.ItemLabel>{item.label}</DropdownMenu.ItemLabel>
+                <Show when={item().icon}>
+                  {(name) => <Icon name={name()} class={styles.icon} />}
+                </Show>
+                <DropdownMenu.ItemLabel>{item().label}</DropdownMenu.ItemLabel>
               </DropdownMenu.Item>
             )}
           </For>

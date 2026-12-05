@@ -1,0 +1,346 @@
+/*
+ * The card as the learner reads it (screens.md §6). The most-read surface: a calm reading
+ * column, one strong title, the meaning next, and supporting parts in quieter type.
+ */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  /* A long word, link or code token never pushes the card wider than a phone. */
+  overflow-wrap: break-word;
+}
+
+/* Title row: the term or title, with its register beside it. */
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.titleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.term {
+  min-width: 0;
+  font-size: var(--text-headline);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-display);
+  text-wrap: balance;
+}
+
+.title {
+  font-size: var(--text-headline);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-display);
+}
+
+/* A question can be long; it reads as a title, not a headline. */
+.question {
+  font-size: var(--text-title);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-snug);
+  letter-spacing: var(--tracking-tight);
+}
+
+@media (min-width: 40rem) {
+  .term {
+    font-size: var(--text-display);
+  }
+}
+
+.register {
+  flex-shrink: 0;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  box-shadow: inset 0 0 0 var(--border-width) var(--color-border);
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+}
+
+/* Pronunciation: accent tag, IPA, play. */
+
+.pronunciation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+}
+
+.accent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-touch);
+}
+
+.accentName {
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.ipa {
+  font-family: var(--font-ipa);
+  font-size: var(--text-body);
+  color: var(--color-ink);
+}
+
+/* The round button's ink sits close to the IPA it plays. */
+.play {
+  margin-inline-start: calc(var(--space-1) * -1);
+}
+
+/* Senses: part of speech, definition, then each language's equivalent. */
+
+.senses {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  padding-top: var(--space-6);
+  box-shadow: inset 0 var(--border-width) 0 var(--color-border);
+}
+
+.sense {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.numbered {
+  grid-template-columns: var(--space-6) minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+
+.senseNumber {
+  color: var(--color-ink-3);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-body);
+}
+
+.senseBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.partOfSpeech {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-style: italic;
+}
+
+.definition {
+  font-size: var(--text-lead);
+  line-height: var(--leading-body);
+}
+
+.translations {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-2-5);
+}
+
+/* Each row lays its term and description on the parent grid. */
+.translation {
+  display: contents;
+}
+
+.language {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+}
+
+.equivalent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0-5);
+  margin: 0;
+  min-width: 0;
+}
+
+.equivalentText {
+  font-weight: var(--weight-semibold);
+}
+
+.equivalentNote {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+/* Titled parts: Examples, Word family, Typical mistakes, Key points, Notes. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.sectionTitle {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A small neutral dot: the accent is kept for meaning (DESIGN.md, the One Line Rule). */
+.listItem {
+  display: flex;
+  gap: var(--space-3);
+}
+
+/* Centred on the first line of body text. */
+.listItem::before {
+  content: "";
+  flex-shrink: 0;
+  width: var(--space-1);
+  height: var(--space-1);
+  margin: calc((var(--leading-body) * var(--text-body) - var(--space-1)) / 2) 0 0 var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--color-ink-3);
+}
+
+.family {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.familyMember {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+}
+
+.familyTerm {
+  font-weight: var(--weight-semibold);
+}
+
+.familyNote {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+.lead {
+  font-size: var(--text-lead);
+  line-height: var(--leading-body);
+}
+
+.pattern {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  font-weight: var(--weight-semibold);
+}
+
+.points {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+  counter-reset: point;
+}
+
+.point {
+  position: relative;
+  padding-inline-start: var(--space-6);
+  counter-increment: point;
+}
+
+.point::before {
+  content: counter(point);
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--color-ink-3);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: inherit;
+}
+
+.example {
+  padding-inline-start: var(--space-4);
+  box-shadow: inset var(--border-width) 0 0 var(--color-border);
+  white-space: pre-line;
+}
+
+.code {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--leading-relaxed);
+  white-space: pre;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  tab-size: 2;
+}
+
+.code code {
+  font-size: inherit;
+}
+
+.notes {
+  white-space: pre-line;
+}
+
+/* Practice sentences and prompts, behind a disclosure: they matter less while reading. */
+
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.practiceItem {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+/* The gap, drawn as a line on the baseline. */
+.blank {
+  display: inline-block;
+  width: var(--space-12);
+  height: var(--space-4);
+  margin-inline: var(--space-1);
+  box-shadow: inset 0 calc(var(--border-width) * -2) 0 var(--color-ink-3);
+  vertical-align: baseline;
+}
+
+.answer {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.explanation {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}

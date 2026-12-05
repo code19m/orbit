@@ -17,6 +17,7 @@ import {
   editCapture,
   itemStream,
   itemsStream,
+  NotInInboxError,
   newItemId,
   redraft,
   removeItem,
@@ -26,12 +27,13 @@ import {
   updateContent,
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
-import { itemsRef } from '~/data/store';
+import { itemsRef, topicRef } from '~/data/store';
 import type { GrammarContent, VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
+import type { Schedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedCards, storedItem, useStore } from './store';
+import { nextValue, storedCards, storedItem, storedTopics, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -175,7 +177,7 @@ describe('capture', () => {
     await removeItem(store(), inbox);
     expect(await storedItem(store(), inbox)).toBeNull();
     const kept = await capturedAndApproved();
-    await expect(removeItem(store(), kept)).rejects.toThrow('no longer in the Inbox');
+    await expect(removeItem(store(), kept)).rejects.toThrow(NotInInboxError);
   });
 });
 
@@ -222,16 +224,37 @@ describe('Inbox changes', () => {
     });
   });
 
-  it.each([
-    ['edit', (id: string) => editCapture(store(), id, { text: 'regardless' }, later(5))],
-    ['set the kind of', (id: string) => setKind(store(), id, 'question', later(5))],
-    ['draft again', (id: string) => redraft(store(), id, later(5))],
-    ['discard', (id: string) => discardItem(store(), id, later(5))],
-  ])('refuses to %s an item another device approved meanwhile', async (_, change) => {
-    const id = await capturedAndApproved();
-    await expect(change(id)).rejects.toThrow('no longer in the Inbox');
-    expect(await item(id)).toMatchObject({ status: 'active', kind: 'vocab', text: 'regard' });
-  });
+  type InboxChange = [what: string, change: (id: string) => Promise<void>];
+  const inboxChanges: InboxChange[] = [
+    ['edit', (id) => editCapture(store(), id, { text: 'regardless' }, later(5))],
+    ['set the kind of', (id) => setKind(store(), id, 'question', later(5))],
+    ['draft again', (id) => redraft(store(), id, later(5))],
+    ['discard', (id) => discardItem(store(), id, later(5))],
+  ];
+  const approve: InboxChange = [
+    'approve',
+    (id) => approveItem(store(), id, approved(), retention, schedulers, later(5)),
+  ];
+
+  it.each(inboxChanges)(
+    'refuses to %s an item another device approved meanwhile',
+    async (_, change) => {
+      const id = await capturedAndApproved();
+      await expect(change(id)).rejects.toThrow(NotInInboxError);
+      expect(await item(id)).toMatchObject({ status: 'active', kind: 'vocab', text: 'regard' });
+    },
+  );
+
+  it.each([...inboxChanges, approve])(
+    'says an item deleted on another device is not in the Inbox, asked to %s it',
+    async (_, change) => {
+      // Undo of the capture on the other device deleted it.
+      const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+      await removeItem(store(), id);
+      await expect(change(id)).rejects.toThrow(NotInInboxError);
+      expect(await storedItem(store(), id)).toBeNull();
+    },
+  );
 });
 
 describe('approval and level', () => {
@@ -268,6 +291,36 @@ describe('approval and level', () => {
     expect(cards.recall?.topicIds).toEqual(expected);
   });
 
+  it('creates new topics with the approval, and uses a known topic of the same name', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    await setDoc(topicRef(store(), 'work'), { name: 'Work', createdAt: NOW });
+    const known = [{ id: 'work', name: 'Work', createdAt: NOW }];
+    const approval = {
+      ...approved('master', ['work']),
+      newTopics: { names: ['Phrasal  verbs', 'work', 'phrasal VERBS'], known },
+    };
+    await approveItem(store(), id, approval, retention, schedulers, NOW);
+
+    const topics = await storedTopics(store());
+    expect(topics.map((topic) => topic.name)).toEqual(['Phrasal verbs', 'Work']);
+    const created = topics.find((topic) => topic.name === 'Phrasal verbs')?.id;
+    expect((await item(id)).topicIds).toEqual(['work', created]);
+    expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', created]);
+  });
+
+  it('leaves no new topic behind when the approval fails after choosing its topics', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const failure = new Error('The scheduler did not load.');
+    // The scheduler loads on demand, after the topics are chosen in the transaction.
+    const unloaded: Schedulers = { ...schedulers, get: () => Promise.reject(failure) };
+    const approval = { ...approved('master'), newTopics: { names: ['Phrasal verbs'], known: [] } };
+    await expect(approveItem(store(), id, approval, retention, unloaded, NOW)).rejects.toBe(
+      failure,
+    );
+    expect(await storedTopics(store())).toEqual([]);
+    expect((await item(id)).status).toBe('inbox');
+  });
+
   it('approves content whose optional field the AI left blank', async () => {
     const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
     const content = { ...vocabContent(), register: ' ' } as VocabContent;
@@ -301,7 +354,7 @@ describe('approval and level', () => {
     const id = await capturedAndApproved();
     await expect(
       approveItem(store(), id, approved(), retention, schedulers, later(5)),
-    ).rejects.toThrow('no longer in the Inbox');
+    ).rejects.toThrow(NotInInboxError);
   });
 
   it('suspends the recall card at Recognize and resumes it with its history at Master', async () => {

@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
+import { createSignal, flush, Show } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
 import { showToast, ToastRegion } from './Toast';
@@ -17,5 +18,24 @@ describe('Toast', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(onAction).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByText('Moved to Library.')).toBeNull());
+  });
+
+  it('takes its toasts with it when the region goes, so a later region starts empty', async () => {
+    const [shown, setShown] = createSignal(true);
+    renderTest(() => (
+      // A new region each time `shown` turns true.
+      <Show when={shown()}>
+        <ToastRegion />
+      </Show>
+    ));
+    showToast({ message: 'Item discarded.', action: { label: 'Undo', onAction: () => {} } });
+    expect(await screen.findByText('Item discarded.')).toBeTruthy();
+
+    setShown(false);
+    flush();
+    setShown(true);
+    flush();
+
+    expect(screen.queryByText('Item discarded.')).toBeNull();
   });
 });

@@ -1,0 +1,60 @@
+/* What was captured: quiet, above the draft it produced. */
+
+.capture {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+}
+
+.label {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.text {
+  font-size: var(--text-lead);
+  font-weight: var(--weight-medium);
+  overflow-wrap: break-word;
+  white-space: pre-line;
+}
+
+.sentence {
+  color: var(--color-ink-2);
+  overflow-wrap: break-word;
+}
+
+.source {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+
+.link {
+  color: var(--color-ink);
+}
+
+.hint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

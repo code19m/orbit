@@ -1,6 +1,6 @@
 import { useNavigate } from '@solidjs/router';
 import { createSignal, onCleanup } from 'solid-js';
-import { ownsKeys } from '~/features/common';
+import { letterOf, ownsKeys } from '~/features/common';
 import { ShortcutsSheet } from './ShortcutsSheet';
 
 /** How long after G the second key of "G then T" counts. */
@@ -16,16 +16,6 @@ const DESTINATIONS: ReadonlyMap<string, string> = new Map([
   ['l', '/library'],
   ['s', '/settings'],
 ]);
-
-/**
- * The letter a key press means. On a non-Latin layout (Cyrillic, for example) it is the
- * letter at the same place on a Latin keyboard, so the shortcuts work without switching.
- */
-function letterOf(event: KeyboardEvent): string {
-  const key = event.key.toLowerCase();
-  if (/^[a-z]$/.test(key) || !/^Key[A-Z]$/.test(event.code)) return key;
-  return event.code.slice(3).toLowerCase();
-}
 
 export interface ShortcutsProps {
   /** Opens the capture sheet. */

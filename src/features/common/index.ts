@@ -1,4 +1,4 @@
-export { ownsKeys } from './keys';
+export { letterOf, ownsKeys } from './keys';
 export {
   AI_MESSAGES,
   aiMessage,

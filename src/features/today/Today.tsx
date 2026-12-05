@@ -16,7 +16,7 @@ import { live, type Source } from '~/data/live';
 import type { Card } from '~/data/schemas';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
-import { needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { buildPlan, mixLabel, sizeLabel } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
@@ -98,7 +98,7 @@ function SessionCard() {
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || isTyping(event)) return;
     const onControl = (event.target as HTMLElement | null)?.closest('a, button') != null;
-    if ((event.key === 'Enter' && !onControl) || event.key.toLowerCase() === 's') {
+    if ((event.key === 'Enter' && !onControl) || letterOf(event) === 's') {
       event.preventDefault();
       start();
     }

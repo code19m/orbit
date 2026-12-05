@@ -2,7 +2,7 @@ import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, Loading, Show } from 'solid-js';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { cardsAhead, newCardsStream } from '~/data/cards';
 import type { UserStore } from '~/data/store';
@@ -208,5 +208,19 @@ describe('Shortcuts', () => {
 
     expect(onCapture).not.toHaveBeenCalled();
     expect(history.get()).toBe('/');
+  });
+
+  it('works while a checkbox, radio button or slider has focus, but not a text field', async () => {
+    const { onCapture } = await setup();
+    const inputs = ['checkbox', 'radio', 'range', 'text'].map((type) => {
+      const input = document.createElement('input');
+      input.type = type;
+      document.body.append(input);
+      onTestFinished(() => input.remove());
+      return input;
+    });
+
+    expect(inputs.map((input) => press('c', {}, input))).toEqual([true, true, true, false]);
+    expect(onCapture).toHaveBeenCalledTimes(3);
   });
 });

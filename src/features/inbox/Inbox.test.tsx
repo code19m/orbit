@@ -309,6 +309,9 @@ describe('Inbox item: reading', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
     // The control that had focus left with the item.
     await backToInboxFocused();
+    // The shortcut went with it: the key is left to the page.
+    expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
   });
 
   it('works offline for reading; approving and changes wait for a connection', async () => {
@@ -525,8 +528,8 @@ describe('Inbox item: approving', () => {
     expect(screen.queryByText('Could not save. Try again.')).toBeNull();
     await backToInboxFocused();
 
-    // Nothing is left to approve, by any means.
-    pressKey('Enter', { ctrlKey: true });
+    // Nothing is left to approve, by any means: the shortcut went with the item.
+    expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
     await new Promise((resolve) => setTimeout(resolve));
     expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1);
   });
@@ -582,6 +585,20 @@ describe('Inbox item: changes', () => {
     expect(
       screen.queryByText('This item changed on another device. Check the new draft.'),
     ).toBeNull();
+  });
+
+  it('shows Save busy for the edit only, not while Draft again runs', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const drafting = deferred();
+    vi.mocked(redraft).mockReturnValueOnce(drafting.promise);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+
+    const menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Draft again' }));
+    await vi.waitFor(() => expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW));
+
+    expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-busy')).toBeNull();
+    drafting.settle();
   });
 
   it('cancels an edit with Escape and saves nothing', async () => {

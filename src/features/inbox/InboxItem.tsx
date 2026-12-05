@@ -230,8 +230,9 @@ function ItemScreen(props: { id: string }) {
   const [working, setWorking] = createSignal<Action | null>(null);
   // Read by the handlers: the signal shows a new value only after the next flush.
   let inFlight = false;
-  // Nothing more is written once a write found the item gone.
-  const idle = () => !inFlight && !gone() && app.online();
+  // Once the item is gone, the screen shows "handled" and no control can start a write: the
+  // controls are removed and the shortcut goes with `approvable`.
+  const idle = () => !inFlight && app.online();
 
   /** Runs a write and explains a failure. Resolves true when it succeeded. */
   const attempt = async (action: Action, write: () => Promise<unknown>): Promise<boolean> => {

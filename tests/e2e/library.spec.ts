@@ -92,10 +92,9 @@ test.describe('more items than one page', () => {
       /^Meaning to word\s*New, not practised yet$/,
     ]);
 
-    const changeTopics = page.getByRole('button', { name: 'Change topics' });
     const sheet = page.getByRole('dialog', { name: 'Topics' });
     const chips = sheet.getByRole('group', { name: 'Topics' }).getByRole('button');
-    await changeTopics.click();
+    await page.getByRole('button', { name: 'Change topics' }).click();
     const name = sheet.getByRole('textbox', { name: 'New topic' });
     await name.fill('Travel');
     await sheet.getByRole('button', { name: 'Add topic' }).click();
@@ -106,12 +105,6 @@ test.describe('more items than one page', () => {
     await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet).toBeHidden();
     await expect(page.getByText("O'zbek, Travel")).toBeVisible();
-    // Stored: the topics listener has the new topic, and no other.
-    await changeTopics.click();
-    await expect(chips).toHaveText(["O'zbek", 'Travel']);
-    await expect(sheet.getByRole('button', { pressed: true })).toHaveCount(2);
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
 
     const archived = page.getByText('This item is archived, so its cards are paused.');
     await page.getByRole('button', { name: 'Archive' }).click();
@@ -131,5 +124,15 @@ test.describe('more items than one page', () => {
     await expect(libraryRows(page)).toHaveCount(31);
     await expect(row(page, 'serendipity')).toBeInViewport();
     await expect(row(page, 'serendipity')).toContainText('Master');
+
+    // After a reload, all of it comes from the server: the learner has each topic once, and
+    // the item has both.
+    await page.reload();
+    const topics = page.getByRole('group', { name: 'Topic' });
+    await expect(topics.getByRole('button')).toHaveText(['All topics', "O'zbek", 'Travel']);
+    await topics.getByRole('button', { name: 'Travel' }).click();
+    await expect(libraryRows(page)).toHaveText([/^serendipity\s*Word or phrase\s*Master/]);
+    await topics.getByRole('button', { name: "O'zbek" }).click();
+    await expect(libraryRows(page)).toHaveText([/^word 1\s*Word or phrase/, /^serendipity/]);
   });
 });

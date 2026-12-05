@@ -1,6 +1,8 @@
+import * as v from 'valibot';
 import { createFakeClient, FAKE_MODEL } from '~/ai/fake';
 import { PROMPT_VERSION } from '~/ai/prompts';
 import { retentionFor, templatesFor } from '~/domain/cards';
+import { CONTENT_SCHEMAS } from '~/domain/content';
 import { claim, complete, NEW_DRAFT } from '~/domain/draft';
 import { exerciseFor } from '~/domain/exercise';
 import type { ItemKind, Level, Rating, Template } from '~/domain/model';
@@ -238,7 +240,7 @@ export async function storeApproved(
         topicIds,
         status: 'active',
         draft: complete(claim(NEW_DRAFT, newId(), at), proposal, provenance, at),
-        content: proposal.content,
+        content: v.parse(CONTENT_SCHEMAS[proposal.kind], proposal.content),
         contentVersion: 1,
         level,
         parentId: null,
@@ -276,6 +278,11 @@ export async function storeApproved(
 /**
  * Another device grades one of the item's cards now, writing what `recordReview` in
  * src/data/reviews.ts writes: the card's next schedule and the review log entry, together.
+ * The exercise comes from the card's stability before the review, as in the app.
+ *
+ * It does not make `recordReview`'s own checks (the review id, and that the card is still as
+ * the session read it): the other device is the one that gets there first. A session on this
+ * page that read the card before is the one those checks must stop.
  */
 export async function practiseElsewhere(
   learner: Learner,

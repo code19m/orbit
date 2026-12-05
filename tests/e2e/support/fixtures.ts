@@ -118,9 +118,10 @@ const WCAG_22_AA = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 /**
  * Waits until nothing moves: a sheet or a toast that is still sliding in has colours that are
- * on their way, which axe would measure. Endless animations (shimmer) are left running.
+ * on their way, which axe would measure, and a place that is on its way. Endless animations
+ * (shimmer) are left running.
  */
-async function settle(page: Page): Promise<void> {
+export async function settle(page: Page): Promise<void> {
   await page.waitForFunction(() =>
     document
       .getAnimations()

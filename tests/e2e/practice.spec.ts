@@ -6,7 +6,9 @@ import {
   exercise,
   goTo,
   inboxRow,
+  noConnection,
   quickCapture,
+  reachable,
   screenMessage,
   sessionSize,
   startSession,
@@ -112,18 +114,23 @@ test.describe('with approved questions', () => {
     signedIn: page,
     context,
   }) => {
+    // Two trips offline, and a start that tries again for up to 15 seconds.
+    test.slow();
     await startSession(page);
     await page.getByRole('button', { name: 'Show answer' }).click();
     const remembered = page.getByRole('button', { name: 'Remembered' });
 
     await context.setOffline(true);
 
+    await expect(noConnection(page)).toBeVisible();
     await expect(remembered).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Forgot' })).toBeDisabled();
     await expect(page.getByText('No connection. Saving needs the internet.')).toBeVisible();
 
     await context.setOffline(false);
 
+    await expect(noConnection(page)).toBeHidden();
+    await expect(remembered).toBeEnabled();
     await remembered.click();
     await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
     await page.getByRole('button', { name: 'Stop' }).click();
@@ -154,10 +161,15 @@ test.describe('with approved questions', () => {
     await practiseElsewhere(learner, approvedIds[0] ?? '', 'answer', Rating.Forgot);
     await answer(page, 'Remembered');
 
-    await expect(
-      toast(page, 'This card was practised on another device, so it is skipped here.'),
-    ).toBeVisible();
+    const skipped = toast(
+      page,
+      'This card was practised on another device, so it is skipped here.',
+    );
+    await expect(skipped).toBeVisible();
     await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+    // The toast stands above the next card's bar.
+    expect(await reachable(page.getByRole('button', { name: 'Show answer' }))).toBe(true);
+    await expect(skipped).toBeVisible();
     await answer(page, 'Remembered');
     await expect(page.getByRole('article').getByText('how do tides work?')).toBeVisible();
     await answer(page, 'Remembered');

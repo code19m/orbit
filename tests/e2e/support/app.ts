@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { expect } from './fixtures';
+import { expect, settle } from './fixtures';
 
 /**
  * What a learner sees and does, in the words of the screens (docs/screens.md). Specs use these
@@ -33,6 +33,21 @@ export const screenMessage = (page: Page, message: string): Locator =>
 /** A toast with exactly this message. */
 export const toast = (page: Page, message: string): Locator =>
   page.getByRole('status', { name: message, exact: true });
+
+/**
+ * Whether a tap on the button reaches it, at its top edge and at its middle, once nothing
+ * moves: a toast stands above a screen's bottom bar, never over its buttons (DESIGN.md, Toast).
+ */
+export async function reachable(button: Locator): Promise<boolean> {
+  await settle(button.page());
+  return button.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    return [box.top + 2, box.top + box.height / 2].every((y) =>
+      element.contains(document.elementFromPoint(x, y)),
+    );
+  });
+}
 
 /** The banner shown while the browser reports no connection (screens.md §2). */
 export const noConnection = (page: Page): Locator =>

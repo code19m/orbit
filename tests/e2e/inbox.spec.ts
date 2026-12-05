@@ -8,6 +8,7 @@ import {
   libraryRows,
   openInboxItem,
   quickCapture,
+  reachable,
   screenMessage,
   toast,
 } from './support/app';
@@ -161,6 +162,8 @@ test('an item handled on another device says so', async ({ signedIn: page, learn
 test('the card is stored as the learner and the AI changed it, with the related word marked', async ({
   signedIn: page,
 }) => {
+  // A second item, so that approving opens it, with the toast over its screen.
+  await quickCapture(page, 'ephemeral');
   await quickCapture(page, 'serendipity');
   await openInboxItem(page, 'serendipity');
   const draft = page.getByRole('region', { name: 'Draft' });
@@ -202,7 +205,14 @@ test('the card is stored as the learner and the AI changed it, with the related 
   await page.getByRole('button', { name: 'Learn this too: serendipity family' }).click();
   await approve.click();
 
-  await expect(toast(page, 'Added 1 related word to your Inbox.')).toBeVisible();
+  const added = toast(page, 'Added 1 related word to your Inbox.');
+  await expect(added).toBeVisible();
+  await expect(draftCard(page, 'ephemeral')).toBeVisible();
+  // The toast stands above the next item's bar.
+  expect(await reachable(approve)).toBe(true);
+  expect(await reachable(page.getByRole('button', { name: 'More actions' }))).toBe(true);
+  await expect(added).toBeVisible();
+  await goTo(page, 'Inbox');
   await expect(inboxRow(page, 'serendipity family')).toBeVisible();
   await goTo(page, 'Library');
   await libraryRows(page).filter({ hasText: 'serendipity' }).click();

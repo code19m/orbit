@@ -3,9 +3,12 @@
  * higher, the region is lifted above it with `translate`, which the compositor moves without
  * layout. `--bottom-bar-inset` is how far that bar's top edge is above the bottom of the
  * viewport (BottomBar.tsx; ToastRegion sets it on the region); without a bar it is unset.
- * The region glides down when a bar goes or gets shorter (data-glide); it moves up, or with a
- * bar that scrolling moves, at once, so it never passes over a bar. With reduced motion it
- * always moves at once.
+ * The region glides down when a bar goes or gets shorter (data-glide); it moves up, below a bar
+ * it stood over, or with a bar that scrolling moves, at once, so it never passes over a bar.
+ * With reduced motion it always moves at once.
+ *
+ * Toasts keep `--space-3` from a bar: above it when lifted, and below it otherwise. The top
+ * margin moves nothing, as the region is fixed by its bottom; BottomBar reads it as that space.
  */
 .region {
   --base: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3));
@@ -13,6 +16,7 @@
   position: fixed;
   inset-inline: 0;
   bottom: var(--base);
+  margin-top: var(--space-3);
   z-index: var(--layer-toast);
   display: flex;
   justify-content: center;

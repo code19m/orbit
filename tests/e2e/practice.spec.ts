@@ -222,6 +222,23 @@ test.describe('with approved questions', () => {
       const { cardEnd, action } = await boxes();
       expect(action.y - cardEnd).toBeGreaterThan(0);
       expect(action.y - cardEnd).toBeLessThan(action.height);
+      // Nothing scrolls under them there, so the bar has no hairline. In a window shorter than
+      // the card, the bar sticks to the bottom edge, with its hairline above the card that
+      // scrolls under it.
+      const hairline = () =>
+        showAnswer.evaluate((button) => {
+          const bar = button.parentElement as HTMLElement;
+          return getComputedStyle(bar).borderTopColor !== 'rgba(0, 0, 0, 0)';
+        });
+      expect(await hairline()).toBe(false);
+      await page.setViewportSize({ width: 1440, height: 200 });
+      await expect.poll(hairline).toBe(true);
+      const stuck = await showAnswer.evaluate((button) =>
+        Math.round((button.parentElement as HTMLElement).getBoundingClientRect().bottom),
+      );
+      expect(stuck).toBe(200);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect.poll(hairline).toBe(false);
       // Tab goes from the card to its actions.
       await expect(exercise(page)).toBeFocused();
       await page.keyboard.press('Tab');

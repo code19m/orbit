@@ -12,6 +12,7 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
+import { isUnavailable } from '~/data/errors';
 import { readItems } from '~/data/items';
 import {
   CardUnavailableError,
@@ -126,10 +127,11 @@ export function Practice() {
     clearTimeout(retry);
   });
   const current = (start: number) => start === starts && !gone;
-  // A read or write that fails offline is expected, and the screen already says so; only a
-  // failure while online is reported, for whoever reads the console.
+  // A read or write that fails because Firestore cannot reach its server is expected, and the
+  // screen already says so. Every other failure is reported, for whoever reads the console,
+  // also one that happens offline.
   const report = (error: unknown) => {
-    if (app.online()) console.error('Orbit:', error);
+    if (!isUnavailable(error)) console.error('Orbit:', error);
   };
   // A newer start and leaving the screen clear the wait, so a start that wakes is current.
   const pause = (ms: number) =>

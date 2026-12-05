@@ -16,6 +16,7 @@ import {
   newCardsAfter,
   newCardsStream,
 } from '~/data/cards';
+import { isUnavailable } from '~/data/errors';
 import { exportData } from '~/data/export';
 import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
 import {
@@ -286,9 +287,12 @@ describe('reviews', () => {
     try {
       // The cache answers, with what it happens to hold.
       await expect(cardsAhead(store(), NOW)).resolves.toBeInstanceOf(Array);
-      await expect(cardsAhead(store(), NOW, { fromServer: true })).rejects.toMatchObject({
-        code: 'unavailable',
-      });
+      const offline = await cardsAhead(store(), NOW, { fromServer: true }).catch(
+        (error: unknown) => error,
+      );
+      expect(offline).toMatchObject({ code: 'unavailable' });
+      // Practice tells this expected failure from a real one, and does not report it.
+      expect(isUnavailable(offline)).toBe(true);
     } finally {
       await enableNetwork(store().db);
     }

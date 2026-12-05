@@ -189,12 +189,17 @@
 
 /*
  * Laptops: the actions follow the card, so a short card does not leave them far below it, at
- * the bottom of a tall window. Under a card taller than the window, the bar still sticks to the
- * bottom.
+ * the bottom of a tall window. There nothing scrolls under them, so the hairline shows only
+ * while the bar sticks to the bottom under a card taller than the window (BottomBar sets
+ * data-stuck). Its colour goes, not its width, so the bar keeps its height.
  */
 @media (min-width: 64rem) {
   .bar {
     margin-top: 0;
+  }
+
+  .bar:not([data-stuck]) {
+    border-top-color: transparent;
   }
 }
 

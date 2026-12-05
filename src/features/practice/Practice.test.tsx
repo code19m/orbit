@@ -34,6 +34,11 @@ vi.mock('~/data/cards', () => ({
   // A small page, so a test can fill it.
   NEW_CARDS_LIMIT: 2,
 }));
+// features/ cannot make a Firestore error, so an error with Firestore's code stands in for one.
+// src/data/errors.test.ts tests the real check.
+vi.mock('~/data/errors', () => ({
+  isUnavailable: (error: unknown) => (error as { code?: unknown }).code === 'unavailable',
+}));
 vi.mock('~/data/items', () => ({ readItems: vi.fn() }));
 vi.mock('~/data/reviews', async (original) => ({
   ...(await original<typeof import('~/data/reviews')>()),
@@ -48,6 +53,12 @@ const STORE = {} as UserStore;
 const MEANING = 'Very careful about every small detail.';
 const NOT_STARTED = 'Could not start the session.';
 const RECOGNIZE = 'What does it mean in this sentence?';
+/** Firestore could not reach its server: offline, or not reconnected yet. */
+const unavailable = Object.assign(new Error('Failed to get documents from server.'), {
+  code: 'unavailable',
+});
+/** A failure that is not the connection's, such as a bug. */
+const bug = () => new TypeError("Cannot read properties of undefined (reading 'fsrs')");
 
 interface CardChange {
   template?: Template;
@@ -643,12 +654,13 @@ describe('Practice: saving and stopping', () => {
     await userEvent.click(button('Remembered'));
     expect(recordReview).toHaveBeenCalledOnce();
 
-    write.fail(new Error('unavailable'));
+    const failure = bug();
+    write.fail(failure);
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(shown('candid')).toBeTruthy();
     await vi.waitFor(() => expect(button('Remembered').getAttribute('aria-busy')).toBeNull());
-    // Online, a failed save is not expected: it is reported.
-    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', expect.any(Error));
+    // A save that fails for another reason than the connection is reported.
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure);
 
     // The first save did land; only its answer was lost. Saved again, now with the other
     // button, the stored grade stands, and the session goes on with it.
@@ -702,11 +714,28 @@ describe('Practice: saving and stopping', () => {
     await recognize('candid', '2');
     setOnline(false);
     flush();
-    write.fail(new Error('unavailable'));
+    write.fail(unavailable);
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(shown('No connection. Saving needs the internet.')).toBeTruthy();
     expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('reports a grade that fails for another reason, also when the connection dropped', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { setOnline } = setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
+    const write = deferred<never>();
+    vi.mocked(recordReview).mockReturnValueOnce(write.promise);
+
+    await recognize('candid', '2');
+    setOnline(false);
+    flush();
+    const failure = bug();
+    write.fail(failure);
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure);
     consoleError.mockRestore();
   });
 
@@ -1085,12 +1114,19 @@ describe('Practice: states', () => {
     expect(await findShown('candid')).toBeTruthy();
   });
 
-  describe('when the connection returns', () => {
-    // Firestore reconnects a moment after the browser is online; until then, reads fail.
-    const unavailable = Object.assign(new Error('Failed to get documents from server.'), {
-      code: 'unavailable',
-    });
+  it('reports a start that fails offline for another reason than the connection', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setup({ online: false, due: [practiceCard('a')], items: [item('a', word('candid'))] });
+    const failure = bug();
+    vi.mocked(readItems).mockRejectedValueOnce(failure);
 
+    expect(await findShown(NOT_STARTED)).toBeTruthy();
+    await waitFor(() => expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure));
+    consoleError.mockRestore();
+  });
+
+  // Firestore reconnects a moment after the browser is online; until then, reads fail.
+  describe('when the connection returns', () => {
     /** Starts offline with a read that fails, then comes back online. */
     async function reconnect() {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -1130,8 +1166,8 @@ describe('Practice: states', () => {
       expect(await findShown(NOT_STARTED)).toBeTruthy();
       expect(button('Try again')).toBeTruthy();
       expect(readItems).toHaveBeenCalledTimes(1 + 5);
-      // Online, a start that gave up is reported, once.
-      expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', unavailable);
+      // The connection is the cause, and the screen says so: it is not reported.
+      expect(consoleError).not.toHaveBeenCalled();
     });
 
     it('tries again too when the start was still waiting for the lists', async () => {
@@ -1223,12 +1259,12 @@ describe('Practice: states', () => {
   it('says when the session could not start, and Try again starts it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
-    const failure = new Error('unavailable');
+    const failure = bug();
     vi.mocked(readItems).mockRejectedValueOnce(failure);
 
     expect(await findShown(NOT_STARTED)).toBeTruthy();
     expect(shown('Check your connection and try again.')).toBeTruthy();
-    // Online, the failure is not expected: it is reported.
+    // A failure that is not the connection's is reported.
     expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure);
     await userEvent.click(button('Try again'));
 

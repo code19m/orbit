@@ -69,7 +69,17 @@ function fire(type: 'scroll' | 'resize') {
 const region = () => screen.getByRole('region');
 const inset = () => region().style.getPropertyValue('--bottom-bar-inset');
 const glides = () => region().hasAttribute('data-glide');
-const bar = () => document.querySelector('.bar') as Element;
+const bar = () => document.querySelector('.bar') as HTMLElement;
+
+/**
+ * The toasts' usual place, as their CSS sets it: 24 px above the bottom of the viewport,
+ * keeping 12 px from a bar above them, and as tall as `height` says, for the toasts shown.
+ */
+function placeToasts(height: () => number) {
+  region().style.bottom = '24px';
+  region().style.marginTop = '12px';
+  Object.defineProperty(region(), 'offsetHeight', { configurable: true, get: height });
+}
 
 describe('BottomBar', () => {
   failOnStrictReads();
@@ -232,10 +242,8 @@ describe('BottomBar', () => {
       flush();
       setBoth(true);
       flush();
-      // The toasts' usual place: 24 px above the bottom, as tall as the toasts shown.
       let toasts = 0;
-      region().style.bottom = '24px';
-      Object.defineProperty(region(), 'offsetHeight', { get: () => toasts });
+      placeToasts(() => toasts);
       fire('resize');
       expect(inset()).toBe('');
 
@@ -249,14 +257,81 @@ describe('BottomBar', () => {
       resize(region());
       expect(inset()).toBe('126px');
       expect(glides()).toBe(false);
-
-      // It goes, and they glide back down.
-      toasts = 0;
-      resize(region());
-      expect(inset()).toBe('');
-      expect(glides()).toBe(true);
     },
   );
+
+  it('moves toasts below a bar at once when they no longer reach it, never over it', () => {
+    // A bar under a short card on a laptop: it spans 124 to 200 px above the bottom.
+    boxes.set('bar', { top: 600, height: 76 });
+    renderTest(() => (
+      <>
+        <ToastRegion />
+        <BottomBar class="bar">Remembered</BottomBar>
+      </>
+    ));
+    flush();
+    let toasts = 0;
+    placeToasts(() => toasts);
+
+    // Two toasts reach 136 px up, over the bar: they stand above it.
+    toasts = 112;
+    resize(region());
+    expect(inset()).toBe('200px');
+
+    // One goes, and the other no longer reaches the bar: it goes back below it at once, as a
+    // glide down would pass over the bar's buttons.
+    toasts = 52;
+    resize(region());
+    expect(inset()).toBe('');
+    expect(glides()).toBe(false);
+  });
+
+  it('keeps 12 px between the toasts and a bar above them', () => {
+    // The bar ends 80 px above the bottom; one toast reaches 76 px up: 4 px below it.
+    boxes.set('bar', { top: 644, height: 76 });
+    renderTest(() => (
+      <>
+        <ToastRegion />
+        <BottomBar class="bar">Remembered</BottomBar>
+      </>
+    ));
+    flush();
+    placeToasts(() => 52);
+    resize(region());
+    expect(inset()).toBe('156px');
+
+    // At 88 px, 12 px above the toast, the bar leaves it in its place.
+    boxes.set('bar', { top: 636, height: 76 });
+    fire('scroll');
+    expect(inset()).toBe('');
+  });
+
+  it('marks a sticky bar while it sits at its sticky edge', () => {
+    // A bar under a card taller than the screen, stuck to the bottom of the viewport.
+    boxes.set('bar', { top: 724, height: 76 });
+    renderTest(() => <BottomBar class="bar">Remembered</BottomBar>);
+    flush();
+    bar().style.position = 'sticky';
+    bar().style.bottom = '0px';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(true);
+
+    // Scrolled to the end of the card, it rises off its edge to its place in the page.
+    boxes.set('bar', { top: 668, height: 76 });
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(false);
+
+    // Its edge is its own offset above the bottom of the viewport.
+    bar().style.bottom = '56px';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(true);
+
+    // A bar that does not stick is not stuck, wherever it is.
+    boxes.set('bar', { top: 724, height: 76 });
+    bar().style.position = 'static';
+    fire('scroll');
+    expect(bar().hasAttribute('data-stuck')).toBe(false);
+  });
 
   it('lets toasts stay low while the bar is not displayed', () => {
     // A bar with `display: none` has an empty box at the top of the page.

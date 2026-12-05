@@ -242,6 +242,14 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
 
+### Select
+
+One choice from a long list, such as the device's voices or a language to add. It is the browser's own select, drawn like a text field (white, 12 px corners, 48 px, hairline inset, navy on focus) with a chevron. Its list is the device's own picker: on phones that is a full-height sheet, easier than a popover for long lists. A placeholder line ("Choose a language") reads as a hint and cannot be chosen.
+
+### Stepper
+
+A number within a small range, changed one step at a time (memory targets, speech speed): the label and a one-line description on the left, and − value + on the grey stone track of the segmented control on the right. The value is a spin button: Up and Down arrows step, Home and End jump to the ends, and screen readers hear the formatted value ("85%"). The − and + buttons are for the pointer, so they stay out of the Tab order and return focus to the value.
+
 ### Switch
 
 An on/off setting. The whole row, including the label, is the hit area.

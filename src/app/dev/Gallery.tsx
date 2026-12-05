@@ -12,9 +12,11 @@ import {
   Menu,
   RouteLine,
   SegmentedControl,
+  Select,
   Sheet,
   ShimmerText,
   Skeleton,
+  Stepper,
   Surface,
   Switch,
   showToast,
@@ -31,6 +33,8 @@ export default function Gallery() {
   const [sheet, setSheet] = createSignal(false);
   const [dark, setDark] = createSignal(document.documentElement.dataset.theme === 'dark');
   const [done, setDone] = createSignal(7);
+  const [voice, setVoice] = createSignal<'samantha' | 'daniel' | 'google-uk'>('daniel');
+  const [target, setTarget] = createSignal(0.85);
 
   const toggleTheme = (on: boolean) => {
     setDark(on);
@@ -101,6 +105,27 @@ export default function Gallery() {
             ]}
             value={minutes()}
             onChange={setMinutes}
+          />
+          <Select
+            label="UK voice"
+            description="Voices come from this device."
+            options={[
+              { value: 'samantha', label: 'Samantha' },
+              { value: 'daniel', label: 'Daniel' },
+              { value: 'google-uk', label: 'Google UK English Female' },
+            ]}
+            value={voice()}
+            onChange={setVoice}
+          />
+          <Stepper
+            label="Recognize"
+            description="Cards you want to understand when you meet them."
+            value={target()}
+            min={0.7}
+            max={0.97}
+            step={0.01}
+            format={(value) => `${Math.round(value * 100)}%`}
+            onChange={setTarget}
           />
         </section>
 

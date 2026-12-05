@@ -1,4 +1,5 @@
 export { createOnline, type OnlineWindow } from './connectivity';
+export { downloadFile } from './download';
 export {
   createDevicePrefs,
   type DevicePrefs,

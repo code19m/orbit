@@ -1,0 +1,616 @@
+import { screen, within } from '@testing-library/dom';
+import userEvent from '@testing-library/user-event';
+import { createMemo, createSignal, flush, Show } from 'solid-js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiClient } from '~/ai/client';
+import { exportData } from '~/data/export';
+import { type SettingsChange, updateSettings } from '~/data/settings';
+import type { UserStore } from '~/data/store';
+import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
+import { AppContext, type AppServices } from '~/features/context';
+import type { DevicePrefs, VoiceChoices } from '~/platform';
+import { NOW } from '~/test/cards';
+import { FakeEventSource } from '~/test/fake-events';
+import { renderTest } from '~/test/render';
+import { dismissToast, ToastRegion } from '~/ui';
+import { Settings } from './Settings';
+
+vi.mock('~/data/settings', () => ({ updateSettings: vi.fn() }));
+vi.mock('~/data/export', () => ({ exportData: vi.fn() }));
+
+// Toasts outlive the region of the test that showed them, and only two show at once. Each test
+// dismisses its own, so the next test sees its toasts.
+const toasts = vi.hoisted((): number[] => []);
+vi.mock('~/ui', async (importOriginal) => {
+  const ui = await importOriginal<typeof import('~/ui')>();
+  return {
+    ...ui,
+    showToast: (options: Parameters<typeof ui.showToast>[0]) => {
+      const id = ui.showToast(options);
+      toasts.push(id);
+      return id;
+    },
+  };
+});
+
+interface Write {
+  change: SettingsChange;
+  /** The server stores it; the listener then reports the new settings, as Firestore's does. */
+  land: () => void;
+  fail: () => void;
+}
+
+/** What Firestore's merged write stores. */
+const merge = (settings: SettingsValue, change: SettingsChange): SettingsValue => ({
+  ...settings,
+  ...change,
+  session: { ...settings.session, ...change.session },
+  retention: { ...settings.retention, ...change.retention },
+});
+
+interface Start {
+  settings?: Partial<SettingsValue>;
+  /** Writes wait until the test lands or fails them; otherwise they land at once. */
+  hold?: boolean;
+  /** The settings arrive once this settles, as the first snapshot does. */
+  loading?: Promise<void>;
+  signOut?: () => Promise<void>;
+}
+
+function setup(start: Start = {}) {
+  const [settings, setSettings] = createSignal<SettingsValue>({
+    ...DEFAULT_SETTINGS,
+    ...start.settings,
+  });
+  const [online, setOnline] = createSignal(true);
+  const [open, setOpen] = createSignal(true);
+  const [voices, setVoices] = createSignal<VoiceChoices>({ us: undefined, uk: undefined });
+  const prefs: DevicePrefs = {
+    voices,
+    setVoice: vi.fn((accent, uri) => setVoices((current) => ({ ...current, [accent]: uri }))),
+  };
+  const writes: Write[] = [];
+  vi.mocked(updateSettings).mockImplementation(
+    (_store, change) =>
+      new Promise((resolve, reject) => {
+        const write = {
+          change,
+          land: () => {
+            setSettings((current) => merge(current, change));
+            resolve();
+          },
+          fail: () => reject(new Error('unavailable')),
+        };
+        writes.push(write);
+        if (!start.hold) write.land();
+      }),
+  );
+  const signOut = vi.fn(start.signOut ?? (async () => {}));
+  renderTest(() => {
+    const first = createMemo(async () => {
+      const value = settings();
+      await start.loading;
+      return value;
+    });
+    const app: AppServices = {
+      account: () => ({ uid: 'u1', name: 'Kim', email: 'kim@example.com', photoUrl: null }),
+      store: {} as UserStore,
+      now: () => NOW,
+      clock: () => NOW,
+      online,
+      prefs,
+      ai: {} as AiClient,
+      settings: start.loading ? first : settings,
+      topics: () => [],
+      inbox: () => [],
+      practice: {} as AppServices['practice'],
+      signOut,
+    };
+    return (
+      <AppContext value={app}>
+        <Show when={open()}>
+          <Settings />
+        </Show>
+        <ToastRegion />
+      </AppContext>
+    );
+  });
+  /** Leaves the screen, as moving to another one does. */
+  const leave = () => {
+    setOpen(false);
+    flush();
+  };
+  return { writes, setSettings, setOnline, leave, prefs, signOut };
+}
+
+const group = (name: string) => screen.getByRole('region', { name });
+const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const aboutMe = () => screen.getByRole('textbox', { name: 'About me' }) as HTMLTextAreaElement;
+const languageNames = () =>
+  within(screen.getByRole('list', { name: 'Translation languages, in order' }))
+    .getAllByRole('listitem')
+    .map((row) => row.textContent);
+
+afterEach(() => {
+  for (const id of toasts.splice(0)) dismissToast(id);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+describe('Settings: loading', () => {
+  it('shows the shape of the page until the settings arrive', async () => {
+    let arrive = () => {};
+    setup({ loading: new Promise<void>((resolve) => (arrive = resolve)) });
+
+    expect(screen.getByRole('status').textContent).toBe('Loading');
+    expect(screen.queryByRole('region', { name: 'Translations' })).toBeNull();
+
+    arrive();
+    expect(await screen.findByRole('region', { name: 'Translations' })).toBeTruthy();
+    expect(radio('10 min').checked).toBe(true);
+  });
+});
+
+describe('Settings: saving', () => {
+  it('saves a change at once and says so quietly', async () => {
+    setup();
+
+    await userEvent.click(radio('Dark'));
+
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledWith(
+      expect.anything(),
+      { theme: 'dark' },
+      NOW,
+    );
+    expect(await within(group('Appearance')).findByText('Saved')).toBeTruthy();
+    expect(radio('Dark').checked).toBe(true);
+    expect(within(group('Practice')).queryByText('Saved')).toBeNull();
+  });
+
+  it('shows the stored value again when a save fails', async () => {
+    const { writes } = setup({ hold: true });
+
+    await userEvent.click(radio('20 min'));
+    expect(radio('20 min').checked).toBe(true);
+    writes[0]?.fail();
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(radio('10 min').checked).toBe(true);
+    expect(within(group('Practice')).queryByText('Saved')).toBeNull();
+  });
+
+  it('sends quick changes one write at a time, so the last choice is stored', async () => {
+    const { writes } = setup({ hold: true });
+    const user = userEvent.setup();
+
+    await user.click(radio('5 min'));
+    await user.click(radio('20 min'));
+    await user.click(radio('0'));
+    // The second write waits for the first, and carries every change made meanwhile.
+    expect(writes.map((write) => write.change)).toEqual([{ session: { minutes: 5 } }]);
+    expect(radio('20 min').checked).toBe(true);
+
+    writes[0]?.land();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.change).toEqual({ session: { minutes: 20, newCards: 0 } });
+    // The first write's value is stored now, but the newer choice still shows.
+    expect(radio('20 min').checked).toBe(true);
+    expect(within(group('Practice')).queryByText('Saved')).toBeNull();
+
+    writes[1]?.land();
+    expect(await within(group('Practice')).findByText('Saved')).toBeTruthy();
+    expect(radio('20 min').checked).toBe(true);
+    expect(radio('0').checked).toBe(true);
+  });
+
+  it('keeps a newer change when an older write fails', async () => {
+    const { writes } = setup({ hold: true });
+    const user = userEvent.setup();
+
+    await user.click(radio('5 min'));
+    await user.click(radio('20 min'));
+    writes[0]?.fail();
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]?.change).toEqual({ session: { minutes: 20 } });
+    expect(radio('20 min').checked).toBe(true);
+  });
+});
+
+describe('Settings: translations', () => {
+  it('adds a language at the end, up to three', async () => {
+    setup();
+    const user = userEvent.setup();
+    const add = screen.getByRole('button', { name: 'Add' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Add a language' }), 'German');
+    await user.click(add);
+
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledWith(
+      expect.anything(),
+      { translationLanguages: ['uz', 'ru', 'de'] },
+      NOW,
+    );
+    expect(languageNames()).toEqual(['Uzbek (Latin script)', 'Russian', 'German']);
+    expect(screen.queryByRole('combobox', { name: 'Add a language' })).toBeNull();
+    expect(
+      screen.getByText('You can have up to 3 languages. Remove one to add another.'),
+    ).toBeTruthy();
+    // The picker is gone, so focus moves to the new row.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move German up' }));
+  });
+
+  it('reorders from the keyboard, and focus follows the moved language', async () => {
+    setup();
+    const user = userEvent.setup();
+    const up = screen.getByRole('button', { name: 'Move Russian up' }) as HTMLButtonElement;
+    const down = screen.getByRole('button', { name: 'Move Russian down' }) as HTMLButtonElement;
+    expect(down.disabled).toBe(true);
+
+    up.focus();
+    await user.keyboard('{Enter}');
+
+    expect(vi.mocked(updateSettings)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { translationLanguages: ['ru', 'uz'] },
+      NOW,
+    );
+    expect(languageNames()).toEqual(['Russian', 'Uzbek (Latin script)']);
+    // Russian is first now, so Move up is disabled and focus is on Move down.
+    expect(up.disabled).toBe(true);
+    expect(document.activeElement).toBe(down);
+
+    await user.keyboard('{Enter}');
+    expect(languageNames()).toEqual(['Uzbek (Latin script)', 'Russian']);
+    expect(document.activeElement).toBe(up);
+  });
+
+  it('removes languages down to none', async () => {
+    setup();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Remove Uzbek (Latin script)' }));
+    expect(languageNames()).toEqual(['Russian']);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remove Russian' }));
+
+    await user.keyboard('{Enter}');
+    expect(vi.mocked(updateSettings)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { translationLanguages: [] },
+      NOW,
+    );
+    expect(screen.getByText('No languages. New drafts will have no translations.')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Add a language' }));
+  });
+});
+
+describe('Settings: About me', () => {
+  // Fake timers stand in for the pause in typing; userEvent then must not wait between keys.
+  const typing = () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    return userEvent.setup({ delay: null });
+  };
+  const pause = () => vi.advanceTimersByTimeAsync(1000);
+
+  it('saves after a pause in typing and when the learner leaves the field', async () => {
+    const user = typing();
+    const { setSettings } = setup({ settings: { aboutMe: 'I am a developer.' } });
+
+    await user.type(aboutMe(), ' I live in Tashkent.');
+    expect(vi.mocked(updateSettings)).not.toHaveBeenCalled();
+    await pause();
+    expect(vi.mocked(updateSettings)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { aboutMe: 'I am a developer. I live in Tashkent.' },
+      NOW,
+    );
+
+    await user.type(aboutMe(), ' I like football.');
+    await user.tab();
+    expect(vi.mocked(updateSettings)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { aboutMe: 'I am a developer. I live in Tashkent. I like football.' },
+      NOW,
+    );
+    await pause();
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledTimes(2);
+
+    // With nothing unsaved, a change from another device shows.
+    setSettings((current) => ({ ...current, aboutMe: 'Written on the phone.' }));
+    flush();
+    expect(aboutMe().value).toBe('Written on the phone.');
+  });
+
+  it('keeps words typed while a save is on its way', async () => {
+    const user = typing();
+    const { writes } = setup({ hold: true });
+
+    await user.type(aboutMe(), 'I write code');
+    await pause();
+    expect(writes.map((write) => write.change)).toEqual([{ aboutMe: 'I write code' }]);
+
+    await user.type(aboutMe(), ' in Go');
+    writes[0]?.land();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(aboutMe().value).toBe('I write code in Go');
+
+    await pause();
+    expect(writes.map((write) => write.change)).toEqual([
+      { aboutMe: 'I write code' },
+      { aboutMe: 'I write code in Go' },
+    ]);
+  });
+
+  it('saves the words when the learner leaves the screen during a pause', async () => {
+    const user = typing();
+    const { leave } = setup();
+
+    await user.type(aboutMe(), 'I write code');
+    leave();
+
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledWith(
+      expect.anything(),
+      { aboutMe: 'I write code' },
+      NOW,
+    );
+  });
+
+  it('saves words left unsaved by a lost connection once it returns', async () => {
+    const user = typing();
+    const { setOnline } = setup();
+
+    await user.type(aboutMe(), 'I write code');
+    setOnline(false);
+    await pause();
+    expect(vi.mocked(updateSettings)).not.toHaveBeenCalled();
+    expect(aboutMe().value).toBe('I write code');
+
+    setOnline(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledWith(
+      expect.anything(),
+      { aboutMe: 'I write code' },
+      NOW,
+    );
+  });
+
+  it('keeps the words when the save fails, and saves them on the next pause', async () => {
+    const user = typing();
+    const { writes } = setup({ hold: true });
+
+    await user.type(aboutMe(), 'I write code');
+    await pause();
+    writes[0]?.fail();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(aboutMe().value).toBe('I write code');
+
+    await user.type(aboutMe(), '.');
+    await pause();
+    expect(writes[1]?.change).toEqual({ aboutMe: 'I write code.' });
+  });
+});
+
+describe('Settings: memory targets', () => {
+  it('steps a target by one percent', async () => {
+    setup({ settings: { retention: { recognize: 0.85, master: 0.97 } } });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Increase Recognize' }));
+
+    expect(vi.mocked(updateSettings)).toHaveBeenCalledWith(
+      expect.anything(),
+      { retention: { recognize: 0.86 } },
+      NOW,
+    );
+    expect(screen.getByRole('spinbutton', { name: 'Recognize' }).textContent).toBe('86%');
+    // The highest target the scheduler accepts.
+    const raise = screen.getByRole('button', { name: 'Increase Master' }) as HTMLButtonElement;
+    expect(raise.disabled).toBe(true);
+  });
+});
+
+function voice(voiceURI: string, lang: string): SpeechSynthesisVoice {
+  return { voiceURI, name: voiceURI, lang, localService: true, default: false };
+}
+
+class FakeUtterance extends FakeEventSource<{
+  end: undefined;
+  error: { error: SpeechSynthesisErrorCode };
+}> {
+  lang = '';
+  rate = 1;
+  voice: SpeechSynthesisVoice | null = null;
+
+  constructor(readonly text: string) {
+    super();
+  }
+}
+
+class FakeSynth extends FakeEventSource<{ voiceschanged: undefined }> {
+  spoken: FakeUtterance[] = [];
+  failure: SpeechSynthesisErrorCode | null = null;
+
+  constructor(readonly voices: SpeechSynthesisVoice[]) {
+    super();
+  }
+  getVoices() {
+    return this.voices;
+  }
+  cancel() {}
+  speak(utterance: FakeUtterance) {
+    this.spoken.push(utterance);
+    queueMicrotask(() => {
+      if (this.failure) utterance.emit('error', { error: this.failure });
+      else utterance.emit('end', undefined);
+    });
+  }
+}
+
+/** A browser with speech synthesis and these voices. */
+function speechWith(voices: SpeechSynthesisVoice[]) {
+  const synth = new FakeSynth(voices);
+  vi.stubGlobal('speechSynthesis', synth);
+  vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+  return synth;
+}
+
+describe('Settings: pronunciation', () => {
+  it('chooses a voice on this device and plays a sample with it', async () => {
+    const synth = speechWith([
+      voice('samantha', 'en-US'),
+      voice('daniel', 'en-GB'),
+      voice('google-uk', 'en-GB'),
+    ]);
+    const { prefs } = setup({ settings: { speechRate: 0.8 } });
+    const user = userEvent.setup();
+    const ukVoice = screen.getByRole('combobox', { name: 'UK voice' }) as HTMLSelectElement;
+    expect(ukVoice.value).toBe('daniel');
+
+    await user.selectOptions(ukVoice, 'google-uk');
+    expect(prefs.setVoice).toHaveBeenCalledWith('uk', 'google-uk');
+    expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
+    expect(vi.mocked(updateSettings)).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Play a sample of the UK voice' }));
+    const sample = synth.spoken.at(-1);
+    expect(sample?.lang).toBe('en-GB');
+    expect(sample?.voice?.voiceURI).toBe('google-uk');
+    expect(sample?.rate).toBe(0.8);
+
+    synth.failure = 'synthesis-failed';
+    await user.click(screen.getByRole('button', { name: 'Play a sample of the US voice' }));
+    expect(await screen.findByText('Could not play the sample. Try another voice.')).toBeTruthy();
+  });
+
+  it('explains an accent the device has no voice for', () => {
+    speechWith([voice('samantha', 'en-US')]);
+    setup();
+
+    expect(screen.getByRole('combobox', { name: 'US voice' })).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'UK voice' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Play a sample of the UK voice' })).toBeNull();
+    expect(
+      screen.getByText(
+        "This device has no UK English voice. You can add one in the device's speech settings.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it('hides voices, speed and samples when the browser cannot speak', () => {
+    setup();
+
+    expect(
+      screen.getByText(
+        'This browser cannot play words aloud, so pronunciation is not available here.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'US voice' })).toBeNull();
+    expect(screen.queryByRole('spinbutton', { name: 'Speed' })).toBeNull();
+    // The accent is the account's choice, so it stays.
+    expect(radio('UK')).toBeTruthy();
+  });
+});
+
+describe('Settings: offline', () => {
+  it('disables what saves or exports and says why; voices still work', async () => {
+    speechWith([voice('samantha', 'en-US'), voice('alex', 'en-US')]);
+    const { setOnline, prefs } = setup();
+    setOnline(false);
+    flush();
+
+    expect(screen.getAllByText('No connection. Saving needs the internet.')).toHaveLength(6);
+    expect(screen.getByText('No connection. Exporting needs the internet.')).toBeTruthy();
+    expect(radio('Dark').disabled).toBe(true);
+    expect(radio('UK').disabled).toBe(true);
+    expect(aboutMe().disabled).toBe(true);
+    expect(
+      (screen.getByRole('combobox', { name: 'Add a language' }) as HTMLSelectElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Remove Russian' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole('spinbutton', { name: 'Recognize' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    expect(
+      (screen.getByRole('button', { name: 'Export all data' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((screen.getByRole('button', { name: 'Sign out' }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'US voice' }), 'alex');
+    expect(prefs.setVoice).toHaveBeenCalledWith('us', 'alex');
+  });
+});
+
+describe('Settings: your data and account', () => {
+  // jsdom has no object URLs.
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn();
+    URL.revokeObjectURL = vi.fn();
+  });
+
+  it('downloads all data as a dated JSON file', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const data = {
+      app: 'orbit',
+      version: 1,
+      exportedAt: NOW,
+      items: [{ id: 'a', text: 'regard' }],
+    };
+    vi.mocked(exportData).mockResolvedValue(
+      data as unknown as Awaited<ReturnType<typeof exportData>>,
+    );
+    vi.mocked(URL.createObjectURL).mockReturnValue('blob:orbit-export');
+    const saved: { name: string; href: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push({ name: this.download, href: this.href });
+    });
+    setup();
+
+    await userEvent
+      .setup({ delay: null })
+      .click(screen.getByRole('button', { name: 'Export all data' }));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(vi.mocked(exportData)).toHaveBeenCalledWith(expect.anything(), NOW);
+    expect(saved).toEqual([{ name: 'orbit-export-2026-12-05.json', href: 'blob:orbit-export' }]);
+    const blob = vi.mocked(URL.createObjectURL).mock.calls[0]?.[0] as Blob;
+    expect(blob.type).toBe('application/json');
+    expect(JSON.parse(await blob.text())).toEqual({ ...data, exportedAt: NOW.toISOString() });
+    expect(document.querySelector('a[download]')).toBeNull();
+
+    // The file's address is released once the browser has had time to read it.
+    expect(vi.mocked(URL.revokeObjectURL)).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(vi.mocked(URL.revokeObjectURL)).toHaveBeenCalledWith('blob:orbit-export');
+  });
+
+  it('says when the export fails', async () => {
+    vi.mocked(exportData).mockRejectedValue(new Error('unavailable'));
+    setup();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export all data' }));
+
+    expect(await screen.findByText('Could not export your data. Try again.')).toBeTruthy();
+    expect(vi.mocked(URL.createObjectURL)).not.toHaveBeenCalled();
+  });
+
+  it('shows the account, and says when signing out fails', async () => {
+    const { signOut } = setup({ signOut: () => Promise.reject(new Error('network')) });
+    expect(within(group('Account')).getByText('kim@example.com')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(signOut).toHaveBeenCalledOnce();
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not sign out. Try again in a moment.',
+    );
+  });
+});

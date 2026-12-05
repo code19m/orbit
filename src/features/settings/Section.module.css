@@ -1,0 +1,50 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 0 var(--space-1);
+}
+
+.title {
+  font-size: var(--text-title);
+  letter-spacing: var(--tracking-tight);
+}
+
+.status {
+  flex-shrink: 0;
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
+}
+
+/* A fade only, no movement; with reduced motion the duration token is shorter. */
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  animation: appear var(--duration-fast) var(--ease-smooth-out);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.offline {
+  padding: 0 var(--space-1);
+  font-size: var(--text-meta);
+  color: var(--color-ink-2);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}

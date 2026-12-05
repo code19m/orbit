@@ -1,0 +1,54 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  max-width: var(--width-reading);
+}
+
+.note {
+  font-size: var(--text-small);
+  color: var(--color-ink-2);
+}
+
+.action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.account {
+  overflow-wrap: anywhere;
+}
+
+.email {
+  font-weight: var(--weight-semibold);
+}
+
+.error {
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+  color: var(--color-danger);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+
+.skeletonGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skeletonBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.skeletonControl {
+  border-radius: var(--radius-lg);
+}

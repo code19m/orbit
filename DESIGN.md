@@ -244,7 +244,7 @@ A list the learner edits, such as a card's examples. Each entry has its name ("E
 
 ### Segmented control
 
-Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme). The indicator slides only to an option the learner picks. It is placed at once when the page opens, when the control resizes, or when the value changes from elsewhere. With reduced motion it moves at once.
+Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme). A label wraps inside its segment; with larger text or wider spacing, a word too long for its segment breaks instead of running into the next one. The indicator slides only to an option the learner picks. It is placed at once when the page opens, when the control resizes, or when the value changes from elsewhere. With reduced motion it moves at once.
 
 ### Select
 

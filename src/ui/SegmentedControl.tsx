@@ -43,8 +43,12 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       orientation="horizontal"
       data-moving={moving() ? '' : undefined}
       value={props.value}
+      // A form reset goes back to this value, so it changes nothing. Without one, Kobalte would
+      // report an empty value.
+      defaultValue={props.value}
       onChange={(value) => {
-        setMoving(slides());
+        // A pick from no chosen option draws the indicator in place: nothing slides.
+        setMoving(slides() && selected() >= 0);
         props.onChange(value as T);
       }}
       disabled={props.disabled ?? false}
@@ -68,7 +72,11 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
         <For each={props.options}>
           {(option) => (
             <RadioGroup.Item value={option.value} class={styles.item}>
-              <RadioGroup.ItemInput class={styles.input} />
+              {/* A form reset gives each radio its default state: the chosen option stays checked. */}
+              <RadioGroup.ItemInput
+                class={styles.input}
+                defaultChecked={option.value === props.value}
+              />
               <RadioGroup.ItemLabel class={styles.itemLabel}>{option.label}</RadioGroup.ItemLabel>
             </RadioGroup.Item>
           )}

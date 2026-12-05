@@ -65,11 +65,16 @@
 .itemLabel {
   flex: 1;
   display: grid;
-  /* A word wider than the space inside the padding stays centred and uses the padding. */
   place-content: center;
   min-width: 0;
   min-height: var(--size-touch);
-  padding: 0 var(--space-3);
+  /*
+   * A narrow inset, so the words of a short label fit a segment on a 320 px phone. A word that
+   * still does not fit (larger text, wider letter spacing) breaks instead of spilling into the
+   * next segment.
+   */
+  padding-inline: var(--space-1);
+  overflow-wrap: anywhere;
   border-radius: var(--radius-md);
   color: var(--color-ink-2);
   font-size: var(--text-small);

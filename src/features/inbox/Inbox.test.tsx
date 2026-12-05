@@ -238,6 +238,8 @@ beforeEach(() => {
 });
 
 describe('Inbox list', () => {
+  failOnStrictReads();
+
   it('shows a skeleton while the Inbox loads, then says when it is empty', async () => {
     const { promise, settle } = deferred();
     setup({ loading: promise });
@@ -288,6 +290,22 @@ describe('Inbox list', () => {
 
     await userEvent.click(within(rows[0] as HTMLElement).getByRole('link'));
     expect(history.get()).toBe('/inbox/a');
+  });
+
+  it('says in one status how many cards are being written, not in each row', async () => {
+    const writing = ['a', 'b', 'c'].map((id) => item(id, { state: 'pending' }));
+    const { snapshot } = setup({ inbox: [...writing, ready('d')] });
+
+    const list = await screen.findByRole('list', { name: 'Inbox items' });
+    // Each row still shows it; only the list's status is read out.
+    expect(within(list).getAllByText('Writing the card')).toHaveLength(3);
+    expect(list.querySelectorAll('[role="status"], [aria-live]')).toHaveLength(0);
+    expect(screen.getByRole('status').textContent).toBe('3 cards being written');
+
+    snapshot([ready('a'), ready('b'), writing[2] as Item, ready('d')]);
+    expect(screen.getByRole('status').textContent).toBe('1 card being written');
+    snapshot([ready('a'), ready('b'), ready('c'), ready('d')]);
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('drafts a failed item again with Try again, which waits for a connection', async () => {

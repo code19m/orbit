@@ -18,12 +18,22 @@ import { Button, EmptyState, Icon, ShimmerText, Skeleton, Surface, showToast } f
 import { type DraftView, draftView, knownKind } from './draft-view';
 import styles from './Inbox.module.css';
 
+/** The list's one status for screen readers (screens.md §6). Empty when none is written. */
+export const beingWritten = (count: number) =>
+  count === 0 ? '' : `${count} ${count === 1 ? 'card' : 'cards'} being written`;
+
 /** Inbox (screens.md §6, list): what was captured, newest first, with each draft's state. */
 export function Inbox() {
   const app = useApp();
+  const writing = () =>
+    app.inbox().filter((item) => draftView(item, app.clock()).state === 'writing').length;
   return (
     <div class={styles.page}>
       <Loading fallback={<ListSkeleton />}>
+        {/* One status for the list: a live region in each row would talk over the others. */}
+        <p class="visually-hidden" role="status">
+          {beingWritten(writing())}
+        </p>
         <Show
           when={app.inbox().length > 0}
           fallback={
@@ -90,7 +100,8 @@ function Status(props: { view: DraftView }) {
         </span>
       </Match>
       <Match when={props.view.state === 'writing'}>
-        <ShimmerText>Writing the card</ShimmerText>
+        {/* The list's status says it for screen readers. */}
+        <ShimmerText live={false}>Writing the card</ShimmerText>
       </Match>
       {/* In the item screen's words. A failed row adds the reason and Try again below. */}
       <Match when={props.view.state === 'waiting' ? props.view : undefined}>

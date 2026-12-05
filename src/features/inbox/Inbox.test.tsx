@@ -86,6 +86,7 @@ const ready = (id: string, change: Partial<Item> = {}, proposal: Proposal = PROP
 interface Start {
   inbox?: Item[];
   path?: string;
+  topics?: Topic[];
   /** The Inbox listener waits for this before its first snapshot. */
   loading?: Promise<void>;
 }
@@ -119,7 +120,7 @@ function setup(start: Start = {}) {
       } as DevicePrefs,
       ai: AI as unknown as AiClient,
       settings: () => DEFAULT_SETTINGS,
-      topics: () => TOPICS,
+      topics: () => start.topics ?? TOPICS,
       inbox: start.loading ? loaded : inbox,
       practice: {
         due: () => [],
@@ -405,6 +406,36 @@ describe('Inbox item: approving', () => {
         newTopics: { names: ['Words', 'Phrasal verbs'], known: TOPICS },
         revision: 3,
       },
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('picks the learner’s topic for a name with another apostrophe', async () => {
+    const topics = [
+      ...TOPICS,
+      { id: 't-uz', name: "O'zbek", createdAt: NOW },
+      { id: 't-song', name: 'Qoʻshiq', createdAt: NOW },
+    ];
+    // The AI suggests a topic of theirs, written with another apostrophe.
+    const proposal: Proposal = { ...PROPOSAL, topics: ['Words', "qo'shiq"] };
+    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a', topics });
+    await approveButton();
+    expect(pressed('Qoʻshiq')).toBe('true');
+
+    await addTopic('o‘zbek');
+    expect(screen.getAllByRole('button', { name: /zbek|shiq/i })).toHaveLength(2);
+    expect(pressed("O'zbek")).toBe('true');
+    await userEvent.click(await approveButton());
+
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        topicIds: ['t-song', 't-uz'],
+        newTopics: { names: ['Words'], known: topics },
+      }),
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,

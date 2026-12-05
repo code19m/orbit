@@ -7,7 +7,10 @@ import styles from './Decide.module.css';
 
 /** A topic the learner can give the item: one of theirs, or a new name to create on approval. */
 export interface TopicChoice {
-  /** The name in lower case; it names the topic across devices and suggestions. */
+  /**
+   * The name's `topicKey` (domain/topics.ts): the same for names that differ only in case,
+   * spaces, Unicode form or apostrophe, across devices and suggestions.
+   */
   key: string;
   name: string;
 }

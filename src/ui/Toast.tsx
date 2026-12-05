@@ -19,7 +19,10 @@ const ACTION_DURATION = 6000;
 export function showToast(options: ToastOptions): number {
   return toaster.show(
     (props) => (
+      // Kobalte makes each toast a `li` with the status role, in an `ol`. A list may hold only
+      // list items, so the list and its toasts are plain elements; each toast stays a status.
       <Toast
+        as="div"
         toastId={props.toastId}
         class={styles.toast}
         // The region ignores the pointer (see ToastRegion); the toast itself takes it.
@@ -73,7 +76,7 @@ export function ToastRegion() {
         limit={2}
         swipeDirection="down"
       >
-        <Toast.List class={styles.list} />
+        <Toast.List as="div" class={styles.list} />
       </Toast.Region>
     </Portal>
   );

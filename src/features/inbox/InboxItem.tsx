@@ -286,6 +286,7 @@ function ItemScreen(props: { id: string }) {
       const shownCard = card();
       if (shownCard) edit(withNote(shownCard, answer));
     },
+    draft: revision,
   });
   const changing = () => conversation.running() === 'change';
 
@@ -364,8 +365,6 @@ function ItemScreen(props: { id: string }) {
     () => current()?.draft.revision,
     (revision, previous) => {
       if (revision === undefined || previous === undefined || revision === previous) return;
-      // A change asked for the old draft would replace the new one.
-      conversation.stopChange();
       if (ownRestart) ownRestart = false;
       else noteChangedElsewhere();
     },

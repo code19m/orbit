@@ -1,5 +1,12 @@
-import { disableNetwork, enableNetwork, getDocsFromCache } from 'firebase/firestore';
-import { describe, expect, it } from 'vitest';
+import {
+  disableNetwork,
+  enableNetwork,
+  type Firestore,
+  getDocsFromCache,
+  type Transaction,
+  type TransactionOptions,
+} from 'firebase/firestore';
+import { describe, expect, it, vi } from 'vitest';
 import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
 import { approveItem, captureItem } from '~/data/items';
 import { itemsRef } from '~/data/store';
@@ -9,6 +16,28 @@ import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { NOW, vocabContent } from '../fixtures';
 import { storedItem, useStore } from './store';
+
+/** Runs of a transaction's body. A commit the server refuses runs the body again. */
+const transactions = vi.hoisted(() => ({ runs: 0 }));
+vi.mock('firebase/firestore', async (original) => {
+  const firestore = await original<typeof import('firebase/firestore')>();
+  return {
+    ...firestore,
+    runTransaction: <T>(
+      db: Firestore,
+      update: (transaction: Transaction) => Promise<T>,
+      options?: TransactionOptions,
+    ) =>
+      firestore.runTransaction(
+        db,
+        (transaction) => {
+          transactions.runs += 1;
+          return update(transaction);
+        },
+        options,
+      ),
+  };
+});
 
 const { store, schedulers } = useStore();
 const at = (ms: number) => new Date(NOW.getTime() + ms);
@@ -26,17 +55,17 @@ const draftOf = async (id: string) => (await storedItem(store(), id))?.draft;
 describe('draft storage', () => {
   it('lets one device at a time draft an item', async () => {
     const id = await capture();
-    expect(await claimDraft(store(), id, 'phone', NOW)).toMatchObject({
+    expect(await claimDraft(store(), id, 'phone', () => NOW)).toMatchObject({
       draft: { state: 'generating', claimId: 'phone', attempts: 1, leaseUntil: at(LEASE_MS) },
     });
-    expect(await claimDraft(store(), id, 'laptop', at(1000))).toBeNull();
+    expect(await claimDraft(store(), id, 'laptop', () => at(1000))).toBeNull();
   });
 
   it('stores the proposal for the claim holder only', async () => {
     const id = await capture();
-    await claimDraft(store(), id, 'phone', NOW);
+    await claimDraft(store(), id, 'phone', () => NOW);
     // The phone went quiet; after its lease the laptop takes over.
-    await claimDraft(store(), id, 'laptop', at(LEASE_MS));
+    await claimDraft(store(), id, 'laptop', () => at(LEASE_MS));
     expect(await completeDraft(store(), id, 'phone', proposal, provenance, at(LEASE_MS + 1))).toBe(
       false,
     );
@@ -53,7 +82,7 @@ describe('draft storage', () => {
     });
   });
 
-  it('claims a new capture once its write is saved, not before', async () => {
+  it('claims a new capture once its write is saved, in one run, from the time it claims', async () => {
     // As the worker meets it: the listener shows a capture before the server has it. The
     // network is off, so the write waits on this device until the claim has started.
     const { db } = store();
@@ -62,10 +91,19 @@ describe('draft storage', () => {
       const saving = capture();
       const [shown] = (await getDocsFromCache(itemsRef(store()))).docs;
       if (shown === undefined) throw new Error('The capture is not in the local cache');
-      const claiming = claimDraft(store(), shown.id, 'phone', NOW);
+      let time = NOW;
+      transactions.runs = 0;
+      const claiming = claimDraft(store(), shown.id, 'phone', () => time);
+      // Time passes while the write waits: the lease starts when the claim is made.
+      time = at(60_000);
       await enableNetwork(db);
 
-      expect(await claiming).toMatchObject({ draft: { state: 'generating', claimId: 'phone' } });
+      expect(await claiming).toMatchObject({
+        draft: { state: 'generating', claimId: 'phone', leaseUntil: at(60_000 + LEASE_MS) },
+      });
+      // Without the wait the transaction reads no item. It is then refused, or, when the
+      // capture lands as it commits, its commit fails (409, already exists) and it runs again.
+      expect(transactions.runs).toBe(1);
       expect(await saving).toBe(shown.id);
       expect(await draftOf(shown.id)).toMatchObject({ state: 'generating', claimId: 'phone' });
     } finally {
@@ -75,20 +113,20 @@ describe('draft storage', () => {
 
   it('records a failure with the time of the next attempt', async () => {
     const id = await capture();
-    await claimDraft(store(), id, 'phone', NOW);
+    await claimDraft(store(), id, 'phone', () => NOW);
     expect(await failDraft(store(), id, 'phone', 'quota', at(5))).toBe(true);
     expect(await draftOf(id)).toMatchObject({
       state: 'failed',
       error: 'quota',
       retryAt: at(30_005),
     });
-    expect(await claimDraft(store(), id, 'phone', at(10))).toBeNull();
-    expect(await claimDraft(store(), id, 'phone', at(30_005))).not.toBeNull();
+    expect(await claimDraft(store(), id, 'phone', () => at(10))).toBeNull();
+    expect(await claimDraft(store(), id, 'phone', () => at(30_005))).not.toBeNull();
   });
 
   it('cuts a long failure reason without splitting a character', async () => {
     const id = await capture();
-    await claimDraft(store(), id, 'phone', NOW);
+    await claimDraft(store(), id, 'phone', () => NOW);
     const reason = `${'e'.repeat(LIMITS.draftError - 1)}🙂 and more`;
     expect(await failDraft(store(), id, 'phone', reason, at(5))).toBe(true);
     expect((await draftOf(id))?.error).toBe('e'.repeat(LIMITS.draftError - 1));
@@ -103,15 +141,15 @@ describe('draft storage', () => {
       revision: 0,
     };
     await approveItem(store(), id, approval, DEFAULT_SETTINGS.retention, schedulers, NOW);
-    expect(await claimDraft(store(), id, 'phone', NOW)).toBeNull();
+    expect(await claimDraft(store(), id, 'phone', () => NOW)).toBeNull();
   });
 
   it('keeps a card written by hand when an attempt ends after its approval', async () => {
     // The first attempt failed; the next one starts while the learner writes the card.
     const id = await capture();
-    await claimDraft(store(), id, 'phone', NOW);
+    await claimDraft(store(), id, 'phone', () => NOW);
     await failDraft(store(), id, 'phone', 'quota', at(5));
-    await claimDraft(store(), id, 'laptop', at(30_005));
+    await claimDraft(store(), id, 'laptop', () => at(30_005));
     const written = {
       question: 'What does regard mean here?',
       summary: 'To think of someone in a certain way.',

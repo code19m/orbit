@@ -94,7 +94,7 @@ No streaks, no history chart, no "you studied N days".
   - **Ready**: the draft is done (accent dot).
   - **Writing the card**: shimmer.
   - A draft that waits for an automatic attempt: what happened, with a clock, in the item's words ("The AI is busy.", below). A failed one: "The AI could not write this card." with the reason and **Try again**.
-- Screen readers hear one status for the whole list, "3 cards being written" (or "1 card being written"), as drafts start and finish; the rows themselves are not read out on each change.
+- Screen readers hear one status for the whole list, "3 cards being written" (or "1 card being written"), once the number has stayed the same for 2 seconds: drafts that start or finish one after another, as after Paste many, are said once. The rows themselves are not read out on each change.
 - Tapping a row opens the item.
 - Empty: "Your Inbox is empty. Capture a word or a question, and its card appears here."
 

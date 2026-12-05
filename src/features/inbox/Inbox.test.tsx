@@ -30,7 +30,7 @@ import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
 import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
-import { Inbox } from './Inbox';
+import { Inbox, STATUS_PAUSE_MS } from './Inbox';
 import { InboxItem } from './InboxItem';
 
 vi.mock('~/data/items', async (original) => ({
@@ -225,7 +225,8 @@ const backToInboxFocused = () =>
   );
 
 // The screen's own state never trails the Inbox a step (EFFECT_RELAY_TEAR), nor corrects
-// itself after the fact (EFFECT_WRITES_OWN_SOURCE).
+// itself after the fact (EFFECT_WRITES_OWN_SOURCE): every such finding of Solid's fails the
+// test, also one it only records, except the few from inside Kobalte (src/test/strict-reads.ts).
 failOnEffectFeedback();
 
 beforeEach(() => {
@@ -296,20 +297,39 @@ describe('Inbox list', () => {
     expect(history.get()).toBe('/inbox/a');
   });
 
-  it('says in one status how many cards are being written, not in each row', async () => {
+  it('says in one status how many cards are being written, once the number settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const writing = ['a', 'b', 'c'].map((id) => item(id, { state: 'pending' }));
     const { snapshot } = setup({ inbox: [...writing, ready('d')] });
+    const status = () => screen.getByRole('status').textContent;
+    const settle = async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS);
+      flush();
+    };
 
     const list = await screen.findByRole('list', { name: 'Inbox items' });
     // Each row still shows it; only the list's status is read out.
     expect(within(list).getAllByText('Writing the card')).toHaveLength(3);
     expect(list.querySelectorAll('[role="status"], [aria-live]')).toHaveLength(0);
-    expect(screen.getByRole('status').textContent).toBe('3 cards being written');
+    await settle();
+    expect(status()).toBe('3 cards being written');
 
+    // Drafts that finish one after another are said once, when no more finish for a moment.
+    snapshot([ready('a'), ...writing.slice(1), ready('d')]);
+    await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS - 1);
     snapshot([ready('a'), ready('b'), writing[2] as Item, ready('d')]);
-    expect(screen.getByRole('status').textContent).toBe('1 card being written');
+    await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS - 1);
+    flush();
+    expect(status()).toBe('3 cards being written');
+    await settle();
+    expect(status()).toBe('1 card being written');
+
     snapshot([ready('a'), ready('b'), ready('c'), ready('d')]);
-    expect(screen.getByRole('status').textContent).toBe('');
+    await settle();
+    expect(status()).toBe('');
   });
 
   it('drafts a failed item again with Try again, which waits for a connection', async () => {
@@ -1613,6 +1633,34 @@ describe('Inbox item: Ask the AI', () => {
     expect(screen.queryByText('Too late.')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'late' })).toBeNull();
     expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
+  });
+
+  it('ends a change a new draft stopped, and keeps it in the thread past new words', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    let signal: AbortSignal | undefined;
+    AI.refine.mockImplementation((_request, options) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    });
+    AI.ask.mockImplementation(() => new Promise(() => {}));
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Shorter');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+    await user.type(composer(), 'Why?');
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+    flush();
+
+    expect(signal?.aborted).toBe(true);
+    expect((composer() as HTMLTextAreaElement).value).toBe('Why?');
+    const stopped = within(thread()).getByRole('listitem');
+    expect(stopped.textContent).toContain('Shorter');
+    expect(stopped.textContent).toContain('Stopped.');
+    // Nothing runs any more: the learner asks at once, and the stopped change stays.
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const turns = within(thread()).getAllByRole('listitem');
+    expect(turns.map((turn) => turn.textContent?.includes('Stopped.'))).toEqual([true, false]);
+    expect(turns[1]?.textContent).toContain('Why?');
   });
 
   it('keeps the learner’s words in the thread when they wrote new ones before Stop', async () => {

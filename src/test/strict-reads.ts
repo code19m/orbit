@@ -1,3 +1,4 @@
+import { type DiagnosticCapture, type DiagnosticEvent, OBSERVE } from 'solid-js';
 import { attribution } from 'solid-js/attribution';
 import { afterEach, beforeEach, expect } from 'vitest';
 
@@ -10,43 +11,99 @@ export function failOnStrictReads(): void {
   failOnWarnings((message) => message.includes('STRICT_READ'));
 }
 
+/** Solid's findings about effects that feed other reactive code one pass late. */
+const FEEDBACK: readonly DiagnosticEvent['code'][] = [
+  'EFFECT_WRITES_OWN_SOURCE',
+  'EFFECT_RELAY_TEAR',
+];
+
 /**
- * Solid's findings that come from inside a dependency, with the owner path that names them.
- * Orbit cannot change them; each says why it is harmless.
+ * Solid's findings that come from inside a dependency, by the end of the owner path that names
+ * them: the scope inside the dependency where the finding is. The same finding in Orbit's own
+ * code below it has a longer path. Orbit cannot change these; each says why it is harmless.
  */
-const UPSTREAM = [
+const UPSTREAM: readonly { code: DiagnosticEvent['code']; ownerEnd: readonly string[] }[] = [
   {
-    code: 'EFFECT_WRITES_OWN_SOURCE',
     // Kobalte 2.0.0, createListState: once a picked item closes a menu, the items leave the
     // menu's collection, and an effect clears the focused item it reads. The menu is gone by
     // then, so nothing shows the value before the second pass.
-    owner: '<MenuRootContext> › computed › <Menu> › effect',
+    code: 'EFFECT_WRITES_OWN_SOURCE',
+    ownerEnd: ['<MenuRootContext>', 'computed', '<Menu>', 'effect'],
   },
-] as const;
+  {
+    // Kobalte 2.0.0, createDomCollectionItem: each item of a menu that opens adds itself to the
+    // menu's list of items from an effect, one pass after the other. The list settles as the
+    // menu opens, before an item can be picked.
+    code: 'EFFECT_WRITES_OWN_SOURCE',
+    ownerEnd: [
+      '<MenuItemBase>',
+      '<MenuItemContext>',
+      'computed',
+      '<Polymorphic>',
+      '<Dynamic>',
+      '<Anonymous>',
+      'computed',
+      'effect',
+    ],
+  },
+  {
+    // The same list: an item's state, read from the list, is worked out again once the list
+    // has the item.
+    code: 'EFFECT_RELAY_TEAR',
+    ownerEnd: ['<DropdownMenu.Item>', '<MenuItemBase>', 'computed'],
+  },
+  {
+    // Kobalte 2.0.0, FormControlLabel (createTagName): a radio group's label is a span, but it
+    // starts as a label and reads its element's tag in an effect, which then drops its `for`
+    // attribute. A span ignores `for`, so nothing changes for the learner.
+    code: 'EFFECT_WRITES_OWN_SOURCE',
+    ownerEnd: [
+      '<RadioGroup.Label>',
+      '<FormControlLabel>',
+      '<Polymorphic>',
+      '<Dynamic>',
+      '<Anonymous>',
+      'computed',
+      'effect',
+    ],
+  },
+];
+
+const endsWith = (path: readonly string[], end: readonly string[]) =>
+  end.length <= path.length && end.every((name, i) => path[path.length - end.length + i] === name);
 
 /**
  * Fails each test of the calling file or `describe` block when an effect writes a value that
  * its own inputs read (EFFECT_WRITES_OWN_SOURCE), or passes a value on one update late, so
  * something on screen shows the new value next to an old one (EFFECT_RELAY_TEAR). Solid finds
  * these only while its attribution engine runs, as it does on the dev server; this runs it for
- * each test, without its console log and cost checks.
+ * each test, without its console log and cost checks. It reads every finding, also those Solid
+ * only records (a first tear, or a cycle through several effects) and does not log as a warning.
  */
 export function failOnEffectFeedback(): void {
   let release: (() => void) | undefined;
+  let capture: DiagnosticCapture | undefined;
   beforeEach(() => {
+    if (OBSERVE === undefined) throw new Error('Effect findings need the dev build of Solid.');
     release = attribution.enable({ log: false, checks: false });
+    capture = OBSERVE.diagnostics.capture();
   });
   afterEach(() => {
+    const events = capture?.stop() ?? [];
+    capture = undefined;
     release?.();
     release = undefined;
+    const found = events
+      .filter(
+        (event) =>
+          FEEDBACK.includes(event.code) &&
+          !UPSTREAM.some(
+            (known) => event.code === known.code && endsWith(event.ownerPath ?? [], known.ownerEnd),
+          ),
+      )
+      .map((event) => `${event.code} in ${(event.ownerPath ?? []).join(' › ')}: ${event.message}`);
+    expect(found).toEqual([]);
   });
-  failOnWarnings(
-    (message) =>
-      (message.includes('[EFFECT_WRITES_OWN_SOURCE]') || message.includes('[EFFECT_RELAY_TEAR]')) &&
-      !UPSTREAM.some(
-        (known) => message.includes(`[${known.code}]`) && message.includes(known.owner),
-      ),
-  );
 }
 
 /**

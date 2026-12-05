@@ -1,4 +1,5 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
@@ -18,22 +19,23 @@ import { Button, EmptyState, Icon, ShimmerText, Skeleton, Surface, showToast } f
 import { type DraftView, draftView, knownKind } from './draft-view';
 import styles from './Inbox.module.css';
 
-/** The list's one status for screen readers (screens.md §6). Empty when none is written. */
-export const beingWritten = (count: number) =>
+/** What the list's status says. Empty when no card is being written. */
+const beingWritten = (count: number) =>
   count === 0 ? '' : `${count} ${count === 1 ? 'card' : 'cards'} being written`;
+
+/**
+ * How long the number of cards being written stays the same before the status says it. Paste
+ * many starts many drafts, and they finish one after another: each change would be read out.
+ */
+export const STATUS_PAUSE_MS = 2000;
 
 /** Inbox (screens.md §6, list): what was captured, newest first, with each draft's state. */
 export function Inbox() {
   const app = useApp();
-  const writing = () =>
-    app.inbox().filter((item) => draftView(item, app.clock()).state === 'writing').length;
   return (
     <div class={styles.page}>
       <Loading fallback={<ListSkeleton />}>
-        {/* One status for the list: a live region in each row would talk over the others. */}
-        <p class="visually-hidden" role="status">
-          {beingWritten(writing())}
-        </p>
+        <WritingStatus />
         <Show
           when={app.inbox().length > 0}
           fallback={
@@ -53,6 +55,27 @@ export function Inbox() {
         </Show>
       </Loading>
     </div>
+  );
+}
+
+/**
+ * The list's one status for screen readers (screens.md §6): a live region in each row would
+ * talk over the others. It says the number once it stops changing for a moment.
+ */
+function WritingStatus() {
+  const app = useApp();
+  const writing = createMemo(
+    () => app.inbox().filter((item) => draftView(item, app.clock()).state === 'writing').length,
+  );
+  const [said, setSaid] = createSignal(0);
+  createEffect(writing, (count) => {
+    const timer = setTimeout(() => setSaid(count), STATUS_PAUSE_MS);
+    return () => clearTimeout(timer);
+  });
+  return (
+    <p class="visually-hidden" role="status">
+      {beingWritten(said())}
+    </p>
   );
 }
 

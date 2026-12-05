@@ -71,6 +71,6 @@ describe('startDrafting', () => {
 
     setOnline(true);
     flush();
-    expect(claimDraft).toHaveBeenCalledWith(store, 'i1', expect.any(String), NOW);
+    expect(claimDraft).toHaveBeenCalledWith(store, 'i1', expect.any(String), app.now);
   });
 });

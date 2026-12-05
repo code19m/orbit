@@ -7,6 +7,8 @@ import { renderTest } from '~/test/render';
 import { NoAccess, SignIn } from './SignIn';
 
 const button = () => screen.getByRole('button', { name: 'Continue with Google' });
+/** How long the screen waits for sign-in before it says to check the connection. */
+const WAIT_MS = 15_000;
 
 describe('SignIn', () => {
   it('signs in once for a double click, and says what to do when the network fails', async () => {
@@ -104,7 +106,7 @@ describe('SignIn: a sign-in that waits', () => {
     const { signIn } = stalled();
 
     press();
-    await wait(14_999);
+    await wait(WAIT_MS - 1);
     expect(busy()).toBe(true);
     expect(messages()).toEqual([]);
 
@@ -151,7 +153,7 @@ describe('SignIn: a sign-in that waits', () => {
 
       // Back on the page, Firebase may still need 10 s to notice a closed popup.
       back();
-      await wait(14_999);
+      await wait(WAIT_MS - 1);
       expect(messages()).toEqual([]);
       await wait(1);
       expect(messages()).toEqual([NETWORK]);
@@ -182,7 +184,7 @@ describe('SignIn: a sign-in that waits', () => {
 
     // Timers that are not the screen's end before its wait would: Solid's dev tools time a
     // press whose handler is still running. A wait the screen left would still be running.
-    await vi.advanceTimersByTimeAsync(14_999);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -190,7 +192,7 @@ describe('SignIn: a sign-in that waits', () => {
     const { tries } = stalled();
 
     press();
-    await wait(15_000);
+    await wait(WAIT_MS);
     expect(messages()).toEqual([NETWORK]);
 
     tries[0]?.resolve();
@@ -203,7 +205,7 @@ describe('SignIn: a sign-in that waits', () => {
     const { tries } = stalled();
 
     press();
-    await wait(15_000);
+    await wait(WAIT_MS);
     tries[0]?.reject(new SignInError('failed'));
     await wait(0);
 
@@ -214,14 +216,14 @@ describe('SignIn: a sign-in that waits', () => {
     const { tries } = stalled();
 
     press();
-    await wait(15_000);
+    await wait(WAIT_MS);
     press();
     // A new popup replaces the old one, so Firebase ends the first try.
     tries[0]?.resolve();
     await wait(0);
     expect(busy()).toBe(true);
 
-    await wait(15_000);
+    await wait(WAIT_MS);
     expect(messages()).toEqual([NETWORK]);
     expect(busy()).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen, within } from '@testing-library/dom';
+import { fireEvent, screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { attribution } from 'solid-js/attribution';
@@ -464,6 +464,25 @@ describe('Library list', () => {
     history.back();
     await vi.waitFor(() => expect(field.value).toBe('w1'));
     expect(await rowTitles()).toEqual(['w1', 'w10', 'w11', 'w12']);
+  });
+
+  it('keeps what is typed while the search it wrote reaches the address', async () => {
+    const { history } = setup({ items: many(12) });
+    const field = (await searchField()) as HTMLInputElement;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    fireEvent.input(field, { target: { value: 'w1' } });
+    flush();
+    // The pause ends and the search goes to the address. The learner types the next letter
+    // before the address has changed.
+    vi.advanceTimersByTime(300);
+    fireEvent.input(field, { target: { value: 'w10' } });
+    flush();
+    expect(field.value).toBe('w10');
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(history.get()).toBe('/library?q=w10');
+    expect(field.value).toBe('w10');
   });
 
   it('says when nothing matches, and Clear filters shows everything again', async () => {

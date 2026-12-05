@@ -191,8 +191,18 @@ export function captureRelated(
   return captureAll(store, captures, group, now);
 }
 
-const NOT_IN_INBOX = 'The item is no longer in the Inbox.';
 const OTHER_KIND = 'The item has a different kind now.';
+
+/**
+ * The item left the Inbox before this change: another device approved or discarded it first.
+ * The app says the item was handled elsewhere, instead of asking to try again.
+ */
+export class NotInInboxError extends Error {
+  constructor() {
+    super('The item is no longer in the Inbox.');
+    this.name = 'NotInInboxError';
+  }
+}
 
 /**
  * The learner approved a draft that is no longer the stored one: the capture was edited, its
@@ -238,7 +248,7 @@ function changeInboxItem(
   now: Date,
 ): Promise<void> {
   return changeItem(store, itemId, (tx, ref, item) => {
-    if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    if (item.status !== 'inbox') throw new NotInInboxError();
     tx.update(ref, { topicIds: item.topicIds, ...fields(item), updatedAt: now });
   });
 }
@@ -253,7 +263,7 @@ export async function removeItem(store: UserStore, itemId: string): Promise<void
     const snapshot = await tx.get(ref);
     if (!snapshot.exists()) return;
     if (snapshot.get('status') !== 'inbox' || snapshot.get('approvedAt') !== null) {
-      throw new Error(NOT_IN_INBOX);
+      throw new NotInInboxError();
     }
     tx.delete(ref);
   });
@@ -423,7 +433,7 @@ export async function approveItem(
   const topicIds = checkedTopics(approval.topicIds);
   const target = retentionFor(approval.level, retention);
   await changeItem(store, itemId, async (tx, ref, item) => {
-    if (item.status !== 'inbox') throw new Error(NOT_IN_INBOX);
+    if (item.status !== 'inbox') throw new NotInInboxError();
     if (item.draft.revision !== approval.revision) throw new DraftChangedError();
     const approved: CardOwner = {
       id: item.id,

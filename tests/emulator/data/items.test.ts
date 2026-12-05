@@ -18,6 +18,7 @@ import {
   itemStream,
   itemsStream,
   newItemId,
+  NotInInboxError,
   redraft,
   removeItem,
   restoreItem,
@@ -175,7 +176,7 @@ describe('capture', () => {
     await removeItem(store(), inbox);
     expect(await storedItem(store(), inbox)).toBeNull();
     const kept = await capturedAndApproved();
-    await expect(removeItem(store(), kept)).rejects.toThrow('no longer in the Inbox');
+    await expect(removeItem(store(), kept)).rejects.toThrow(NotInInboxError);
   });
 });
 
@@ -229,7 +230,7 @@ describe('Inbox changes', () => {
     ['discard', (id: string) => discardItem(store(), id, later(5))],
   ])('refuses to %s an item another device approved meanwhile', async (_, change) => {
     const id = await capturedAndApproved();
-    await expect(change(id)).rejects.toThrow('no longer in the Inbox');
+    await expect(change(id)).rejects.toThrow(NotInInboxError);
     expect(await item(id)).toMatchObject({ status: 'active', kind: 'vocab', text: 'regard' });
   });
 });
@@ -301,7 +302,7 @@ describe('approval and level', () => {
     const id = await capturedAndApproved();
     await expect(
       approveItem(store(), id, approved(), retention, schedulers, later(5)),
-    ).rejects.toThrow('no longer in the Inbox');
+    ).rejects.toThrow(NotInInboxError);
   });
 
   it('suspends the recall card at Recognize and resumes it with its history at Master', async () => {

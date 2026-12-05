@@ -55,6 +55,10 @@ const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
       },
     ],
   },
+  {
+    where: 'Library',
+    shortcuts: [{ action: 'Search', ways: [[key('/', 'Slash')]] }],
+  },
 ];
 
 function Keys(props: { keys: readonly Key[] }) {

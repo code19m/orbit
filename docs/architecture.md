@@ -166,7 +166,9 @@ The topic filter runs on the client over the due cards, so it needs no index of 
 
 New cards are due at once, so without this split an unstudied backlog would be read again on every app start. "Practise ahead" reads at most 200 cards once, from the server (`cardsAhead` with `fromServer`), so offline it fails and tries again like the other reads instead of using a partial cache. Features keep the Library's item listener and the recent-reviews read alive for the app session, instead of reading them again on every visit to a screen.
 
-**First values.** A list listener's first snapshot can come from the local cache, which holds only the documents other listeners follow, so it can be an incomplete list. `queryStream` (`data/live.ts`) therefore waits for the server's first answer, and after that passes on a snapshot only when documents changed, not for metadata-only changes. A listener started without a connection sends nothing until the connection returns, as an online-only app expects ([ADR 0008](decisions/0008-online-only.md)).
+The Library ([ADR 0008](decisions/0008-online-only.md): one page of the library) follows one page per status, newest first, with one item more than it shows to know whether older ones follow (`libraryStream`). When the learner shows more, the page grows to twice its length: a new listener, which reads its whole result once, so paging reads at most about twice what the list shows. Search and filters run on the client over the page, so one that finds fewer matches than its rows grows the page the same way until it has them or reaches the oldest item; a rare search can read a whole status once per session. Each row's next due time comes from its item's cards, followed in groups of 30 items, the most one `in` query allows (`itemsCardsStream`); each item's cards are followed once per session, and the item screen uses the same listener. The pages and card groups open on the first visit to the Library and stay open while signed in (`LibraryProvider`, `features/library/session.tsx`). The item screen follows its one item while it is open.
+
+**First values.** A list listener's first snapshot can come from the local cache, which holds only the documents other listeners follow, so it can be an incomplete list. `snapshotStream` and `queryStream` (`data/live.ts`) therefore wait for the server's first answer, and after that pass on a snapshot only when documents changed, not for metadata-only changes. One item (`itemStream`) is followed the same way, as a query for its id, so an item missing from the cache never reads as gone. A listener started without a connection sends nothing until the connection returns, as an online-only app expects ([ADR 0008](decisions/0008-online-only.md)).
 
 **Large writes.** Firestore allows 20 document access calls (`exists()`, `get()`, `getAfter()`) in the rules of one batched write or transaction, and counts each write's calls separately, even when they read the same document. Over the limit, the whole batch is refused. Every write to an item or card makes one call, the allowlist check, so a batch of 200 new items would be refused. The emulator does not enforce this limit, so the emulator tests cannot catch it.
 
@@ -210,7 +212,7 @@ flowchart TB
 | `/capture` | Share-target landing (GET `?title&text&url`): saves at once and confirms with Undo |
 | `/inbox`, `/inbox/:id` | Inbox list and processing (draft review, AI chat, related items, level, topics) |
 | `/practice` | Session runner and summary (`?topic=` filter, `?ahead=1` for Practise ahead), with Practise more |
-| `/library`, `/library/:id` | Search, filters, item detail and editing |
+| `/library`, `/library/:id` | Search and filters (kept in the address), item detail: level, topics, archive |
 | `/settings` | Languages, About me, retention, session length and new cards, accent and voices, theme, export, sign out |
 
 Sign-in is not a route but a gate in front of every route: signed out, any address shows the sign-in screen, and an account that is not allowed shows a clear message. After sign-in the learner stays on the address they opened.
@@ -221,7 +223,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 
 ### State
 
-- **Server state:** Firestore listeners exposed as Solid signals. They keep the phone and the laptop in step. The lists every screen needs (settings, topics, the Inbox, due and new cards) open once after sign-in and stay open, so moving between screens reads nothing again.
+- **Server state:** Firestore listeners exposed as Solid signals. They keep the phone and the laptop in step. The lists every screen needs (settings, topics, the Inbox, due and new cards) open once after sign-in and stay open, so moving between screens reads nothing again. The Library's lists open on its first visit and then stay open the same way (`LibraryProvider`).
 - **Time:** one clock signal ticks each minute and when the tab becomes visible, so due counts follow the time of day without a reload.
 - **UI state:** local signals. Session-runner state lives in signals inside its route; the address carries only the filter (`?topic=`, `?ahead=1`).
 - No global client store: Firestore and the URL are the shared state.

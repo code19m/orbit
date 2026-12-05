@@ -1,0 +1,151 @@
+/*
+ * A Library item (screens.md §8), top to bottom: the card, its cards' states, level and
+ * topics, then Archive or Restore. One reading column.
+ */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: var(--width-reading);
+}
+
+.top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.kind,
+.heading {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.card {
+  padding: var(--space-5);
+}
+
+@media (min-width: 40rem) {
+  .card {
+    padding: var(--space-6) var(--space-8);
+  }
+}
+
+.captured {
+  overflow-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  animation: notice-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* The icon sits on the first line of text. */
+.notice svg {
+  flex-shrink: 0;
+  margin-top: calc((var(--leading-body) * var(--text-small) - var(--size-icon-small)) / 2);
+}
+
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--distance-small) * -1));
+  }
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3-5) var(--space-4);
+}
+
+.row + .row {
+  box-shadow: inset 0 var(--border-width) 0 var(--color-border);
+}
+
+.template {
+  font-weight: var(--weight-medium);
+}
+
+.state {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.topics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.fieldLabel {
+  color: var(--color-ink);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.names {
+  overflow-wrap: anywhere;
+}
+
+.none {
+  color: var(--color-ink-2);
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.centered {
+  align-items: center;
+}
+
+.hint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2-5);
+}
+
+.gapAbove {
+  margin-top: var(--space-3);
+}

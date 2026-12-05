@@ -1,0 +1,827 @@
+import { createRouter, memoryHistory } from '@solidjs/router';
+import { screen, within } from '@testing-library/dom';
+import userEvent from '@testing-library/user-event';
+import { createSignal, flush, Loading } from 'solid-js';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiClient } from '~/ai/client';
+import { itemsCardsStream } from '~/data/cards';
+import {
+  archiveItem,
+  changeLevel,
+  discardItem,
+  itemStream,
+  libraryStream,
+  restoreItem,
+  setTopics,
+} from '~/data/items';
+import type { Source } from '~/data/live';
+import type { Card, Item, Topic } from '~/data/schemas';
+import type { UserStore } from '~/data/store';
+import type { Proposal } from '~/domain/content';
+import { NEW_DRAFT } from '~/domain/draft';
+import { createSchedulers } from '~/domain/scheduler';
+import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { AppContext, type AppServices } from '~/features/context';
+import type { DevicePrefs } from '~/platform';
+import { card, minutes, NOW } from '~/test/cards';
+import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
+import { renderTest } from '~/test/render';
+import { ToastRegion } from '~/ui';
+import { Library } from './Library';
+import { LibraryItem } from './LibraryItem';
+import { LibraryProvider, PAGE_SIZE } from './session';
+
+vi.mock('~/data/items', async (original) => ({
+  ...(await original<typeof import('~/data/items')>()),
+  archiveItem: vi.fn(),
+  changeLevel: vi.fn(),
+  discardItem: vi.fn(),
+  itemStream: vi.fn(),
+  libraryStream: vi.fn(),
+  restoreItem: vi.fn(),
+  setTopics: vi.fn(),
+}));
+vi.mock('~/data/cards', async (original) => ({
+  ...(await original<typeof import('~/data/cards')>()),
+  itemsCardsStream: vi.fn(),
+}));
+
+const schedulers = createSchedulers();
+beforeAll(() => schedulers.ready());
+
+const STORE = {} as UserStore;
+const TOPICS: Topic[] = [
+  { id: 't-travel', name: 'Travel', createdAt: NOW },
+  { id: 't-work', name: 'Work', createdAt: NOW },
+];
+const DAY = 24 * 60;
+
+/** An approved vocab item, `age` minutes old, so a list of them is newest first. */
+function approved(id: string, age = 0, change: Partial<Item> = {}): Item {
+  return {
+    id,
+    kind: 'vocab',
+    lang: 'en',
+    text: `text of ${id}`,
+    source: 'text',
+    context: {},
+    topicIds: [],
+    status: 'active',
+    draft: NEW_DRAFT,
+    content: { ...VOCAB, term: id },
+    contentVersion: 1,
+    level: 'master',
+    parentId: null,
+    siblingKey: id,
+    createdAt: minutes(-age),
+    updatedAt: NOW,
+    approvedAt: NOW,
+    ...change,
+  } as Item;
+}
+
+/** `count` approved items named `w1`, `w2`… newest first. */
+const many = (count: number) =>
+  Array.from({ length: count }, (_, index) => approved(`w${index + 1}`, index));
+
+/** A card of an item, due `days` from now. */
+function cardOf(itemId: string, template: Card['template'], days: number, change = {}): Card {
+  return {
+    ...card(`${itemId}-${template}`, { due: minutes(days * DAY) }),
+    itemId,
+    template,
+    ...change,
+  };
+}
+
+/**
+ * What the mocked listeners follow, as the server would hold it. A listener sends its first
+ * snapshot once `ready` settles, and a new one after every {@link change}.
+ */
+const db = {
+  items: [] as Item[],
+  cards: [] as Card[],
+  ready: Promise.resolve(),
+  listeners: new Set<() => void>(),
+};
+
+function change(update: { items?: Item[]; cards?: Card[] }) {
+  Object.assign(db, update);
+  for (const listener of db.listeners) listener();
+  flush();
+}
+
+function follow<T>(read: () => T, ready = db.ready): Source<T> {
+  return (next) => {
+    let open = true;
+    const push = () => next(read());
+    void ready.then(() => {
+      if (!open) return;
+      db.listeners.add(push);
+      push();
+    });
+    return () => {
+      open = false;
+      db.listeners.delete(push);
+    };
+  };
+}
+
+const newestFirst = (a: Item, b: Item) => b.createdAt.getTime() - a.createdAt.getTime();
+
+/** A page of a status as the server holds it. */
+function pageOf(status: Item['status'], count: number) {
+  const all = db.items.filter((item) => item.status === status).sort(newestFirst);
+  return { items: all.slice(0, count), more: all.length > count };
+}
+
+/** A promise the test settles itself, to look at the screen while something waits. */
+function deferred() {
+  let settle = () => {};
+  let fail = (_error: unknown) => {};
+  const promise = new Promise<void>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  return { promise, settle, fail };
+}
+
+interface Start {
+  path?: string;
+  items?: Item[];
+  cards?: Card[];
+  inbox?: Item[];
+}
+
+function setup(start: Start = {}) {
+  db.items = start.items ?? [];
+  db.cards = start.cards ?? [];
+  const [online, setOnline] = createSignal(true);
+  const history = memoryHistory(start.path ?? '/library');
+  const Router = createRouter({
+    history,
+    routes: [
+      { path: '/library', component: Library },
+      { path: '/library/:id', component: LibraryItem },
+      { path: '/inbox', component: () => <p>Inbox screen</p> },
+      { path: '/inbox/:id', component: () => <p>Inbox item screen</p> },
+    ],
+  });
+  const view = renderTest(() => {
+    const app: AppServices = {
+      account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
+      store: STORE,
+      now: () => NOW,
+      clock: () => NOW,
+      online,
+      prefs: {
+        voices: () => ({ us: undefined, uk: undefined }),
+        setVoice: () => {},
+      } as DevicePrefs,
+      ai: {} as AiClient,
+      settings: () => DEFAULT_SETTINGS,
+      showTheme: () => {},
+      topics: () => TOPICS,
+      inbox: () => start.inbox ?? [],
+      practice: {
+        due: () => [],
+        fresh: () => [],
+        estimate: () => () => 30,
+        refreshEstimate: () => {},
+        schedulers: () => schedulers,
+      },
+      signOut: async () => {},
+    };
+    return (
+      <AppContext value={app}>
+        <LibraryProvider>
+          <Router>{(route) => <Loading>{route.children}</Loading>}</Router>
+        </LibraryProvider>
+        <ToastRegion />
+      </AppContext>
+    );
+  });
+  const goOffline = () => {
+    setOnline(false);
+    flush();
+  };
+  return { history, goOffline, unmount: view.unmount };
+}
+
+const list = () => screen.findByRole('list', { name: 'Library items' });
+const rowTexts = async () =>
+  within(await list())
+    .getAllByRole('listitem')
+    .map((row) => row.textContent);
+const rowTitles = async () =>
+  within(await list())
+    .getAllByRole('link')
+    .map((link) => link.firstElementChild?.firstElementChild?.textContent);
+/** Text on screen, not its copy in the screen reader's live region. */
+const findShown = (text: string) =>
+  screen.findByText(text, { ignore: '.visually-hidden, script, style' });
+const searchField = () => screen.findByRole('textbox', { name: 'Search the Library' });
+const chip = (name: string) => screen.getByRole('button', { name });
+const pressed = (name: string) => chip(name).getAttribute('aria-pressed');
+const pressKey = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+  );
+/** The limits the Library's page listeners were opened with, in order. */
+const pageLimits = () =>
+  vi.mocked(libraryStream).mock.calls.map(([, status, count]) => [status, count]);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  db.ready = Promise.resolve();
+  db.listeners.clear();
+  vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+    follow(() => pageOf(status, count)),
+  );
+  vi.mocked(itemStream).mockImplementation((_store, itemId) =>
+    follow(() => db.items.find((item) => item.id === itemId) ?? null),
+  );
+  vi.mocked(itemsCardsStream).mockImplementation((_store, itemIds) =>
+    follow(() => db.cards.filter((each) => itemIds.includes(each.itemId))),
+  );
+  vi.mocked(archiveItem).mockResolvedValue();
+  vi.mocked(changeLevel).mockResolvedValue();
+  vi.mocked(discardItem).mockResolvedValue();
+  vi.mocked(restoreItem).mockResolvedValue();
+  vi.mocked(setTopics).mockResolvedValue();
+});
+
+describe('Library list', () => {
+  it('shows a skeleton while the Library loads, then says where cards come from', async () => {
+    const { promise, settle } = deferred();
+    db.ready = promise;
+    setup({ inbox: [approved('waiting', 0, { status: 'inbox', approvedAt: null })] });
+
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    settle();
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(screen.getByText('Approved cards appear here.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Inbox' }).getAttribute('href')).toBe('/inbox');
+  });
+
+  it('leaves out Open Inbox when the Inbox is empty too', async () => {
+    setup();
+    expect(await screen.findByText('Approved cards appear here.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Open Inbox' })).toBeNull();
+  });
+
+  it('shows each item newest first, with its kind, level and when it is next due', async () => {
+    const { history } = setup({
+      items: [
+        approved('regard', 3),
+        approved('stateless', 1, { kind: 'question', content: QUESTION, level: 'recognize' }),
+        approved('conditional', 2, { kind: 'grammar', content: GRAMMAR }),
+        approved('put off', 4),
+        approved('archived', 0, { status: 'archived' }),
+      ],
+      cards: [
+        cardOf('regard', 'recognize', 5),
+        // The soonest card counts.
+        cardOf('regard', 'recall', 1),
+        cardOf('stateless', 'answer', 0, { fsrs: card('x', { fresh: true }).fsrs }),
+        cardOf('conditional', 'apply', -1),
+        // A suspended card is not in practice.
+        cardOf('put off', 'recall', 2, { suspended: true }),
+        cardOf('put off', 'recognize', 40),
+      ],
+    });
+
+    await vi.waitFor(async () =>
+      expect(await rowTexts()).toEqual([
+        `${QUESTION.question}QuestionRecognizeNew`,
+        'Third conditionalGrammarMasterDue now',
+        'regardWord or phraseMasterDue tomorrow',
+        'put offWord or phraseMasterDue in 1 month',
+      ]),
+    );
+
+    await userEvent.click(within(await list()).getByRole('link', { name: /^regard/ }));
+    expect(history.get()).toBe('/library/regard');
+  });
+
+  it('searches the term, the meaning and translations, without case or accents', async () => {
+    const { history } = setup({
+      items: [
+        approved('café', 1),
+        approved('regard', 2, {
+          content: {
+            ...VOCAB,
+            term: 'regard',
+            senses: [
+              {
+                partOfSpeech: 'verb',
+                definition: 'To think of in a particular way.',
+                translations: { uz: { text: 'hisoblamoq' } },
+              },
+            ],
+          },
+        }),
+        approved('stateless', 3, { kind: 'question', content: QUESTION }),
+      ],
+    });
+    const field = await searchField();
+
+    await userEvent.type(field, 'CAFE');
+    expect(await rowTitles()).toEqual(['café']);
+    // The address follows, replacing its entry: Back leaves the Library.
+    expect(history.get()).toBe('/library?q=CAFE');
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'hisob');
+    expect(await rowTitles()).toEqual(['regard']);
+
+    // Every word must be found, anywhere in the item.
+    await userEvent.clear(field);
+    await userEvent.type(field, 'server keeps');
+    expect(await rowTitles()).toEqual([QUESTION.question]);
+
+    // Escape clears the search.
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(3));
+    expect(history.get()).toBe('/library');
+  });
+
+  it('says when nothing matches, and Clear filters shows everything again', async () => {
+    const { history } = setup({
+      path: '/library?q=zebra&kind=vocab&level=master',
+      items: [approved('regard')],
+    });
+
+    expect(await findShown('Nothing matches.')).toBeTruthy();
+    expect(screen.getByText('Nothing matches.', { selector: '[role="status"]' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(history.get()).toBe('/library');
+    expect(((await searchField()) as HTMLInputElement).value).toBe('');
+  });
+
+  it('filters by kind, level and topic, and keeps the filters in the address', async () => {
+    const { history, unmount } = setup({
+      items: [
+        approved('regard', 1, { topicIds: ['t-work'] }),
+        approved('put off', 2, { level: 'recognize', topicIds: ['t-work'] }),
+        approved('conditional', 3, { kind: 'grammar', content: GRAMMAR, topicIds: ['t-travel'] }),
+      ],
+    });
+    await list();
+
+    await userEvent.click(chip('Word or phrase'));
+    expect(await rowTitles()).toEqual(['regard', 'put off']);
+    await userEvent.click(chip('Recognize'));
+    expect(await rowTitles()).toEqual(['put off']);
+    await userEvent.click(chip('All levels'));
+    await userEvent.click(chip('All kinds'));
+    await userEvent.click(chip('Travel'));
+    expect(await rowTitles()).toEqual(['Third conditional']);
+    expect(pressed('Travel')).toBe('true');
+    expect(pressed('All topics')).toBe('false');
+    expect(history.get()).toBe('/library?topic=t-travel');
+
+    // A reload reads them from the address.
+    unmount();
+    setup({ path: '/library?kind=vocab&level=recognize', items: db.items });
+    expect(await rowTitles()).toEqual(['put off']);
+    expect(pressed('Word or phrase')).toBe('true');
+    expect(pressed('Recognize')).toBe('true');
+  });
+
+  it('ignores filters in the address that mean nothing', async () => {
+    setup({ path: '/library?kind=poem&level=expert&topic=deleted', items: [approved('regard')] });
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(pressed('All kinds')).toBe('true');
+    expect(pressed('All topics')).toBe('true');
+  });
+
+  it('shows archived items only with the Archived filter, discarded ones too', async () => {
+    const { history } = setup({
+      items: [
+        approved('regard', 1),
+        approved('old word', 2, { status: 'archived' }),
+        approved('dropped', 3, {
+          status: 'archived',
+          kind: null,
+          content: null,
+          level: null,
+          approvedAt: null,
+          text: 'dropped capture',
+          draft: { ...NEW_DRAFT, proposal: { kind: 'vocab', content: VOCAB } as Proposal },
+        }),
+        approved('damaged', 4, { status: 'archived', content: null }),
+      ],
+    });
+    expect(await rowTitles()).toEqual(['regard']);
+
+    await userEvent.click(chip('Archived'));
+    expect(history.get()).toBe('/library?state=archived');
+    // An archived item has no card in practice, so no due time.
+    expect(await rowTexts()).toEqual([
+      'old wordWord or phraseMaster',
+      'dropped captureWord or phraseDiscarded from the Inbox',
+      'text of damagedWord or phraseMasterCould not be read',
+    ]);
+
+    // Their cards are not read.
+    const followed = vi.mocked(itemsCardsStream).mock.calls.flatMap(([, ids]) => ids);
+    expect(followed).toEqual(['regard']);
+
+    await userEvent.click(chip('Active'));
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(history.get()).toBe('/library');
+  });
+
+  it('shows one page at a time; Show more adds the next and moves focus to it', async () => {
+    setup({ items: many(PAGE_SIZE + 5) });
+
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5));
+    const links = within(await list()).getAllByRole('link');
+    await vi.waitFor(() => expect(document.activeElement).toBe(links[PAGE_SIZE]));
+    // The last page: nothing more to show.
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    // One listener per page length, each read once.
+    expect(pageLimits()).toEqual([
+      ['active', PAGE_SIZE],
+      ['active', PAGE_SIZE * 2],
+    ]);
+  });
+
+  it('looks through older pages until a search fills its rows', async () => {
+    const items = many(PAGE_SIZE * 3);
+    setup({ path: '/library?q=w75', items });
+
+    expect(await rowTitles()).toEqual(['w75']);
+    // Doubled twice, each time once, though new snapshots arrive meanwhile.
+    expect(pageLimits()).toEqual([
+      ['active', PAGE_SIZE],
+      ['active', PAGE_SIZE * 2],
+      ['active', PAGE_SIZE * 4],
+    ]);
+    change({ items: [...items] });
+    expect(pageLimits()).toHaveLength(3);
+  });
+
+  it('asks for a longer page once while it loads, however the search changes', async () => {
+    const longer = deferred();
+    vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+      follow(() => pageOf(status, count), count > PAGE_SIZE ? longer.promise : db.ready),
+    );
+    setup({ path: '/library?q=w7', items: many(PAGE_SIZE * 3) });
+    const field = await searchField();
+    expect(await rowTitles()).toEqual(['w7']);
+    expect(pageLimits()).toEqual([
+      ['active', PAGE_SIZE],
+      ['active', PAGE_SIZE * 2],
+    ]);
+
+    // The first page fills the rows again, then falls short again while the longer one loads.
+    await userEvent.clear(field);
+    await userEvent.type(field, 'w75');
+    expect(pageLimits()).toHaveLength(2);
+
+    longer.settle();
+    expect(await rowTitles()).toEqual(['w75']);
+    expect(pageLimits()).toEqual([
+      ['active', PAGE_SIZE],
+      ['active', PAGE_SIZE * 2],
+      ['active', PAGE_SIZE * 4],
+    ]);
+  });
+
+  it('reads nothing again when the learner comes back, and shows the same rows', async () => {
+    const { history } = setup({
+      path: '/library?kind=vocab',
+      items: many(PAGE_SIZE + 5),
+      cards: [cardOf('w1', 'recognize', 3)],
+    });
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5));
+
+    await userEvent.click(within(await list()).getByRole('link', { name: /^w1Word/ }));
+    expect(await screen.findByRole('heading', { name: 'w1' })).toBeTruthy();
+    history.back();
+
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5);
+    expect(pressed('Word or phrase')).toBe('true');
+    expect(pageLimits()).toHaveLength(2);
+    // The item screen used the row's card listener; the rows' cards came in groups of 30.
+    expect(vi.mocked(itemsCardsStream).mock.calls.map(([, ids]) => ids.length)).toEqual([
+      PAGE_SIZE,
+      5,
+    ]);
+  });
+
+  it('moves to the search field with /, unless the learner is typing', async () => {
+    setup({ items: [approved('regard')] });
+    const field = await searchField();
+
+    expect(pressKey('/')).toBe(false);
+    expect(document.activeElement).toBe(field);
+
+    // In a field, / is a character.
+    expect(pressKey('/', {}, field)).toBe(true);
+    (field as HTMLInputElement).blur();
+    expect(pressKey('/', { ctrlKey: true })).toBe(true);
+    expect(document.activeElement).not.toBe(field);
+  });
+
+  it('says when the Library cannot be read, and Try again reads it again', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(libraryStream).mockImplementationOnce(() => (_next, fail) => {
+      queueMicrotask(() => fail(new Error('permission-denied')));
+      return () => {};
+    });
+    setup({ items: [approved('regard')] });
+
+    expect(await screen.findByText('Could not load the Library.')).toBeTruthy();
+    expect(error).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await rowTitles()).toEqual(['regard']);
+  });
+});
+
+describe('Library item', () => {
+  const regard = () =>
+    approved('regard', 0, {
+      topicIds: ['t-work'],
+      content: { ...VOCAB, term: 'regard' },
+    });
+  const regardCards = [
+    cardOf('regard', 'recognize', 12),
+    cardOf('regard', 'recall', 1, { fsrs: { ...card('x').fsrs, state: 1, dueAt: minutes(10) } }),
+  ];
+  const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+  it('shows the card, each card’s state in words, its level and its topics', async () => {
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'regard' })).toBeTruthy();
+    expect(screen.getByText('Word or phrase')).toBeTruthy();
+    const section = screen.getByRole('region', { name: 'Cards' });
+    const cards = within(await within(section).findByRole('list')).getAllByRole('listitem');
+    expect(cards.map((row) => row.textContent)).toEqual([
+      'Word to meaningNext review in 12 days',
+      'Meaning to wordLearning',
+    ]);
+    expect(radio('Master').checked).toBe(true);
+    expect(screen.getByText('Work')).toBeTruthy();
+    // The card view as in the Inbox, with its pronunciation.
+    expect(screen.getByRole('list', { name: 'Pronunciation' })).toBeTruthy();
+  });
+
+  it('changes the level at once and saves it; a failed save shows the stored level', async () => {
+    const write = deferred();
+    vi.mocked(changeLevel).mockReturnValueOnce(write.promise);
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await screen.findByRole('heading', { name: 'regard' });
+
+    await userEvent.click(radio('Recognize'));
+    expect(radio('Recognize').checked).toBe(true);
+    expect(vi.mocked(changeLevel)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      'recognize',
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+    // Two more changes while it saves: only the last one is saved next.
+    await userEvent.click(radio('Master'));
+    await userEvent.click(radio('Recognize'));
+    write.settle();
+    await vi.waitFor(() => expect(vi.mocked(changeLevel)).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(changeLevel).mock.calls.map((call) => call[2])).toEqual([
+      'recognize',
+      'recognize',
+    ]);
+    // Until the item's listener reports the change, the choice stays on screen.
+    expect(radio('Recognize').checked).toBe(true);
+    change({ items: [{ ...regard(), level: 'recognize' }] });
+    expect(radio('Recognize').checked).toBe(true);
+
+    vi.mocked(changeLevel).mockRejectedValueOnce(new Error('offline'));
+    await userEvent.click(radio('Master'));
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    await vi.waitFor(() => expect(radio('Recognize').checked).toBe(true));
+  });
+
+  it('changes topics in a sheet, with a new topic created on save', async () => {
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    // The sheet opens on the first topic.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
+    );
+    expect(within(sheet).getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Work' }));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Travel' }));
+    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
+    await userEvent.type(field, '  Phrasal   verbs {Enter}');
+    // A name the learner already has picks that topic.
+    await userEvent.type(field, 'work{Enter}');
+    expect(within(sheet).getByRole('button', { name: 'Phrasal verbs' })).toBeTruthy();
+
+    vi.mocked(setTopics).mockRejectedValueOnce(new Error('offline'));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Topics' })).toBeTruthy();
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
+      STORE,
+      'regard',
+      ['t-travel', 't-work'],
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+      { names: ['Phrasal verbs'], known: TOPICS },
+    );
+    // Shown at once, before the listener reports it.
+    expect(screen.getByText('Travel, Work, Phrasal verbs')).toBeTruthy();
+  });
+
+  it('allows up to 10 topics', async () => {
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
+    );
+    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
+    for (let n = 1; n <= 9; n++) await userEvent.type(field, `Topic ${n}{Enter}`);
+
+    expect(within(sheet).getByText('An item can have up to 10 topics.')).toBeTruthy();
+    // Enter adds nothing more.
+    await userEvent.type(field, 'Topic 10{Enter}');
+    expect(within(sheet).queryByRole('button', { name: 'Topic 10' })).toBeNull();
+    expect(
+      (within(sheet).getByRole('button', { name: 'Travel' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(sheet).getByRole('button', { name: 'Add topic' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it('archives with Undo, and shows the item as archived at once', async () => {
+    vi.mocked(restoreItem).mockRejectedValueOnce(new Error('offline'));
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+
+    expect(vi.mocked(archiveItem)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+    expect(await screen.findByText('Item archived.')).toBeTruthy();
+    expect(button('Restore')).toBeTruthy();
+    expect(screen.getByText('This item is archived, so its cards are paused.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
+        STORE,
+        'regard',
+        DEFAULT_SETTINGS.retention,
+        schedulers,
+        NOW,
+      ),
+    );
+    expect(
+      await screen.findByText('Could not undo. You can restore the item in the Library.'),
+    ).toBeTruthy();
+  });
+
+  it('restores an archived item with Undo, and says its cards are paused meanwhile', async () => {
+    setup({
+      path: '/library/regard',
+      items: [{ ...regard(), status: 'archived' }],
+      cards: regardCards.map((each) => ({ ...each, suspended: true })),
+    });
+
+    expect(await screen.findByText('This item is archived, so its cards are paused.')).toBeTruthy();
+    expect(await screen.findAllByText('Paused while archived')).toHaveLength(2);
+    await userEvent.click(button('Restore'));
+
+    expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
+      STORE,
+      'regard',
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+    expect(await screen.findByText('Item restored.')).toBeTruthy();
+    expect(button('Archive')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(() => expect(vi.mocked(archiveItem)).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the archive state when saving fails', async () => {
+    vi.mocked(archiveItem).mockRejectedValueOnce(new Error('offline'));
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(button('Archive')).toBeTruthy();
+    expect(screen.queryByText('Item archived.')).toBeNull();
+  });
+
+  it('reads offline, and changes wait for a connection', async () => {
+    const { goOffline } = setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await screen.findByRole('heading', { name: 'regard' });
+    goOffline();
+
+    expect(button('Archive').disabled).toBe(true);
+    expect(button('Change topics').disabled).toBe(true);
+    expect(radio('Recognize').disabled).toBe(true);
+    expect(screen.getByText('No connection. Changing this item needs the internet.')).toBeTruthy();
+  });
+
+  it('says when stored content cannot be read, and offers Archive', async () => {
+    setup({ path: '/library/regard', items: [{ ...regard(), content: null }] });
+
+    expect(await screen.findByText('This card could not be read.')).toBeTruthy();
+    await userEvent.click(button('Archive'));
+    expect(vi.mocked(archiveItem)).toHaveBeenCalledTimes(1);
+  });
+
+  it('says when the item is gone, or in the Inbox, and leads there', async () => {
+    const { history } = setup({ path: '/library/missing' });
+
+    expect(await findShown('This item is not in the Library.')).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Library' })),
+    );
+
+    change({ items: [approved('missing', 0, { status: 'inbox', approvedAt: null })] });
+    expect(await findShown('This item is in the Inbox.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('link', { name: 'Open in Inbox' }));
+    expect(history.get()).toBe('/inbox/missing');
+  });
+
+  it('moves a discarded item back to the Inbox, with Undo', async () => {
+    vi.mocked(discardItem).mockRejectedValueOnce(new Error('offline'));
+    const dropped = approved('dropped', 0, {
+      status: 'archived',
+      kind: null,
+      content: null,
+      level: null,
+      approvedAt: null,
+      draft: { ...NEW_DRAFT, proposal: { kind: 'vocab', content: VOCAB } as Proposal },
+    });
+    setup({ path: '/library/dropped', items: [dropped] });
+
+    expect(await screen.findByText('Discarded from the Inbox. It has no cards.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: VOCAB.term })).toBeTruthy();
+    await userEvent.click(button('Move back to the Inbox'));
+
+    expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
+      STORE,
+      'dropped',
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+    expect(await screen.findByText('Item moved back to the Inbox.')).toBeTruthy();
+    change({ items: [{ ...dropped, status: 'inbox' }] });
+    expect(await findShown('This item is in the Inbox.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(discardItem)).toHaveBeenCalledWith(STORE, 'dropped', NOW),
+    );
+    expect(
+      await screen.findByText('Could not undo. You can discard the item in the Inbox.'),
+    ).toBeTruthy();
+  });
+
+  it('says when the item cannot be read, and Try again reads it again', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(itemStream).mockImplementationOnce(() => (_next, fail) => {
+      queueMicrotask(() => fail(new Error('permission-denied')));
+      return () => {};
+    });
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+
+    expect(await screen.findByText('Could not load this item.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+  });
+});

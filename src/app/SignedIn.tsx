@@ -9,6 +9,7 @@ import type { Services } from '~/data/firebase';
 import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
+import { LibraryProvider } from '~/features/library/session';
 import { Shortcuts } from '~/features/shortcuts';
 import type { DevicePrefs } from '~/platform';
 import { clearToasts } from '~/ui';
@@ -72,12 +73,15 @@ export default function SignedIn(props: SignedInProps) {
         onCapture={capture}
         banners={props.banners()}
       >
-        <Errored fallback={(error, reset) => <ScreenFailed error={error()} onRetry={reset} />}>
-          {/* A new screen shows its skeleton while it loads; updates keep the screen. */}
-          <Loading fallback={<PageSkeleton />} on={location.pathname}>
-            {props.children}
-          </Loading>
-        </Errored>
+        {/* The Library's listeners stay open while signed in (architecture.md §3, reads). */}
+        <LibraryProvider>
+          <Errored fallback={(error, reset) => <ScreenFailed error={error()} onRetry={reset} />}>
+            {/* A new screen shows its skeleton while it loads; updates keep the screen. */}
+            <Loading fallback={<PageSkeleton />} on={location.pathname}>
+              {props.children}
+            </Loading>
+          </Errored>
+        </LibraryProvider>
       </Frame>
       <CaptureSheet open={capturing()} onOpenChange={setCapturing} />
       <Shortcuts onCapture={capture} />

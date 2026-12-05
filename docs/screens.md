@@ -160,6 +160,11 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - Each row: the term or title, kind, level, and when it is next due ("in 5 days"). Archived items are shown only with the archived filter.
 - One page at a time (ADR 0008); **Show more** loads the next page.
 - Empty library: "Approved cards appear here." Empty search: "Nothing matches." with **Clear filters**.
+- The search and the filters live in the address (`?q=&kind=&level=&topic=&state=archived`), so Back and reload keep them. Each change replaces the address entry, so Back leaves the Library instead of stepping through filters. A value that means nothing, such as a deleted topic, is ignored.
+- Search compares without case or accents ("cafe" finds "Café") and treats every apostrophe alike. Every word must be found in the item: the term, title or question, the captured text, meanings and translations, or a question's summary. It looks through the items of the chosen state, reading older pages until it has a page of matches or there are none left.
+- Rows show the due time in words: "Due in 5 days", "Due tomorrow", "Due now", or "New" while no card was practised. Archived items have nothing due. An archived row from the Inbox says "Discarded from the Inbox"; an item whose content cannot be read says "Could not be read".
+- After **Show more**, focus moves to the first new row. Coming back from an item shows the same rows and reads nothing again.
+- An empty Library with items in the Inbox offers **Open Inbox**. A list that cannot be read: "Could not load the Library." with **Try again**.
 
 ### Item (`/library/:id`)
 
@@ -167,6 +172,14 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - Its cards: each template with its state in words ("Next review in 12 days", "Learning").
 - Actions: **Edit**, **Level** (Recognize · Master; changing it adds or suspends the recall card), **Topics**, **Archive** / **Restore**.
 - An item whose stored content can no longer be read: "This card could not be read." with **Archive**.
+- **Edit** comes with the editable card view that the Inbox will share; until then the card is read-only.
+- Card states: "Next review in 12 days", "Due now", "Learning" (also relearning), "New, not practised yet", "Paused while archived", and "Paused at the Recognize level" for a Recall card the level no longer needs.
+- **Level** and **Archive** / **Restore** show the change at once and save it; a failed save shows the stored state again with "Could not save. Try again." Quick level changes end with the last one saved.
+- **Topics** opens a sheet: the learner's topics as chips, a field for a new topic (created when the change is saved, and a name they already have picks that topic), and **Save**. At most 10 topics; the sheet says so when the item has them.
+- **Archive** shows "Item archived." and **Restore** shows "Item restored.", each with **Undo**. An archived item says its cards are paused.
+- An item discarded from the Inbox shows its last draft (or the captured text) and **Move back to the Inbox**, with **Undo**.
+- An item that is no longer in the Library: "This item is not in the Library." with **Back to Library**. An item back in the Inbox: "This item is in the Inbox." with **Open in Inbox**. An item that cannot be read from the server: "Could not load this item." with **Try again**.
+- Offline, reading works and every change waits: "No connection. Changing this item needs the internet."
 
 ## 9. Settings (`/settings`)
 
@@ -205,6 +218,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | ⌘/Ctrl+Enter | Inbox item | Approve |
 | ⌘/Ctrl+Enter, Escape | Inbox item, editing the capture | Save, Cancel |
 | ⌘/Ctrl+Enter | Inbox item, in the Ask the AI composer | Ask |
+| / | Library | Search (Escape in the field clears it) |
 | ? | Anywhere | Show these shortcuts |
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
@@ -250,3 +264,14 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Item discarded | "Item discarded." with **Undo** |
 | Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
 | Pronunciation failed | "Could not play the word. Try again." |
+| Library cannot be read | "Could not load the Library." with **Try again** |
+| Library item cannot be read | "Could not load this item." with **Try again** |
+| Not in the Library | "This item is not in the Library." |
+| Library item in the Inbox | "This item is in the Inbox." |
+| Stored content unreadable | "This card could not be read." |
+| Item archived | "Item archived." with **Undo** |
+| Item restored | "Item restored." with **Undo** |
+| Discarded item moved back | "Item moved back to the Inbox." with **Undo** |
+| Undo of an archive failed | "Could not undo. You can restore the item in the Library." |
+| Undo of a restore failed | "Could not undo. You can archive the item in the Library." |
+| Undo of a move back failed | "Could not undo. You can discard the item in the Inbox." |

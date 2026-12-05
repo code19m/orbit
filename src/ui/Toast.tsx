@@ -1,6 +1,7 @@
 import { Toast, toaster } from '@kobalte/core/toast';
 import { Portal } from '@solidjs/web';
 import { onCleanup, Show } from 'solid-js';
+import { bottomBarPlace } from './BottomBar';
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
@@ -60,7 +61,10 @@ export function clearToasts(): void {
   toaster.clear();
 }
 
-/** Mount once in the app root. Toasts appear above the tab bar on phones. */
+/**
+ * Mount once in the app root. Toasts appear above the tab bar on phones, and above a screen's
+ * bottom bar (BottomBar) when it has one, so they never cover its controls.
+ */
 export function ToastRegion() {
   // Kobalte keeps toasts in one store for the page. They belong to this region: when it goes,
   // so do they, so a later region never shows an old toast or its Undo.
@@ -72,7 +76,11 @@ export function ToastRegion() {
       <Toast.Region
         regionId="app"
         class={styles.region}
-        style={{ 'pointer-events': 'none' }}
+        style={{
+          'pointer-events': 'none',
+          '--bottom-bar-inset': bottomBarPlace() ? `${bottomBarPlace()?.inset}px` : undefined,
+        }}
+        data-follow={bottomBarPlace()?.glide === false ? '' : undefined}
         limit={2}
         swipeDirection="down"
       >

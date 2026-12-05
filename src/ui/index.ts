@@ -1,4 +1,5 @@
 export { Banner, EmptyState } from './Banner';
+export { BottomBar } from './BottomBar';
 export { Button, ButtonLink, type ButtonSize, type ButtonVariant } from './Button';
 export { Chip, ChipRow } from './Chip';
 export { Disclosure } from './Disclosure';

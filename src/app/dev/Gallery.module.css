@@ -64,3 +64,22 @@
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
 }
+
+/* A screen's bottom bar, sticky at the bottom of the window. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: var(--layer-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) calc(var(--space-4) + var(--safe-right))
+    calc(var(--space-3) + var(--safe-bottom)) calc(var(--space-4) + var(--safe-left));
+  border-top: var(--border-width) solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.barHint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}

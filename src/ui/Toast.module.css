@@ -1,11 +1,30 @@
+/*
+ * Toasts sit above the tab bar on phones, or above the screen's bottom bar when it reaches
+ * higher. `--bottom-bar-inset` is how far that bar's top edge is above the bottom of the
+ * viewport (BottomBar.tsx; ToastRegion sets it on the region); without a bar it is unset.
+ * The region glides to its new place when a bar comes, goes or changes height, and follows
+ * the bar at once while scrolling moves it (data-follow). With reduced motion it never glides.
+ */
 .region {
+  --above-bar: calc(var(--bottom-bar-inset, 0px) + var(--space-3));
   position: fixed;
   inset-inline: 0;
-  bottom: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3));
+  bottom: max(calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3)), var(--above-bar));
   z-index: var(--layer-toast);
   display: flex;
   justify-content: center;
   padding: 0 var(--space-4);
+  transition: bottom var(--duration-fast) var(--ease-smooth-out);
+}
+
+.region[data-follow] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .region {
+    transition: none;
+  }
 }
 
 .list {
@@ -62,10 +81,10 @@
   outline-color: var(--color-on-shell);
 }
 
-/* Desktop: no tab bar, so toasts sit near the bottom edge. */
+/* Desktop: no tab bar, so toasts sit near the bottom edge, or above the screen's bottom bar. */
 @media (min-width: 64rem) {
   .region {
-    bottom: calc(var(--space-6) + var(--safe-bottom));
+    bottom: max(calc(var(--space-6) + var(--safe-bottom)), var(--above-bar));
   }
 }
 

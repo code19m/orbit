@@ -23,7 +23,7 @@ import { CardView } from '~/features/card';
 import { needsConnection, ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
-import { Button, ShimmerText, Surface } from '~/ui';
+import { BottomBar, Button, ShimmerText, Surface } from '~/ui';
 import styles from './Step.module.css';
 import type { Turn } from './session';
 
@@ -364,7 +364,7 @@ export function Step(props: StepProps) {
         </Show>
       </Surface>
 
-      <div class={styles.bar}>
+      <BottomBar class={styles.bar}>
         <Switch>
           <Match when={selfGraded() && !answered()}>
             <Button block aria-keyshortcuts="Space" onClick={reveal}>
@@ -419,7 +419,7 @@ export function Step(props: StepProps) {
           </Match>
         </Switch>
         <Show when={hint()}>{(message) => <p class={styles.hint}>{message()}</p>}</Show>
-      </div>
+      </BottomBar>
     </div>
   );
 }

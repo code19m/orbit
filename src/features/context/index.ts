@@ -30,6 +30,11 @@ export interface AppServices {
   /** Gemini, or the deterministic fake in tests (`VITE_AI=fake`). */
   ai: AiClient;
   settings: Accessor<Settings>;
+  /**
+   * Shows a theme before the stored settings have it, such as the one Settings is still
+   * saving; `undefined` shows the stored theme again. The app applies one theme at a time.
+   */
+  showTheme: (theme: Settings['theme'] | undefined) => void;
   /** Topics by name. */
   topics: Accessor<Topic[]>;
   /** Inbox items, newest first. */

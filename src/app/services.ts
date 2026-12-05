@@ -22,6 +22,7 @@ export interface ServicesInput {
   online: Accessor<boolean>;
   prefs: DevicePrefs;
   ai: AiClient;
+  showTheme: AppServices['showTheme'];
 }
 
 /**
@@ -46,6 +47,7 @@ export function createAppServices(input: ServicesInput): AppServices {
     prefs: input.prefs,
     ai: input.ai,
     settings: live(() => settingsStream(store)),
+    showTheme: input.showTheme,
     topics: live(() => topicsStream(store)),
     inbox: live(() => itemsStream(store, 'inbox')),
     practice: {

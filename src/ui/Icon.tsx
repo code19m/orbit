@@ -51,6 +51,12 @@ const ICONS = {
       <path d="M19 12H5" />
     </>
   ),
+  'arrow-down': () => (
+    <>
+      <path d="M12 5v14" />
+      <path d="m19 12-7 7-7-7" />
+    </>
+  ),
   'arrow-up': () => (
     <>
       <path d="m5 12 7-7 7 7" />
@@ -109,6 +115,7 @@ const ICONS = {
       <path d="M12 19v3" />
     </>
   ),
+  minus: () => <path d="M5 12h14" />,
   more: () => (
     <>
       <circle cx="5" cy="12" r="1" />

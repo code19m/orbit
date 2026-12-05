@@ -1,7 +1,27 @@
+import { type Accessor, createEffect, createMemo } from 'solid-js';
 import type { Settings } from '~/domain/settings';
+
+type Theme = Settings['theme'];
 
 /** The local-storage key index.html reads before the first paint, so a reload never flashes. */
 export const THEME_KEY = 'orbit.theme';
+
+/**
+ * Keeps the page in the theme to show while the signed-in app runs: one shown ahead of the
+ * stored settings (Settings, while a theme change is being saved), else the stored one. The
+ * memo applies each new theme once: the stored settings catching up change nothing. An effect
+ * alone would run again whenever a source changes, even to the same theme.
+ */
+export function followTheme(
+  shown: Accessor<Theme | undefined>,
+  stored: Accessor<Theme>,
+  apply: (theme: Theme) => void = applyTheme,
+): void {
+  const theme = createMemo(() => shown() ?? stored());
+  createEffect(theme, (value) => {
+    apply(value);
+  });
+}
 
 /**
  * Shows the theme from Settings. "system" follows the device; light and dark are kept on the

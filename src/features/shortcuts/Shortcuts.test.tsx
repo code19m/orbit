@@ -60,6 +60,7 @@ async function setup() {
         schedulers: createMemo(async () => schedulers),
       },
       signOut: async () => {},
+      showTheme: () => {},
     };
     return (
       <AppContext value={app}>

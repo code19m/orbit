@@ -121,6 +121,7 @@ function setup(start: Start = {}) {
         schedulers: () => schedulers,
       },
       signOut: async () => {},
+      showTheme: () => {},
     };
     return (
       <AppContext value={app}>

@@ -204,7 +204,7 @@ Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px,
 
 ## Components
 
-All components live in `src/ui/` and are product-agnostic. Kobalte provides behaviour and ARIA for the interactive ones (dialog, menu, switch, segmented control, text field, collapsible, toast).
+All components live in `src/ui/` and are product-agnostic. Kobalte provides behaviour and ARIA for the interactive ones (dialog, menu, switch, segmented control, text field, number field for the stepper, collapsible, toast). Buttons, icon buttons and chips are plain buttons, which need no primitive. Select is the browser's own select instead of Kobalte's ([ADR 0014](docs/decisions/0014-native-select.md)).
 
 ### Buttons
 
@@ -234,13 +234,21 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 ### Inputs / Fields
 
 - **Style:** white, 12 px corners, 48 px tall, 1 px hairline inset.
-- **Focus:** the inset grows to 2 px navy.
+- **Focus:** the inset grows to 2 px navy. With forced colours (Windows contrast themes), which drop shadows, a transparent outline shows in the system's colour instead.
 - **Error:** the inset turns red, the field is marked invalid, and the message replaces the hint below it.
 - **Trailing slot:** for the microphone button that every text field offers.
 
 ### Segmented control
 
 Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
+
+### Select
+
+One choice from a long list, such as the device's voices or a language to add. It is the browser's own select ([ADR 0014](docs/decisions/0014-native-select.md)), drawn like a text field (white, 12 px corners, 48 px, hairline inset, navy on focus) with a chevron. Its list is the device's own picker: on phones that is a full-height sheet, easier than a popover for long lists. A placeholder line ("Choose a language") reads as a hint and cannot be chosen. The shown choice stays when the list is rebuilt, such as when the device's voices arrive.
+
+### Stepper
+
+A number within a small range, changed one step at a time (memory targets, speech speed): the label and a one-line description on the left, and − value + on the grey stone track of the segmented control on the right. The value is a spin button (Kobalte's number field): Up and Down arrows step, Page Up and Page Down take ten steps, Home and End jump to the ends, and screen readers hear the formatted value ("85%"). A typed value also works; it counts once it is whole and within the range, and leaving the field keeps it within the range; an empty field or a value off the grid gives way to the stored value. Page Up and Page Down count from the value, not from the minimum. The mouse wheel does not change it, so scrolling the page never changes a setting. Numbers read as the English copy writes them, whatever the device's language. The − and + buttons are for the pointer, so they stay out of the Tab order and return focus to the value.
 
 ### Switch
 

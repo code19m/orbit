@@ -65,6 +65,7 @@ function setup(start: Start = {}) {
       prefs: {} as DevicePrefs,
       ai: {} as AiClient,
       settings,
+      showTheme: () => {},
       topics: () => start.topics ?? [],
       inbox,
       practice: {

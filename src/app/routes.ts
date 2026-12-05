@@ -18,5 +18,9 @@ export const routes = defineRoutes([
     path: '/inbox/:id',
     component: lazy(() => import('~/features/inbox'), { export: 'InboxItem' }),
   },
+  {
+    path: '/settings',
+    component: lazy(() => import('~/features/settings'), { export: 'Settings' }),
+  },
   { path: '*404', component: NotFound },
 ]);

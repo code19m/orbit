@@ -151,16 +151,26 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 
 ## 9. Settings (`/settings`)
 
-Grouped on one page, each change saved at once (no Save button) with a quiet "Saved" status:
+Grouped on one page, each change saved at once (no Save button). The group whose last change is stored shows a quiet "Saved" status beside its title (a polite live region; no toast).
 
 1. **Translations:** ordered list of up to 3 languages (default Uzbek, Russian), add, remove and reorder. A note: "New drafts use these languages. Existing cards keep theirs."
-2. **About me:** a text field (up to 500 characters) with the microphone: "A few lines about you. The AI uses them to write examples that fit your life."
-3. **Practice:** session length (5 · 10 · 20 min) and new cards per session (0 · 5 · 10 · 20), each with one line on what it does.
-4. **Memory targets:** Recognize and Master, as percentages, with "Higher means more reviews and stronger memory."
-5. **Pronunciation:** accent (US · UK), voice for each accent (from this device), speed, and a **Play a sample** button. Voices are saved on this device only.
-6. **Appearance:** theme (System · Light · Dark).
-7. **Your data:** **Export all data** (JSON download), and the privacy note: "The text you capture, About me and voice clips are sent to Google's Gemini API to write and check cards."
-8. **Account:** the email and **Sign out**.
+   - Each row has **Move up**, **Move down** and **Remove**; focus stays on the moved language, and after a removal moves to the next row (or to the picker).
+   - **Add a language**: a picker of the languages not chosen yet, and **Add**. With 3 languages: "You can have up to 3 languages. Remove one to add another." With none: "No languages. New drafts will have no translations."
+2. **About me:** a text field (up to 500 characters) with the microphone: "A few lines about you. The AI uses them to write examples that fit your life." It saves after a 1-second pause in typing and when the learner leaves the field. A stored value never replaces words the learner has not saved yet, and the same text is not sent twice. If a save fails, the words stay in the field and the next pause, leaving the field or leaving the screen tries again.
+3. **Practice:** session length (5 · 10 · 20 min, "About how long one session takes. Due cards come first.") and new cards per session (0 · 5 · 10 · 20, "New cards fill the time that due cards leave. 0 turns them off.").
+4. **Memory targets:** Recognize and Master, as percentages from 70% to 97% in steps of 1%, with "The chance that you still remember a card when it comes back. Higher means more reviews and stronger memory." Each is a stepper (− value +): the range has 28 values, too many for a segmented control, and a stepper sets an exact value without the imprecision of a slider on a phone. Up and Down arrows step, Page Up and Page Down take ten steps, Home and End jump to the ends, and a typed value works too. A typed value that is not stored (an empty field, or one off the grid) gives way to the stored value when the learner leaves the field.
+5. **Pronunciation:** accent (US · UK, "Orbit plays words in this accent first."), voice for each accent (from this device) with a **Play a sample** button for each, and speed (50% to 150% in steps of 10%, "100% is normal speed."). "Voices come from this device and are saved on it only." The accent and speed are account settings; the voices work offline.
+   - An accent the device has no voice for: "This device has no UK English voice. You can add one in the device's speech settings." (no picker, no sample). Some browsers list the voices a moment after the page asks, so until a voice is listed, or for 2 seconds, each picker shows a skeleton instead of this line.
+   - Choosing a voice shows "Saved" at once: it is stored on this device. A write of another group that fails does not take it back; a failed change of Pronunciation (the accent, the speed) does.
+   - A browser without speech: "This browser cannot play words aloud, so pronunciation is not available here." The accent stays; voices, samples and speed are hidden.
+   - A sample that fails: "Could not play the sample. Try another voice."
+6. **Appearance:** theme (System · Light · Dark). The line under it says what the chosen theme does: "Orbit follows the light or dark setting of your device.", "Orbit stays light, whatever your device's setting." or "Orbit stays dark, whatever your device's setting." A new theme shows at once, even while an earlier change is still being saved, and stays when the learner leaves Settings before it is stored.
+7. **Your data:** **Export all data** downloads `orbit-export-YYYY-MM-DD.json` ("A JSON file with everything you saved."), and the privacy note: "The text you capture, About me and voice clips are sent to Google's Gemini API to write and check cards." A failed export: "Could not export your data. Try again."
+8. **Account:** "Signed in as" the email and **Sign out**. A failed sign-out: "Could not sign out. Try again in a moment."
+
+**Saving.** Writes go one at a time, in the order of the changes; changes made while one is on its way are sent together next, so quick clicks end with the last choice stored. A failed save shows "Could not save. Try again." and the control shows the stored value again.
+
+**Offline.** Each group that saves says "No connection. Saving needs the internet." under its title, and its controls are disabled; Your data says "No connection. Exporting needs the internet." Voices, samples and Sign out still work.
 
 ## 10. Keyboard shortcuts (laptop)
 
@@ -195,6 +205,9 @@ Grouped on one page, each change saved at once (no Save button) with a quiet "Sa
 | No microphone | "No microphone was found." |
 | Nothing heard | "Nothing was heard. Try again a little closer to the microphone." |
 | Save failed | "Could not save. Try again." |
+| Export failed | "Could not export your data. Try again." |
+| Sign-out failed | "Could not sign out. Try again in a moment." |
+| Voice sample failed | "Could not play the sample. Try another voice." |
 | Handled elsewhere | "This item was handled on another device." |
 | Changed elsewhere | "This item changed on another device. Check the new draft." |
 | Not in the Inbox | "This item is no longer in the Inbox." |

@@ -1,19 +1,12 @@
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  createSignal,
-  Errored,
-  Loading,
-  onCleanup,
-} from 'solid-js';
+import { type Accessor, createMemo, createSignal, Errored, Loading, onCleanup } from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { createFakeClient } from '~/ai/fake';
 import { createGeminiClient } from '~/ai/gemini';
 import type { Account } from '~/data/auth';
 import type { Services } from '~/data/firebase';
+import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
 import { Shortcuts } from '~/features/shortcuts';
@@ -23,7 +16,7 @@ import { startDrafting } from './drafting';
 import { Frame } from './Frame';
 import { createAppServices } from './services';
 import { PageSkeleton, ScreenFailed } from './states';
-import { applyTheme } from './theme';
+import { followTheme } from './theme';
 
 /** How long the fake AI takes, so tests see the working states. */
 const FAKE_AI_DELAY_MS = 400;
@@ -48,6 +41,7 @@ export interface SignedInProps {
 
 /** The app for one signed-in account: shared services, the draft worker and the frame. */
 export default function SignedIn(props: SignedInProps) {
+  const [shownTheme, setShownTheme] = createSignal<Settings['theme']>();
   const app = createAppServices({
     firebase: props.firebase,
     uid: props.uid,
@@ -55,14 +49,12 @@ export default function SignedIn(props: SignedInProps) {
     online: props.online,
     prefs: props.prefs,
     ai: createAi(),
+    showTheme: (theme) => setShownTheme(theme),
   });
   startDrafting(app);
   // A toast's Undo writes to this account: it must not outlive the sign-out.
   onCleanup(clearToasts);
-  createEffect(
-    () => app.settings().theme,
-    (theme) => applyTheme(theme),
-  );
+  followTheme(shownTheme, () => app.settings().theme);
 
   const location = useLocation();
   const readyCount = createMemo(

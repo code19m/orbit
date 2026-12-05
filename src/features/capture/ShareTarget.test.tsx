@@ -60,6 +60,7 @@ function open(start: { online?: boolean } = {}) {
       inbox: () => [],
       practice: {} as AppServices['practice'],
       signOut: async () => {},
+      showTheme: () => {},
     };
     return (
       <AppContext value={app}>

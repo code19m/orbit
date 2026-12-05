@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Enforces the layer rules in docs/architecture.md §4 ("Layers and dependency rule"):
 // 1. every import in src/ is checked against the layer it lives in, and
-// 2. domain/ stays pure: no clock, randomness or browser globals (they are injected).
+// 2. domain/ stays pure: no clock, randomness or browser globals (they are injected), and
+// 3. no source module is imported only for its side effects (package.json "sideEffects").
 // Exit code 1 on any violation.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -144,6 +145,8 @@ function resolveTarget(file, spec) {
   return null;
 }
 
+/** `import './x'`: an import with no bindings, kept only for the module's side effects. */
+const BARE_IMPORT = /\bimport\s*(['"])([^'"\n]+)\1/g;
 const violations = [];
 
 for (const file of walk(SRC)) {
@@ -160,6 +163,18 @@ for (const file of walk(SRC)) {
   const code = stripComments(readFileSync(file, 'utf8'));
   const { specs, problems } = findImports(code);
   for (const problem of problems) violations.push(`${rel}: ${problem}`);
+
+  // package.json marks only CSS as having side effects, so the build may drop any other source
+  // module imported only for its side effects. A bare import must name a CSS file or a package.
+  if (!isTest) {
+    for (const [, , spec] of code.matchAll(BARE_IMPORT)) {
+      if ((spec.startsWith('.') || spec.startsWith('~/')) && !spec.endsWith('.css')) {
+        violations.push(
+          `${rel}: "${spec}" is imported only for its side effects, which the build drops (package.json "sideEffects")`,
+        );
+      }
+    }
+  }
 
   if (layer === 'domain' && !isTest) {
     for (const { re, why } of DOMAIN_FORBIDDEN) {

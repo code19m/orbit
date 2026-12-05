@@ -218,7 +218,7 @@ flowchart TB
 
 Sign-in is not a route but a gate in front of every route: signed out, any address shows the sign-in screen, and an account that is not allowed shows a clear message. After sign-in the learner stays on the address they opened.
 
-**Loading.** The first paint needs no Firebase: the entry chunk holds the router, the frame and the loading state. The gate, which loads Firebase, and every screen are separate chunks loaded on demand, so the first route stays within its budget (§9).
+**Loading.** The first paint needs no Firebase: the entry chunk holds the router, the frame and the loading state. The gate, which loads Firebase, and every screen are separate chunks loaded on demand, so the first route stays within its budget (§9). Signed-out learners load the gate too, so it holds only what the signed-in frame needs on every screen; a screen stays out of it even when the frame holds that screen's state (as `LibraryProvider` comes from `library-session`, not from the Library screens).
 
 **Theme.** The chosen theme is stored in Settings and mirrored to local storage (`orbit.theme`). A short script in `index.html` reads the mirror before the first paint, so a dark theme never flashes light. The Content Security Policy allows that script by its hash (§6).
 
@@ -319,7 +319,7 @@ The same person can also use up App Check's reCAPTCHA assessments. Without billi
 | Component tests | Vitest with jsdom, for `ui/` behaviour (focus, keyboard, ARIA). Components render through `@solidjs/web` and are queried with `@testing-library/dom`, because `@solidjs/testing-library` targets Solid 1 |
 | End-to-end | Playwright on desktop Chromium and a mobile Chromium profile, against emulators and the fake AI. Covers capture → approve → practise, voice input with a fake transcript, the share target, settings and the no-connection banner |
 | Accessibility | axe checks in end-to-end tests on every route; WCAG 2.2 AA |
-| Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI. `package.json` marks only CSS as having side effects, so importing one component from an index such as `~/ui` does not pull the rest of the index into the entry chunk. In return, no source module may be imported only for its side effects (`pnpm check:layers`). Firebase, valibot and ts-fsrs must not be in the first route (`pnpm check:budget`) |
+| Performance | First route ≤ 150 KB of JS gzipped. LCP < 2.5 s and INP < 200 ms on a mid-range Android phone. Budgets checked in CI. `package.json` marks only CSS as having side effects, so importing one component from an index such as `~/ui` does not pull the rest of the index into the entry chunk. In return, no source module may be imported only for its side effects (`pnpm check:layers`). Firebase, valibot and ts-fsrs must not be in the first route. The sign-in gate adds ≤ 260 KB on top of the first route and holds no screen that the routes load lazily, other than capture, whose sheet opens from every screen (`pnpm check:budget`) |
 | CI | GitHub Actions on every pull request: typecheck, lint, unit, build, end-to-end. `main` is protected; squash merge only |
 
 ## 10. Repository layout

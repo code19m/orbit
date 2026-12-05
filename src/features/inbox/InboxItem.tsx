@@ -194,11 +194,13 @@ function ItemScreen(props: { id: string }) {
     }
     return [...terms.values()];
   };
+  // The marks wait while a write runs, and while the AI changes the card: the change draws the
+  // family's rows again, and focus must not sit on one when it lands.
   const familyAction = (member: FamilyMember) => (
     <Chip
       pressed={related().has(keyOf(member.term))}
       aria-label={`Learn this too: ${member.term}`}
-      disabled={working() !== null}
+      disabled={working() !== null || changing()}
       onClick={() => toggleRelated(member)}
     >
       Learn this too

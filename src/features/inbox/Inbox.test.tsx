@@ -329,6 +329,13 @@ describe('Inbox item: reading', () => {
     expect(screen.getByText('Could not reach the AI. Check your connection.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW);
+
+    // Try again goes with the failed draft. With no notice to read, focus goes to the heading.
+    snapshot([item('a', { state: 'generating' })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Draft' })),
+    );
   });
 
   it('says when the item is not in the Inbox, or was handled on another device', async () => {
@@ -851,9 +858,12 @@ describe('Inbox item: editing the card', () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
     const user = userEvent.setup();
     const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+    const savingAgain = deferred();
+    vi.mocked(approveItem)
+      .mockReturnValueOnce(saving.promise)
+      .mockReturnValueOnce(savingAgain.promise);
     await user.click(await screen.findByRole('button', { name: 'Edit card' }));
-    const example = screen.getByRole('textbox', { name: 'Example 1' });
+    const example = screen.getByRole('textbox', { name: 'Example 1' }) as HTMLInputElement;
     await user.type(example, ' Always.');
 
     pressKey('Enter', { ctrlKey: true }, example);
@@ -863,6 +873,37 @@ describe('Inbox item: editing the card', () => {
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(document.activeElement).toBe(example);
+
+    // Focus that the learner moved elsewhere meanwhile, such as to the draft's heading, stays.
+    pressKey('Enter', { ctrlKey: true }, example);
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+    const heading = screen.getByRole('heading', { name: 'Draft' });
+    heading.focus();
+    savingAgain.fail(new Error('offline'));
+    await vi.waitFor(() => expect(example.disabled).toBe(false));
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('takes focus to the notice when a new draft closes the field the learner approved from', async () => {
+    blurWhenDisabled();
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    vi.mocked(approveItem).mockReturnValueOnce(deferred().promise);
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    const example = screen.getByRole('textbox', { name: 'Example 1' });
+    await user.type(example, ' Always.');
+    pressKey('Enter', { ctrlKey: true }, example);
+    // Turned off while the card is saved, the field sends focus to the page: still its focus.
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        'This item changed on another device. Check the new draft.',
+      ),
+    );
   });
 
   it('keeps Done waiting while the AI changes the card', async () => {
@@ -890,6 +931,8 @@ describe('Inbox item: editing the card', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit card' }));
     await user.type(termField(), 'ly');
 
+    // Chromium reports the focus leaving the field as it removes it; jsdom reports nothing.
+    termField().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
     snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
 
@@ -902,6 +945,33 @@ describe('Inbox item: editing the card', () => {
         'This item changed on another device. Check the new draft.',
       ),
     );
+  });
+
+  it('leaves focus where the learner put it when a new draft arrives', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.type(termField(), 'ly');
+    const composer = screen.getByRole('textbox', { name: /Ask about this card/ });
+    await user.click(composer);
+
+    // In the composer, away from the fields that the new draft closes.
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(document.activeElement).toBe(composer);
+
+    // On the page, where the learner put it after Edit card, which the card written again takes.
+    const editCard = screen.getByRole('button', { name: 'Edit card' });
+    editCard.focus();
+    editCard.blur();
+    // The learner's move and the new draft are separate events.
+    await new Promise((done) => setTimeout(done, 0));
+    snapshot([item('a', { state: 'generating', revision: 5 })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(document.activeElement).toBe(document.body);
   });
 });
 
@@ -1210,13 +1280,8 @@ describe('Inbox item: Ask the AI', () => {
 });
 
 describe('Inbox item: word family', () => {
-  const FAMILY: Proposal = {
-    ...PROPOSAL,
-    content: {
-      ...VOCAB,
-      family: [{ term: 'meticulously', note: 'adverb' }, { term: 'meticulousness' }],
-    },
-  };
+  const MEMBERS = [{ term: 'meticulously', note: 'adverb' }, { term: 'meticulousness' }];
+  const FAMILY: Proposal = { ...PROPOSAL, content: { ...VOCAB, family: MEMBERS } };
   const learnToo = (term: string) =>
     screen.getByRole('button', { name: `Learn this too: ${term}` });
 
@@ -1306,6 +1371,24 @@ describe('Inbox item: word family', () => {
     snapshot([ready('a', {}, structuredClone(FAMILY))]);
 
     expect(document.activeElement).toBe(chip);
+  });
+
+  it('waits while the AI changes the card, which draws the family again', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return { ...FAMILY, content: { ...VOCAB, family: MEMBERS, term: 'careful' } };
+    });
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Simpler');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    // Focus on a member's row would go with it when the change lands.
+    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(true);
+    changing.settle();
+    expect(await screen.findByRole('heading', { name: 'Changed: careful' })).toBeTruthy();
+    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('forgets the marks when a new draft arrives', async () => {

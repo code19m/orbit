@@ -500,7 +500,7 @@ describe('split', () => {
     await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
-    // Six parts and the delete are 7 writes; a seventh part would pass the transaction limit.
+    // Six is the most parts a draft proposes (LIST_LIMITS.split.max).
     const seven = Array.from({ length: 7 }, (_, index) => `Question ${index + 1}?`);
     await expect(splitItem(store(), id, seven, 0, later(1))).rejects.toThrow(
       'A split has too many parts.',

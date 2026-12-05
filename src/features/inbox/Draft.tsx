@@ -1,5 +1,14 @@
 import type { JSX } from '@solidjs/web';
-import { createEffect, createUniqueId, For, Match, onSettled, Show, Switch } from 'solid-js';
+import {
+  createEffect,
+  createUniqueId,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from 'solid-js';
 import type { CardContent } from '~/domain/edit';
 import { CardEditor, CardView, type FamilyMember, focusFirstIssue } from '~/features/card';
 import { needsConnection } from '~/features/common';
@@ -48,23 +57,38 @@ export function DraftSection(props: DraftSectionProps) {
   let notice: HTMLParagraphElement | undefined;
   let editButton: HTMLButtonElement | undefined;
   let editor: HTMLDivElement | undefined;
-  // The control last in use in this section, to notice when it goes away with focus in it.
+  // The control last in use in this section, forgotten once the learner moves focus to the
+  // page: only focus that went away with it is brought back.
   let lastFocused: Element | null = null;
+  const focusLost = () =>
+    document.activeElement === null || document.activeElement === document.body;
 
   // The draft can change under the learner: a new one from another device closes the fields
   // they type in, and a draft written again hides the card. Focus that went with them lands
-  // on the notice that says so, else on the heading, not on the page.
+  // on the notice that says so, else on the heading, not on the page. Focus the learner has
+  // put elsewhere stays there.
   createEffect(
     () => [props.view, props.card, props.editing],
     () => {
       queueMicrotask(() => {
-        const lost = document.activeElement === null || document.activeElement === document.body;
-        if (!lost || lastFocused === null || lastFocused.isConnected) return;
+        if (!focusLost() || lastFocused === null || lastFocused.isConnected) return;
         lastFocused = null;
         (notice?.isConnected ? notice : heading)?.focus();
       });
     },
   );
+  // Focus the learner moved to the page, from here or from anywhere, is theirs: a control that
+  // goes away later did not take it. A control removed or turned off sends focus to the page
+  // too, and Chromium reports a removal as focus leaving, so this looks once the change is done.
+  const forgetOnPageFocus = (event: FocusEvent) => {
+    const left = event.target;
+    queueMicrotask(() => {
+      const moved = left instanceof Element && left.isConnected && !left.matches(':disabled');
+      if (moved && focusLost()) lastFocused = null;
+    });
+  };
+  document.addEventListener('focusout', forgetOnPageFocus);
+  onCleanup(() => document.removeEventListener('focusout', forgetOnPageFocus));
   const failed = () =>
     props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
 

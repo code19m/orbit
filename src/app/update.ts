@@ -68,6 +68,10 @@ export function createUpdate(
   let registration: Registration | undefined;
   let applying = false;
   let switched = false;
+  // Read once, before registering, as workbox-window does: it tells this tab that the new
+  // version took over (onNeedReload) only if a worker controlled the page at that moment.
+  // Reading it again later could disagree, and then nothing would reload the page.
+  const controlled = Boolean(host.navigator.serviceWorker?.controller);
 
   const takeOver = register({
     immediate: true,
@@ -93,15 +97,16 @@ export function createUpdate(
       }
       applying = true;
       // A page that no worker controls (the first visit, or a hard reload) is never told that
-      // the new version took over, so it watches the new worker itself.
-      if (!host.navigator.serviceWorker?.controller) {
+      // the new version took over, so it watches the new worker itself. When a newer deploy
+      // replaces that worker first, it becomes "redundant": reloading then loads the newest.
+      if (!controlled) {
         const next = registration?.waiting;
         if (!next) {
           reload();
           return;
         }
         next.addEventListener('statechange', () => {
-          if (next.state === 'activated') reload();
+          if (next.state === 'activated' || next.state === 'redundant') reload();
         });
       }
       void takeOver();
@@ -131,6 +136,8 @@ function checkWhileOpen(registration: Registration, host: UpdateHost): void {
       },
     );
   };
+  // Never removed, on purpose: the listener and the timer live as long as the app.
+  // createUpdate runs once per page load (main.tsx), so they are never added twice.
   host.document.addEventListener('visibilitychange', check);
   host.setInterval(check, CHECK_EVERY_MS);
 }

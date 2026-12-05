@@ -36,6 +36,8 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 - **Update ready:** "A new version of Orbit is ready." **Reload**. Shown when the service worker has a new version; never during a practice session. Orbit looks for a new version when it opens, when it is shown again, and every hour while it stays open in front.
 - **No connection:** "No connection. Orbit will continue when you are back online." It goes away by itself.
 
+Sign in and the no-access message show no banners. A new version found there waits, and its banner shows once you are signed in.
+
 **Sign-in gate.** Until the account is known, the shell shows its frame with skeleton content. Signed out → Sign in. Signed in without access → the no-access message. Then the app.
 
 ## 3. Sign in

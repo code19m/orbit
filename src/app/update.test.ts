@@ -40,11 +40,13 @@ class FakeHost implements UpdateHost {
   }
 }
 
-function setup() {
+/** `controlled`: whether a worker controls the page when it loads. */
+function setup({ controlled = true } = {}) {
   let options: RegisterOptions | undefined;
   const takeOver = vi.fn(async () => {});
   const reload = vi.fn();
   const host = new FakeHost();
+  if (!controlled) host.navigator.serviceWorker.controller = null;
   const update = createUpdate(
     (given) => {
       options = given;
@@ -105,22 +107,52 @@ describe('createUpdate', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('reloads a page no worker controls once the new version is active', () => {
+  /** A page no worker controlled when it loaded, with a new version waiting. */
+  function uncontrolled() {
     // The first visit, or a hard reload: the switch never reaches this page as onNeedReload.
-    const { update, options, takeOver, reload, host } = setup();
+    const parts = setup({ controlled: false });
     const { registration } = fakeRegistration();
     const next = new FakeWorker();
     registration.waiting = next;
-    host.navigator.serviceWorker.controller = null;
-    options.onRegisteredSW('/sw.js', registration);
-    options.onNeedRefresh();
+    parts.options.onRegisteredSW('/sw.js', registration);
+    parts.options.onNeedRefresh();
+    return { ...parts, next };
+  }
 
+  it('reloads a page no worker controls once the new version is active', () => {
+    const { update, takeOver, reload, next } = uncontrolled();
     update.apply();
     expect(takeOver).toHaveBeenCalledOnce();
     next.moveTo('activating');
     expect(reload).not.toHaveBeenCalled();
     next.moveTo('activated');
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reloads a page no worker controls when a newer version replaces the waiting one', () => {
+    const { update, reload, next } = uncontrolled();
+    update.apply();
+    // Another deploy installed before this one took over: it never becomes active.
+    next.moveTo('redundant');
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('decides once, when the page loads, whether a worker controls it', () => {
+    const { update, reload, host, next } = uncontrolled();
+    // Whatever the page reads later, workbox-window decided when it registered, and
+    // onNeedReload will not come: the page must still watch the new worker.
+    host.navigator.serviceWorker.controller = {};
+    update.apply();
+    next.moveTo('activated');
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reloads at once a page no worker controls when nothing waits', () => {
+    const { update, options, takeOver, reload } = setup({ controlled: false });
+    options.onRegisteredSW('/sw.js', fakeRegistration().registration);
+    update.apply();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(takeOver).not.toHaveBeenCalled();
   });
 });
 

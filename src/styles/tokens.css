@@ -120,6 +120,7 @@
   --width-sheet: 35rem;
   --width-menu: 13rem;
   --width-prose-short: 32ch; /* empty-state sentence */
+  --width-phrase: 6em; /* a short phrase on a line of text ("Due in 5 days"), while it loads */
   --height-dialog-max: 50rem;
 
   /* Motion: the transitions.dev token scale (skills: transitions-dev, transitions-polish).

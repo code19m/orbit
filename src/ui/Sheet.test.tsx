@@ -221,8 +221,11 @@ describe('Sheet', () => {
       vi.restoreAllMocks();
     });
 
-    /** Makes the dialog report one exit animation that ends when `finish` is called. */
-    function stubExitAnimation(endTime = 350) {
+    /**
+     * Makes the dialog report one exit animation that ends when `finish` is called. Its length
+     * is long enough that the wait never ends by its cap during a test, unless one is given.
+     */
+    function stubExitAnimation(endTime = 60_000) {
       let finish = () => {};
       const finished = new Promise<void>((resolve) => {
         finish = resolve;
@@ -313,8 +316,19 @@ describe('Sheet', () => {
 
       await userEvent.keyboard('{Escape}');
 
-      // Well under the 600 ms cap that applies when animations never report an end.
       await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 300 });
+    });
+
+    it('is removed once its exit animation would have ended, though a hidden tab paused it', async () => {
+      // A paused animation never reports that it finished.
+      stubExitAnimation(50);
+      renderTest(() => <Harness />);
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+      const dialog = await screen.findByRole('dialog');
+
+      await userEvent.keyboard('{Escape}');
+
+      await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 500 });
     });
 
     it('lets a second close finish its own exit after a quick reopen', async () => {
@@ -322,7 +336,7 @@ describe('Sheet', () => {
       vi.spyOn(Element.prototype, 'getAnimations').mockImplementation(function (this: Element) {
         if (this.getAttribute('role') !== 'dialog') return [];
         const finished = new Promise<void>((resolve) => exits.push(resolve));
-        return [{ effect: { getComputedTiming: () => ({ endTime: 350 }) }, finished }] as never;
+        return [{ effect: { getComputedTiming: () => ({ endTime: 60_000 }) }, finished }] as never;
       });
       renderTest(() => <Harness />);
       const opener = screen.getByRole('button', { name: 'Open' });

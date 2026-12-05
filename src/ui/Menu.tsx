@@ -23,10 +23,16 @@ export interface MenuProps {
   variant?: 'ghost' | 'shell' | undefined;
 }
 
+/**
+ * The gap between the trigger and the menu: `--space-1`, 4 px. Kobalte places the menu from
+ * script and takes the gap as a number of pixels, which a CSS token cannot be passed as.
+ */
+const GUTTER_PX = 4;
+
 /** An overflow menu behind an icon button. */
 export function Menu(props: MenuProps) {
   return (
-    <DropdownMenu placement="bottom-end" gutter={4}>
+    <DropdownMenu placement="bottom-end" gutter={GUTTER_PX}>
       <DropdownMenu.Trigger
         class={[iconButtonStyles.button, iconButtonStyles[props.variant ?? 'ghost']]}
         aria-label={props.label}

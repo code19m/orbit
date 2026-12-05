@@ -476,7 +476,7 @@ function Row(props: { item: Item; cards: (itemId: string) => Card[]; now: Date }
                 <span>Could not be read</span>
               </Match>
               <Match when={props.item.status === 'active'}>
-                <Loading fallback={<Skeleton width="6em" />}>
+                <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
                   <Due cards={props.cards(props.item.id)} now={props.now} />
                 </Loading>
               </Match>

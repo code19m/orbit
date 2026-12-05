@@ -12,7 +12,6 @@
 .orbit {
   fill: none;
   stroke: var(--color-accent-soft);
-  stroke-width: 22;
 }
 
 .body {

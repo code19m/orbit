@@ -2,6 +2,7 @@ import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
+import { attribution } from 'solid-js/attribution';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { itemsCardsStream } from '~/data/cards';
@@ -805,6 +806,14 @@ describe('Library list: Filters, and an empty Library', () => {
 
     await userEvent.click(toggle());
     expect(filtersOpen()).toBe(false);
+
+    // Clearing the last filter leaves the chips open where the learner is choosing.
+    await userEvent.click(toggle());
+    await userEvent.click(chip('All kinds'));
+    await userEvent.click(chip('Active'));
+    expect(history.get()).toBe('/library');
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    expect(filtersOpen()).toBe(true);
   });
 
   it('opens the filters when the address chooses one, not for a search or a deleted topic', async () => {
@@ -837,6 +846,27 @@ describe('Library list: Filters, and an empty Library', () => {
     expect(await rowTitles()).toEqual(['regard']);
     expect(filtersOpen()).toBe(true);
     expect(pressed('Work')).toBe('true');
+  });
+
+  it('opens the filters in the same update as the address that chooses one', async () => {
+    const { history } = setup({ items: [approved('regard'), approved('put off', 1)] });
+    await list();
+    // Solid's attribution engine, on in the dev server, reports a screen that shows the new
+    // address beside a stale open state for one update (EFFECT_RELAY_TEAR).
+    const release = attribution.enable({ log: false });
+    onTestFinished(release);
+    const tears: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
+      if (String(args[0]).includes('EFFECT_RELAY_TEAR')) tears.push(String(args[0]));
+    });
+    onTestFinished(() => warn.mockRestore());
+
+    history.set({ value: '/library?level=master' });
+    flush();
+
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 1 chosen' }));
+    expect(filtersOpen()).toBe(true);
+    expect(tears).toEqual([]);
   });
 
   it('after Clear filters, focus goes to the search field, or to Filters where it shows', async () => {

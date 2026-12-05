@@ -142,14 +142,13 @@ export function Library() {
 
   const chosen = createMemo(() => chosenFilters(filters()));
   // Phones show the filters behind Filters (screens.md §8). They open by themselves when a filter
-  // becomes chosen without them, such as from the address or Show archived. An effect, which
-  // waits for the topics: a deleted topic in the address chooses nothing.
-  const [filtersOpen, setFiltersOpen] = createSignal(false, { ownedWrite: true });
-  createEffect(
-    () => chosen() > 0,
-    (any) => {
-      if (any) setFiltersOpen(true);
-    },
+  // becomes chosen without them, such as from the address or Show archived, in the same update as
+  // that change. A writable memo: Filters writes it, and it derives again only when the first
+  // filter is chosen or the last one cleared. It waits for the topics: a deleted topic in the
+  // address chooses nothing.
+  const anyChosen = createMemo(() => chosen() > 0);
+  const [filtersOpen, setFiltersOpen] = createSignal<boolean>(
+    (open) => anyChosen() || open === true,
   );
   const filtersId = createUniqueId();
   // An address this screen did not write (a link to the Library, Back) brings its own search.

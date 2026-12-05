@@ -1,0 +1,563 @@
+import { createRouter, memoryHistory } from '@solidjs/router';
+import { screen, within } from '@testing-library/dom';
+import userEvent from '@testing-library/user-event';
+import { createMemo, createSignal, flush, Loading } from 'solid-js';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiClient } from '~/ai/client';
+import {
+  approveItem,
+  DraftChangedError,
+  discardItem,
+  editCapture,
+  NotInInboxError,
+  redraft,
+  restoreItem,
+  setKind,
+} from '~/data/items';
+import type { Item, Topic } from '~/data/schemas';
+import type { UserStore } from '~/data/store';
+import { ensureTopic } from '~/data/topics';
+import type { Proposal } from '~/domain/content';
+import { type Draft, LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
+import { createSchedulers } from '~/domain/scheduler';
+import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { AppContext, type AppServices } from '~/features/context';
+import type { DevicePrefs } from '~/platform';
+import { minutes, NOW } from '~/test/cards';
+import { QUESTION, VOCAB } from '~/test/content';
+import { renderTest } from '~/test/render';
+import { ToastRegion } from '~/ui';
+import { Inbox } from './Inbox';
+import { InboxItem } from './InboxItem';
+
+vi.mock('~/data/items', async (original) => ({
+  // The real error classes: the screen tells them apart.
+  ...(await original<typeof import('~/data/items')>()),
+  approveItem: vi.fn(),
+  discardItem: vi.fn(),
+  editCapture: vi.fn(),
+  redraft: vi.fn(),
+  restoreItem: vi.fn(),
+  setKind: vi.fn(),
+}));
+vi.mock('~/data/topics', () => ({ ensureTopic: vi.fn() }));
+
+const schedulers = createSchedulers();
+beforeAll(() => schedulers.ready());
+
+const STORE = {} as UserStore;
+const TOPICS: Topic[] = [{ id: 't-work', name: 'Work', createdAt: NOW }];
+
+const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master', topics: ['Words'] };
+
+/** An Inbox item; `age` minutes old, so a list of them is newest first. */
+function item(id: string, draft: Partial<Draft> = {}, change: Partial<Item> = {}): Item {
+  return {
+    id,
+    kind: null,
+    lang: 'en',
+    text: `text of ${id}`,
+    source: 'text',
+    context: {},
+    topicIds: [],
+    status: 'inbox',
+    draft: { ...NEW_DRAFT, ...draft },
+    content: null,
+    contentVersion: 1,
+    level: null,
+    parentId: null,
+    siblingKey: id,
+    createdAt: NOW,
+    updatedAt: NOW,
+    approvedAt: null,
+    ...change,
+  } as Item;
+}
+
+const ready = (id: string, change: Partial<Item> = {}, proposal = PROPOSAL) =>
+  item(id, { state: 'ready', revision: 3, proposal }, change);
+
+interface Start {
+  inbox?: Item[];
+  path?: string;
+  /** The Inbox listener waits for this before its first snapshot. */
+  loading?: Promise<void>;
+}
+
+function setup(start: Start = {}) {
+  const [inbox, setInbox] = createSignal<Item[]>(start.inbox ?? []);
+  const [online, setOnline] = createSignal(true);
+  const history = memoryHistory(start.path ?? '/inbox');
+  const Router = createRouter({
+    history,
+    routes: [
+      { path: '/inbox', component: Inbox },
+      { path: '/inbox/:id', component: InboxItem },
+    ],
+  });
+  renderTest(() => {
+    const loaded = createMemo(async () => {
+      const items = inbox();
+      await start.loading;
+      return items;
+    });
+    const app: AppServices = {
+      account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
+      store: STORE,
+      now: () => NOW,
+      clock: () => NOW,
+      online,
+      prefs: {
+        voices: () => ({ us: undefined, uk: undefined }),
+        setVoice: () => {},
+      } as DevicePrefs,
+      ai: {} as AiClient,
+      settings: () => DEFAULT_SETTINGS,
+      topics: () => TOPICS,
+      inbox: start.loading ? loaded : inbox,
+      practice: {
+        due: () => [],
+        fresh: () => [],
+        estimate: () => () => 30,
+        refreshEstimate: () => {},
+        schedulers: () => schedulers,
+      },
+      signOut: async () => {},
+    };
+    return (
+      <AppContext value={app}>
+        <Router>{(route) => <Loading>{route.children}</Loading>}</Router>
+        <ToastRegion />
+      </AppContext>
+    );
+  });
+  /** Sends a new Inbox snapshot, as the listener does. */
+  const snapshot = (items: Item[]) => {
+    setInbox(items);
+    flush();
+  };
+  return { history, snapshot, setOnline };
+}
+
+/** A promise the test settles itself, to look at the screen while a write runs. */
+function deferred() {
+  let settle = () => {};
+  let fail = (_error: unknown) => {};
+  const promise = new Promise<void>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  return { promise, settle, fail };
+}
+
+const approveButton = () => screen.findByRole('button', { name: 'Approve' });
+/** Text on screen, not its copy in the screen reader's live region. */
+const findShown = (text: string) =>
+  screen.findByText(text, { ignore: '.visually-hidden, script, style' });
+const pressKey = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+  );
+
+async function openMenu() {
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+  return screen.findByRole('menu');
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(approveItem).mockResolvedValue();
+  vi.mocked(discardItem).mockResolvedValue();
+  vi.mocked(editCapture).mockResolvedValue();
+  vi.mocked(redraft).mockResolvedValue();
+  vi.mocked(restoreItem).mockResolvedValue();
+  vi.mocked(setKind).mockResolvedValue();
+  vi.mocked(ensureTopic).mockImplementation(async (_store, topics, name) => {
+    return topics.find((topic) => topic.name === name)?.id ?? `new-${name}`;
+  });
+});
+
+describe('Inbox list', () => {
+  it('shows a skeleton while the Inbox loads, then says when it is empty', async () => {
+    const { promise, settle } = deferred();
+    setup({ loading: promise });
+
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    settle();
+    expect(await screen.findByText('Your Inbox is empty.')).toBeTruthy();
+    expect(
+      screen.getByText('Capture a word or a question, and its card appears here.'),
+    ).toBeTruthy();
+  });
+
+  it('shows each item with its kind and draft state, and opens it', async () => {
+    const abandoned = {
+      state: 'generating' as const,
+      attempts: MAX_ATTEMPTS,
+      leaseUntil: new Date(NOW.getTime() - LEASE_MS),
+    };
+    const { history } = setup({
+      inbox: [
+        ready('a'),
+        item('b', { state: 'pending' }, { kind: 'question' }),
+        item('c', { state: 'failed', error: 'quota', retryAt: minutes(1) }),
+        item('d', { state: 'failed', error: 'blocked', retryAt: null }),
+        item('e', abandoned),
+      ],
+    });
+
+    const rows = within(await screen.findByRole('list', { name: 'Inbox items' })).getAllByRole(
+      'listitem',
+    );
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'text of aWord or phraseReady',
+      'text of bQuestionWriting the card',
+      'text of cWaiting to retry',
+      expect.stringContaining('text of dCould not write the card'),
+      expect.stringContaining('text of eCould not write the card'),
+    ]);
+    expect(rows[3]?.textContent).toContain('The AI could not write this. Try different words.');
+    // A claim abandoned after the last attempt has no reason stored.
+    expect(rows[4]?.textContent).toContain('The AI could not answer. Try again later.');
+
+    await userEvent.click(within(rows[0] as HTMLElement).getByRole('link'));
+    expect(history.get()).toBe('/inbox/a');
+  });
+
+  it('drafts a failed item again with Try again, which waits for a connection', async () => {
+    const { setOnline } = setup({ inbox: [item('d', { state: 'failed', error: 'quota' })] });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'd', NOW);
+
+    setOnline(false);
+    flush();
+    expect((screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('No connection. Drafting needs the internet.')).toBeTruthy();
+  });
+});
+
+describe('Inbox item: reading', () => {
+  it('shows the capture, the draft as a card, and the AI’s level and topics chosen', async () => {
+    const context = { sentence: 'Her notes were meticulous.', source: 'https://example.com/a' };
+    setup({ inbox: [ready('a', { context })], path: '/inbox/a' });
+
+    expect(await screen.findByText('text of a')).toBeTruthy();
+    expect(screen.getByText('“Her notes were meticulous.”')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'https://example.com/a' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'meticulous' })).toBeTruthy();
+
+    expect((screen.getByRole('radio', { name: 'Master' }) as HTMLInputElement).checked).toBe(true);
+    expect(
+      screen.getByText('Use it yourself. You also practise recalling the word from its meaning.'),
+    ).toBeTruthy();
+    // The suggested topic is new and pressed; the learner's own topic is offered.
+    expect(screen.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows the draft being written, and a failed draft with its reason and Try again', async () => {
+    const { snapshot } = setup({ inbox: [item('a', { state: 'generating' })], path: '/inbox/a' });
+
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+
+    snapshot([item('a', { state: 'failed', error: 'network', retryAt: null })]);
+    expect(await screen.findByText('Could not write the card')).toBeTruthy();
+    expect(screen.getByText('Could not reach the AI. Check your connection.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW);
+  });
+
+  it('says when the item is not in the Inbox, or was handled on another device', async () => {
+    const { snapshot, history } = setup({ inbox: [ready('a')], path: '/inbox/gone' });
+    expect(await findShown('This item is no longer in the Inbox.')).toBeTruthy();
+
+    history.set({ value: '/inbox/a' });
+    expect(await screen.findByRole('heading', { name: 'meticulous' })).toBeTruthy();
+    snapshot([]);
+
+    expect(await findShown('This item was handled on another device.')).toBeTruthy();
+    expect(
+      screen.getByText('This item was handled on another device.', { selector: '[role="status"]' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Inbox' }).getAttribute('href')).toBe('/inbox');
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('works offline for reading; approving and changes wait for a connection', async () => {
+    const { setOnline } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    await approveButton();
+    setOnline(false);
+    flush();
+
+    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('No connection. Approving needs the internet.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
+    const menu = await openMenu();
+    for (const action of within(menu).getAllByRole('menuitem')) {
+      expect(action.getAttribute('aria-disabled')).toBe('true');
+    }
+    pressKey('Enter', { ctrlKey: true });
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+  });
+});
+
+describe('Inbox item: approving', () => {
+  it('approves the draft on screen with the chosen level and topics', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+
+    await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
+    expect(
+      screen.getByText(
+        'Understand it when you meet it. You practise from the word to its meaning.',
+      ),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Work' }));
+    await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
+    const sheet = await screen.findByRole('dialog', { name: 'New topic' });
+    const name = within(sheet).getByRole('textbox', { name: 'Name' });
+    // The sheet opens in its field, not on Close.
+    await vi.waitFor(() => expect(document.activeElement).toBe(name));
+    await userEvent.keyboard('Phrasal  verbs{Enter}');
+    expect(
+      (await screen.findByRole('button', { name: 'Phrasal verbs' })).getAttribute('aria-pressed'),
+    ).toBe('true');
+
+    await userEvent.click(await approveButton());
+
+    expect(vi.mocked(ensureTopic).mock.calls.map((call) => call[2])).toEqual([
+      'Words',
+      'Work',
+      'Phrasal verbs',
+    ]);
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      {
+        approved: { kind: 'vocab', content: VOCAB },
+        level: 'recognize',
+        topicIds: ['new-Words', 't-work', 'new-Phrasal verbs'],
+        revision: 3,
+      },
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('opens the next item after approving, then the list after the last one', async () => {
+    const { history, snapshot } = setup({
+      inbox: [ready('a'), ready('b'), ready('c')],
+      path: '/inbox/b',
+    });
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+
+    await userEvent.click(await approveButton());
+    // The listener drops the item before the approval returns: this device handled it.
+    snapshot([ready('a'), ready('c')]);
+    expect(screen.queryByText('This item was handled on another device.')).toBeNull();
+    saving.settle();
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/c'));
+    await userEvent.click(await approveButton());
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/a'));
+    snapshot([ready('a')]);
+    await userEvent.click(await approveButton());
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox'));
+  });
+
+  it('approves once, however often it is pressed', async () => {
+    setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    const button = await approveButton();
+
+    button.click();
+    button.click();
+    pressKey('Enter', { ctrlKey: true });
+
+    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1));
+  });
+
+  it('approves with ⌘ or Ctrl+Enter, but not with Enter or from a sheet', async () => {
+    const { snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    await approveButton();
+
+    pressKey('Enter');
+    await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
+    const field = within(await screen.findByRole('dialog')).getByRole('textbox', { name: 'Name' });
+    pressKey('Enter', { ctrlKey: true }, field);
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Escape}');
+    pressKey('Enter', { metaKey: true });
+    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1));
+
+    // The next item takes the shortcut too.
+    snapshot([ready('b')]);
+    await screen.findByRole('heading', { name: 'meticulous' });
+    pressKey('Enter', { ctrlKey: true });
+    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(approveItem).mock.calls[1]?.[1]).toBe('b');
+  });
+
+  it('refuses a draft that changed meanwhile, then approves the new one it shows', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    vi.mocked(approveItem).mockRejectedValueOnce(new DraftChangedError());
+
+    await userEvent.click(await approveButton());
+
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
+
+    const question: Proposal = {
+      kind: 'question',
+      content: QUESTION,
+      level: 'recognize',
+      topics: [],
+      split: undefined,
+    };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: question })]);
+    expect(await screen.findByRole('heading', { name: QUESTION.question })).toBeTruthy();
+
+    await userEvent.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenLastCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({ approved: { kind: 'question', content: QUESTION }, revision: 4 }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('says the item was handled elsewhere when a write finds it gone', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    vi.mocked(approveItem).mockRejectedValueOnce(new NotInInboxError());
+
+    await userEvent.click(await approveButton());
+
+    expect(await findShown('This item was handled on another device.')).toBeTruthy();
+    expect(screen.queryByText('Could not save. Try again.')).toBeNull();
+  });
+
+  it('keeps the screen and says why when saving fails', async () => {
+    const { history } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    vi.mocked(approveItem).mockRejectedValueOnce(new Error('offline'));
+
+    await userEvent.click(await approveButton());
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(history.get()).toBe('/inbox/a');
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('Inbox item: changes', () => {
+  it('edits the capture, which drafts again; ⌘/Ctrl+Enter saves the edit, not the card', async () => {
+    const { snapshot } = setup({
+      inbox: [ready('a', { context: { sentence: 'Old sentence.' } })],
+      path: '/inbox/a',
+    });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Save or cancel the edit first.')).toBeTruthy();
+
+    const text = screen.getByRole('textbox', { name: 'Text' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(text));
+    await user.clear(text);
+    await user.type(text, 'meticulously');
+    await user.clear(screen.getByRole('textbox', { name: 'Sentence' }));
+    pressKey('Enter', { ctrlKey: true }, text);
+
+    await vi.waitFor(() =>
+      expect(vi.mocked(editCapture)).toHaveBeenCalledWith(
+        STORE,
+        'a',
+        { text: 'meticulously', context: {} },
+        NOW,
+      ),
+    );
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+
+    // The new draft from this device's own edit is not news from another device.
+    snapshot([item('a', { state: 'pending', revision: 4 }, { text: 'meticulously' })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    expect(
+      screen.queryByText('This item changed on another device. Check the new draft.'),
+    ).toBeNull();
+  });
+
+  it('cancels an edit with Escape and saves nothing', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Text' }), ' more{Escape}');
+
+    expect(await screen.findByText('text of a')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Text' })).toBeNull();
+    expect(vi.mocked(editCapture)).not.toHaveBeenCalled();
+  });
+
+  it('tells the learner when another device restarted the draft', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    await approveButton();
+
+    snapshot([item('a', { state: 'pending', revision: 4 }, { text: 'regard' })]);
+
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+    expect(screen.getByText('regard')).toBeTruthy();
+  });
+
+  it('changes the kind and drafts again from the menu', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+
+    let menu = await openMenu();
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((action) => action.textContent),
+    ).toEqual(['Change kind to Grammar', 'Change kind to Question', 'Draft again', 'Discard']);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Change kind to Question' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(setKind)).toHaveBeenCalledWith(STORE, 'a', 'question', NOW),
+    );
+
+    menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Draft again' }));
+    await vi.waitFor(() => expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW));
+  });
+
+  it('discards from the menu, opens the next item, and Undo restores the item', async () => {
+    const { history } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+
+    const menu = await openMenu();
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Discard' }));
+
+    expect(vi.mocked(discardItem)).toHaveBeenCalledWith(STORE, 'a', NOW);
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
+    expect(await screen.findByText('Item discarded.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
+        STORE,
+        'a',
+        DEFAULT_SETTINGS.retention,
+        schedulers,
+        NOW,
+      ),
+    );
+  });
+});

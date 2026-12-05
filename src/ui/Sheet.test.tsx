@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/dom';
+import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal } from 'solid-js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderTest } from '~/test/render';
 import { Sheet } from './Sheet';
 
@@ -26,6 +26,40 @@ function Harness(props: { onOpenChange?: (open: boolean) => void }) {
   );
 }
 
+/** Two sheets, the second opened from inside the first. */
+function Stacked() {
+  const [first, setFirst] = createSignal(false);
+  const [second, setSecond] = createSignal(false);
+  return (
+    <>
+      <button type="button" onClick={() => setFirst(true)}>
+        Open
+      </button>
+      <Sheet open={first()} onOpenChange={setFirst} title="First">
+        <button type="button" onClick={() => setSecond(true)}>
+          Open second
+        </button>
+      </Sheet>
+      <Sheet open={second()} onOpenChange={setSecond} title="Second">
+        <button type="button">Inside</button>
+      </Sheet>
+    </>
+  );
+}
+
+/** A direct child of <body>, removed when the test ends. */
+function bodyPart(html = '') {
+  const part = document.createElement('div');
+  part.innerHTML = html;
+  document.body.append(part);
+  onTestFinished(() => part.remove());
+  return part;
+}
+
+/** The direct child of <body> that holds `element`. */
+const partOf = (element: Element) =>
+  Array.from(document.body.children).find((part) => part.contains(element));
+
 describe('Sheet', () => {
   it('opens as a dialog named by its title and moves focus into it', async () => {
     renderTest(() => <Harness />);
@@ -49,6 +83,49 @@ describe('Sheet', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it('makes the rest of the page inert while open, so Tab cannot leave it', async () => {
+    // Kobalte's focus trap lets Tab out when the sheet's last button is disabled.
+    const toasts = bodyPart('<section data-kb-top-layer></section>');
+    const announcer = bodyPart();
+    announcer.setAttribute('data-live-announcer', 'true');
+    const inertAlready = bodyPart();
+    inertAlready.setAttribute('inert', '');
+    const { container: page } = renderTest(() => <Harness />);
+    const opener = screen.getByRole('button', { name: 'Open' });
+
+    await userEvent.click(opener);
+    const dialog = await screen.findByRole('dialog');
+
+    expect(page.hasAttribute('inert')).toBe(true);
+    expect(partOf(dialog)?.hasAttribute('inert')).toBe(false);
+    expect(toasts.hasAttribute('inert')).toBe(false);
+    expect(announcer.hasAttribute('inert')).toBe(false);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    expect(page.hasAttribute('inert')).toBe(false);
+    // Inert for its own reason: not the sheet's to change.
+    expect(inertAlready.hasAttribute('inert')).toBe(true);
+  });
+
+  it('keeps the page inert until the last of two stacked sheets closes', async () => {
+    const { container: page } = renderTest(() => <Stacked />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+    const first = await screen.findByRole('dialog', { name: 'First' });
+    await userEvent.click(within(first).getByRole('button', { name: 'Open second' }));
+    await screen.findByRole('dialog', { name: 'Second' });
+
+    expect(page.hasAttribute('inert')).toBe(true);
+    expect(partOf(first)?.hasAttribute('inert')).toBe(true);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(partOf(first)?.hasAttribute('inert')).toBe(false));
+    expect(page.hasAttribute('inert')).toBe(true);
+
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(page.hasAttribute('inert')).toBe(false));
   });
 
   it('closes from its close button', async () => {

@@ -26,6 +26,46 @@ export interface SheetProps {
   children: JSX.Element;
 }
 
+/** Page parts that stay usable while a sheet is open: toasts and screen reader announcements. */
+const ALWAYS_LIVE = '[data-kb-top-layer], [data-live-announcer]';
+
+/** Body children made inert by open sheets, with how many open sheets hold each. */
+const held = new Map<Element, number>();
+
+/**
+ * Makes everything outside `content` inert, and returns how to undo it. Kobalte's focus trap
+ * counts disabled buttons as focusable, so Tab can leave a sheet whose last button is
+ * disabled; it only hides the page with aria-hidden. Inert takes the page out of reach.
+ * Sheets can stack: a part stays inert until every sheet that made it inert has closed, and
+ * a part that was inert for another reason is left alone.
+ */
+function inertOutside(content: Element): () => void {
+  const mine: Element[] = [];
+  for (const part of Array.from(document.body.children)) {
+    if (part.contains(content) || part.matches(ALWAYS_LIVE) || part.querySelector(ALWAYS_LIVE)) {
+      continue;
+    }
+    const count = held.get(part);
+    if (count === undefined) {
+      if (part.hasAttribute('inert')) continue;
+      part.setAttribute('inert', '');
+    }
+    held.set(part, (count ?? 0) + 1);
+    mine.push(part);
+  }
+  return () => {
+    for (const part of mine) {
+      const count = (held.get(part) ?? 1) - 1;
+      if (count > 0) {
+        held.set(part, count);
+      } else {
+        held.delete(part);
+        part.removeAttribute('inert');
+      }
+    }
+  };
+}
+
 /** Exit animations still running. Looping ones (shimmer, skeleton) never finish; skip them. */
 function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
   return element
@@ -36,9 +76,10 @@ function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
 
 /**
  * A modal sheet: slides up from the bottom on phones, a centred dialog on wider screens.
- * Kobalte provides the focus trap, Escape, scroll lock and ARIA. Kobalte 2 removes its content
- * at once on close, so the sheet keeps it mounted until its exit animation has finished.
- * While it closes, the sheet is inert and focus is already back on the control that opened it.
+ * Kobalte provides the focus trap, Escape, scroll lock and ARIA; while the sheet is open, the
+ * rest of the page is inert as well. Kobalte 2 removes its content at once on close, so the
+ * sheet keeps it mounted until its exit animation has finished. While it closes, the sheet is
+ * inert and focus is already back on the control that opened it.
  */
 export function Sheet(props: SheetProps) {
   let content: HTMLElement | undefined;
@@ -48,6 +89,8 @@ export function Sheet(props: SheetProps) {
   // True from opening until the exit animation ends; keeps the content on the page meanwhile.
   const [mounted, setMounted] = createSignal(false, { ownedWrite: true });
   const present = () => props.open || mounted();
+  // The content element while mounted. It mounts after the sheet opens.
+  const [shown, setShown] = createSignal<HTMLElement | undefined>(undefined, { ownedWrite: true });
 
   createEffect(
     () => props.open,
@@ -77,7 +120,9 @@ export function Sheet(props: SheetProps) {
           Promise.all(content ? finishingAnimations(content) : []),
           wait(EXIT_TIMEOUT_MS),
         ]).then(() => {
-          if (!cancelled) setMounted(false);
+          if (cancelled) return;
+          setMounted(false);
+          setShown(undefined);
         });
       });
       return () => {
@@ -85,6 +130,13 @@ export function Sheet(props: SheetProps) {
         clearTimeout(start);
       };
     },
+  );
+
+  // The page turns inert once the content is there. Undone when the sheet closes, before focus
+  // returns to the page, or when the sheet unmounts.
+  createEffect(
+    () => (props.open ? shown() : undefined),
+    (element) => (element ? inertOutside(element) : undefined),
   );
 
   return (
@@ -101,6 +153,7 @@ export function Sheet(props: SheetProps) {
             <Dialog.Content
               ref={(el: HTMLElement) => {
                 content = el;
+                setShown(el);
               }}
               class={[styles.content, props.size === 'tall' && styles.tall]}
               onOpenAutoFocus={(event) => props.onOpenAutoFocus?.(event)}

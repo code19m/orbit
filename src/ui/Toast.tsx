@@ -1,6 +1,6 @@
 import { Toast, toaster } from '@kobalte/core/toast';
 import { Portal } from '@solidjs/web';
-import { Show } from 'solid-js';
+import { onCleanup, Show } from 'solid-js';
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
@@ -59,6 +59,9 @@ export function clearToasts(): void {
 
 /** Mount once in the app root. Toasts appear above the tab bar on phones. */
 export function ToastRegion() {
+  // Kobalte keeps toasts in one store for the page. They belong to this region: when it goes,
+  // so do they, so a later region never shows an old toast or its Undo.
+  onCleanup(() => toaster.clear());
   return (
     <Portal>
       {/* Kobalte sets an inline pointer-events: auto on the region while toasts show; the

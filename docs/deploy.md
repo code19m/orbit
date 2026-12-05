@@ -96,7 +96,7 @@ On the free tier of the Gemini Developer API, Google may use what you send to im
 
 1. On the project overview page, click the **Web** icon (`</>`). If the project already has an app, click **Add app** first.
 2. Enter a nickname, for example "Orbit web". Only you see it.
-3. When the console asks you to set up Firebase Hosting, accept. For the site ID, use your project ID if it is free.
+3. If the console offers to set up Firebase Hosting for this app (a checkbox or a question), choose yes. For the site ID, use your project ID if it is free.
 4. Click **Register app**.
 5. Write down the site ID: this is `<site-id>`. Your address, `<hosting-domain>`, is `<site-id>.web.app`.
 
@@ -270,13 +270,12 @@ AI Logic does not check Orbit's list of allowed accounts. Anyone who signs in on
 **Enforce** means: Firebase refuses every request that has no valid App Check token. In **Security** > **App Check**, open the **APIs** tab:
 
 - **Cloud Firestore:** open its row, click **Enforce**, and confirm. It can take up to 15 minutes to start working. ([Firebase docs: enable enforcement](https://firebase.google.com/docs/app-check/enable-enforcement?platform=web))
-- **Firebase AI Logic:** it should already say **Enforced**. If it says **Unenforced**: open its row, click **Set up**, choose **Enforced** for baseline protection, then **Continue**. For replay protection, choose **Disabled**, then **Continue**, and finish. ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check))
-
-Replay protection is optional. It makes each App Check token work only once. Orbit already asks for a new token for each AI request, so you may turn it on later; Google says it can add some delay.
+- **Firebase AI Logic:** it should already say **Enforced**. If it says **Unenforced**: open its row, click **Set up**, choose **Enforced** for baseline protection, then **Continue**. ([AI Logic and App Check](https://firebase.google.com/docs/ai-logic/app-check))
+- **Replay protection for AI Logic:** turn it on. **Replay protection** makes each App Check token work only once, so a token copied from your browser cannot be used to send more AI requests. Orbit already asks for a new single-use ("limited-use") token for each AI request, so it works with this setting. Open the **Firebase AI Logic** row and click **Set up** below the graphs. For **Baseline protection**, choose **Enforced**, then **Continue**. For **Replay protection**, choose **Enforced**, then **Continue**, and confirm. Orbit's design ([ADR 0005](decisions/0005-gemini-via-firebase-ai-logic.md)) expects both. Google says single-use tokens can add a little delay to each request.
 
 ### Optional: run Orbit on your computer against this project
 
-Most work on Orbit uses the local emulators and needs none of this ([CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)). To run `pnpm dev` against your real project:
+Most work on Orbit uses the local emulators and needs none of this ([CONTRIBUTING.md](../CONTRIBUTING.md#development-setup)). Do this only after [step 7](#7-restrict-the-api-key). To run `pnpm dev` against your real project:
 
 1. **Debug token.** A **debug token** lets a browser on your computer pass App Check without reCAPTCHA. In **Security** > **App Check** > **Apps**, open the menu of your web app, choose **Manage debug tokens**, and add a token. Put it in a new file, `.env.development.local`:
 
@@ -287,6 +286,8 @@ Most work on Orbit uses the local emulators and needs none of this ([CONTRIBUTIN
    **Only in `.env.development.local`, never in `.env.local`.** `pnpm build` reads `.env.local` and copies every `VITE_` value into the files it builds. Anyone who reads the token from your deployed copy could pass App Check. Only `pnpm dev` reads `.env.development.local`. Do not commit the token. If it leaks, delete it in the console at once. ([Firebase docs: App Check debug provider](https://firebase.google.com/docs/app-check/web/debug-provider))
 2. **Authorized domain.** Add `localhost` to the authorized domains ([step 3](#check-the-authorized-domains)). Remove it when you are done.
 3. **API key.** Add `http://localhost:5173/*` to the key's website restrictions ([step 7](#7-restrict-the-api-key)).
+
+When you are done: remove `localhost` from the authorized domains, remove `http://localhost:5173/*` from the key, and delete the debug token in the console.
 
 ## 7. Restrict the API key
 
@@ -361,7 +362,9 @@ Do this once after your first deploy. The draft for an item with no kind and thr
 3. Open the **Inbox**. The item shows "Writing the card", then **Ready**.
 4. Open the item. The card shows translations in all three languages.
 
-If the item shows "Could not write the card" with "The AI could not answer. Try again later.", and **Try again** fails the same way, first check [steps 5 to 7](#5-the-ai). If they are correct, open the browser's developer tools, copy the error from the console, and report it in a [GitHub issue](https://github.com/code19m/orbit/issues).
+If the item shows "Waiting to retry", the first attempt failed. Orbit tries again by itself for about 5 minutes; wait.
+
+If the item then shows "Could not write the card" with "The AI could not answer. Try again later.", and **Try again** fails the same way, first check [steps 5 to 7](#5-the-ai). If they are correct, find Gemini's own reason: open the browser's developer tools, then the **Network** tab, click **Try again** in Orbit, and click the failed request whose name contains `generateContent`. Copy its **Response** and report it in a [GitHub issue](https://github.com/code19m/orbit/issues). (Orbit does not write the reason to the console.)
 
 Afterwards you can remove the third language and discard the test item.
 
@@ -398,10 +401,10 @@ Tell them three things first:
 1. In Firestore, open `access`, select their document, and delete it.
 2. The rules then refuse their writes and new reads. The next time they open Orbit, they see the no-access message.
 
-Their data stays under `users/<their UID>`. To delete it as well:
+Their data stays under `users/<their-uid>`. To delete it as well:
 
 ```bash
-pnpm exec firebase firestore:delete users/<their UID> --recursive
+pnpm exec firebase firestore:delete users/<their-uid> --recursive
 ```
 
 The command asks you to confirm. Each deleted document counts toward the 20,000 deletes a day. You can also delete their account in **Authentication** > **Users**. They could still sign in again with Google and use the AI up to the per-person limit, as anyone can ([step 5](#lower-the-per-person-ai-limit-to-20-requests-a-minute)).

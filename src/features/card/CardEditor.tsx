@@ -36,15 +36,23 @@ export interface CardEditorProps {
    * heading, so they follow the heading above the editor. Default 3.
    */
   headingLevel?: 2 | 3 | 4 | undefined;
+  /**
+   * Which messages show. `all` (default): every one, as for a card that already exists.
+   * `touched`: only at a field the learner changed or left, and at a list they changed, so a
+   * new, empty card is not all messages before they write anything.
+   */
+  issues?: 'all' | 'touched' | undefined;
   disabled?: boolean | undefined;
   class?: string | undefined;
 }
 
 interface EditorContext {
-  /** The message for a field that needs a change. */
+  /** The message for a field that needs a change, when it shows. */
   issue: (path: string) => string | undefined;
-  /** True when a field at or under `path` needs a change. */
+  /** True when a field at or under `path` shows that it needs a change. */
   hasIssue: (path: string) => boolean;
+  /** The learner changed or left the field or list at `path`. */
+  touch: (path: string) => void;
   disabled: () => boolean;
   /** The level of section headings. */
   level: () => 2 | 3 | 4;
@@ -65,11 +73,22 @@ export function CardEditor(props: CardEditorProps) {
     const check = checkContent(props.card, app.settings().translationLanguages);
     return check.ok ? [] : check.issues;
   });
-  const byPath = createMemo(() => new Map(issues().map((issue) => [issue.path, issue.message])));
+  // Paths the learner changed or left, by kind: the same path can be in two kinds' cards.
+  const [touched, setTouched] = createSignal<ReadonlySet<string>>(new Set());
+  const key = (path: string) => `${props.card.kind}:${path}`;
+  const under = (path: string, parent: string) => path === parent || path.startsWith(`${parent}.`);
+  // A list's message shows once anything in the list was touched.
+  const shows = (path: string) =>
+    props.issues !== 'touched' || [...touched()].some((done) => under(done, key(path)));
+  const shown = createMemo(() => issues().filter((issue) => shows(issue.path)));
+  const byPath = createMemo(() => new Map(shown().map((issue) => [issue.path, issue.message])));
   const context: EditorContext = {
     issue: (path) => byPath().get(path),
-    hasIssue: (path) =>
-      issues().some((issue) => issue.path === path || issue.path.startsWith(`${path}.`)),
+    hasIssue: (path) => shown().some((issue) => under(issue.path, path)),
+    touch: (path) => {
+      if (props.issues !== 'touched' || touched().has(key(path))) return;
+      setTouched((paths) => new Set([...paths, key(path)]));
+    },
     disabled: () => props.disabled ?? false,
     level: () => props.headingLevel ?? 3,
   };
@@ -148,7 +167,13 @@ function Field(props: FieldProps) {
       label={props.label}
       hideLabel={props.hideLabel}
       value={props.value ?? ''}
-      onChange={props.onChange}
+      onChange={(value) => {
+        editor.touch(props.path);
+        props.onChange(value);
+      }}
+      ref={(element) => {
+        element.addEventListener('blur', () => editor.touch(props.path));
+      }}
       maxLength={props.max}
       multiline={props.multiline}
       rows={props.rows}
@@ -211,7 +236,10 @@ function SentenceList(props: {
       <ListEditor
         label={props.label}
         items={props.items}
-        onChange={props.onChange}
+        onChange={(items) => {
+          editor.touch(props.path);
+          props.onChange(items);
+        }}
         create={() => ''}
         itemLabel={(index) => `${props.entry} ${index + 1}`}
         addLabel={props.addLabel}
@@ -304,7 +332,6 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
             value={props.content.ipa.us}
             onChange={(us) => set({ ipa: { ...props.content.ipa, us } })}
             max={MAX.ipa}
-            required
           />
           <Field
             path="ipa.uk"
@@ -313,7 +340,6 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
             value={props.content.ipa.uk}
             onChange={(uk) => set({ ipa: { ...props.content.ipa, uk } })}
             max={MAX.ipa}
-            required
           />
         </div>
       </div>
@@ -322,7 +348,10 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         <ListEditor
           label="Meanings"
           items={props.content.senses}
-          onChange={(senses) => set({ senses })}
+          onChange={(senses) => {
+            editor.touch('senses');
+            set({ senses });
+          }}
           create={(): Sense => ({ partOfSpeech: '', definition: '', translations: {} })}
           itemLabel={(index) => `Meaning ${index + 1}`}
           addLabel="Add a meaning"
@@ -407,7 +436,10 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         <ListEditor
           label="Word family"
           items={props.content.family}
-          onChange={(family) => set({ family })}
+          onChange={(family) => {
+            editor.touch('family');
+            set({ family });
+          }}
           create={(): Member => ({ term: '' })}
           itemLabel={(index) => `Related word ${index + 1}`}
           addLabel="Add a related word"
@@ -456,7 +488,10 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         <ListEditor
           label="Practice sentences"
           items={props.content.gaps}
-          onChange={(gaps) => set({ gaps })}
+          onChange={(gaps) => {
+            editor.touch('gaps');
+            set({ gaps });
+          }}
           create={(): Gap => ({ sentence: '', answer: '', alternatives: [] })}
           itemLabel={(index) => `Practice sentence ${index + 1}`}
           addLabel="Add a practice sentence"
@@ -600,7 +635,10 @@ function GrammarEditor(props: {
         <ListEditor
           label="Practice prompts"
           items={props.content.prompts}
-          onChange={(prompts) => set({ prompts })}
+          onChange={(prompts) => {
+            editor.touch('prompts');
+            set({ prompts });
+          }}
           create={(): Prompt => ({ prompt: '', answer: '', explanation: '' })}
           itemLabel={(index) => `Practice prompt ${index + 1}`}
           addLabel="Add a practice prompt"

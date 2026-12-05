@@ -14,7 +14,10 @@ export type DraftState = (typeof DRAFT_STATES)[number];
 export const LEASE_MS = 90_000;
 /** Automatic attempts before a draft stays failed and waits for the learner's Retry. */
 export const MAX_ATTEMPTS = 3;
-/** Wait before automatic attempt 2 and attempt 3. */
+/**
+ * Wait before automatic attempt 2 and attempt 3. A waiting draft tells the learner "Orbit tries
+ * again within a few minutes" (screens.md §6): keep both within that.
+ */
 export const RETRY_DELAYS_MS = [30_000, 300_000] as const;
 /** Drafts generated at the same time by one device. */
 export const MAX_CONCURRENT_DRAFTS = 2;

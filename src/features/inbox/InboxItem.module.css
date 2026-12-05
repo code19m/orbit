@@ -27,6 +27,13 @@
   min-height: var(--size-touch);
 }
 
+/* Cancel, then Edit card or Done, while the learner writes their own card. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 .label {
   color: var(--color-ink-2);
   font-size: var(--text-small);
@@ -53,6 +60,14 @@
   color: var(--color-ink);
   font-size: var(--text-small);
   animation: notice-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* A notice with an action: the words, then the button, which wraps below them when narrow. */
+.choice {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
 }
 
 /* The icon sits on the first line of text. */

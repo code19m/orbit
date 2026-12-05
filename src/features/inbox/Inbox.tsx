@@ -92,14 +92,17 @@ function Status(props: { view: DraftView }) {
       <Match when={props.view.state === 'writing'}>
         <ShimmerText>Writing the card</ShimmerText>
       </Match>
-      <Match when={props.view.state === 'waiting'}>
-        <span class={styles.state}>
-          <Icon name="clock" size="small" />
-          Waiting to retry
-        </span>
+      {/* In the item screen's words. A failed row adds the reason and Try again below. */}
+      <Match when={props.view.state === 'waiting' ? props.view : undefined}>
+        {(view) => (
+          <span class={styles.state}>
+            <Icon name="clock" size="small" />
+            {view().title}
+          </span>
+        )}
       </Match>
-      <Match when={props.view.state === 'failed'}>
-        <span class={styles.state}>Could not write the card</span>
+      <Match when={props.view.state === 'failed' ? props.view : undefined}>
+        {(view) => <span class={styles.state}>{view().title}</span>}
       </Match>
     </Switch>
   );

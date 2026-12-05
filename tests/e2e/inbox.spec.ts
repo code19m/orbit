@@ -122,21 +122,45 @@ test('Draft again asks the AI again and says when the card is ready', async ({
   await expect(draftCard(page, 'resilient')).toBeVisible();
 });
 
-test('a draft the AI could not write says why and cannot be approved', async ({
+test('a draft the AI could not write says why, and the learner writes the card instead', async ({
   signedIn: page,
 }) => {
   // The fake AI fails every text that contains "[fail]", as a busy AI would.
   await quickCapture(page, 'stubborn [fail]');
   await goTo(page, 'Inbox');
-  await expect(inboxRow(page, 'stubborn [fail]')).toContainText('Waiting to retry');
+  await expect(inboxRow(page, 'stubborn [fail]')).toContainText('The AI is busy.');
 
   await inboxRow(page, 'stubborn [fail]').click();
 
   const draft = page.getByRole('region', { name: 'Draft' });
-  await expect(draft.getByText('Waiting to retry')).toBeVisible();
-  await expect(draft.getByText('The AI is busy. Try again later.')).toBeVisible();
+  const approve = page.getByRole('button', { name: 'Approve' });
+  await expect(draft.getByText('The AI is busy.')).toBeVisible();
+  await expect(draft.getByText('Orbit tries again within a few minutes.')).toBeVisible();
   await expect(draft.getByRole('button', { name: 'Try again' })).toBeEnabled();
-  await expect(page.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(approve).toBeDisabled();
+  await expectAccessible(page);
+
+  // The AI was to decide the kind, so the learner picks one first.
+  await draft.getByRole('button', { name: 'Write it yourself' }).click();
+  await expect(draft.getByText('Choose the kind of card to write.')).toBeVisible();
+  await expect(approve).toHaveAccessibleDescription('Choose the kind of card first.');
+  await choose(page, 'Kind', 'Question');
+  await expect(draft.getByRole('textbox', { name: 'Question' })).toHaveValue('stubborn [fail]');
+  await expect(approve).toHaveAccessibleDescription('Fix the card first. Write a short answer.');
+  // Nothing is written yet, so the fields say nothing; Approve's hint names the first.
+  await expect(draft.getByText('Write a short answer.', { exact: true })).toHaveCount(0);
+  await draft.getByRole('textbox', { name: 'Short answer' }).fill('It does not give way.');
+  await draft.getByRole('textbox', { name: 'Key point 1' }).fill('It keeps to its first idea.');
+  await expect(draft.getByText('Your card is saved when you approve.')).toBeVisible();
+  await expectAccessible(page);
+  await approve.click();
+
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(emptyInbox(page)).toBeVisible();
+  await goTo(page, 'Library');
+  await libraryRows(page).filter({ hasText: 'stubborn [fail]' }).click();
+  await expect(page.getByText('It does not give way.')).toBeVisible();
+  await expect(page.getByText('It keeps to its first idea.')).toBeVisible();
 });
 
 test('an item handled on another device says so', async ({ signedIn: page, learner }) => {

@@ -8,7 +8,7 @@ import {
   TEXT_LIMITS,
   type VocabContent,
 } from './content';
-import { LIMITS } from './model';
+import { type ItemKind, LIMITS } from './model';
 
 /**
  * The learner's edits to a card (screens.md §6, the draft). They are checked as they are
@@ -67,7 +67,7 @@ class Checker {
     this.issues.push({ path, message });
   }
 
-  /** Text known not to be blank, trimmed. */
+  /** Text, trimmed and checked for length: known not to be blank, or allowed to be empty. */
   text(path: string, value: string, max: number): string {
     const text = value.trim();
     if (text.length > max) this.add(path, `Use at most ${max} characters.`);
@@ -152,9 +152,11 @@ function vocab(c: Checker, card: VocabContent): VocabContent {
     // In the editor's order: the first message is the first field on screen.
     term: c.required('term', card.term, MAX.term, 'Write the word or phrase.'),
     register: c.optional('register', card.register, MAX.register),
+    // IPA may be left empty: most learners cannot type it. The card then shows none, and its
+    // play buttons still say the word (ADR 0012).
     ipa: {
-      us: c.required('ipa.us', card.ipa.us, MAX.ipa, 'Write the American pronunciation.'),
-      uk: c.required('ipa.uk', card.ipa.uk, MAX.ipa, 'Write the British pronunciation.'),
+      us: c.text('ipa.us', card.ipa.us, MAX.ipa),
+      uk: c.text('ipa.uk', card.ipa.uk, MAX.ipa),
     },
     senses: c.rows('senses', card.senses, {
       size: SIZE.senses,
@@ -316,6 +318,45 @@ export function checkContent(card: CardContent, languages: readonly string[] = [
         ? { kind: 'grammar', content: grammar(c, card.content) }
         : { kind: 'question', content: question(c, card.content) };
   return c.issues.length > 0 ? { ok: false, issues: c.issues } : { ok: true, card: checked };
+}
+
+/**
+ * An empty card of `kind` for the learner to write themselves (screens.md §6, Write it
+ * yourself), with the captured text where it goes: the word, the grammar point's title or the
+ * question. A list that needs an entry starts with one empty row, so each part to fill in shows
+ * a field; a row left empty is left out when the card is checked.
+ */
+export function blankCard(kind: ItemKind, text: string): CardContent {
+  switch (kind) {
+    case 'vocab':
+      return {
+        kind,
+        content: {
+          term: text,
+          ipa: { us: '', uk: '' },
+          senses: [{ partOfSpeech: '', definition: '', translations: {} }],
+          examples: [''],
+          gaps: [{ sentence: '', answer: '', alternatives: [] }],
+          family: [],
+          mistakes: [],
+        },
+      };
+    case 'grammar':
+      return {
+        kind,
+        content: {
+          title: text,
+          rule: '',
+          pattern: '',
+          examples: [''],
+          mistakes: [],
+          translations: {},
+          prompts: [{ prompt: '', answer: '', explanation: '' }],
+        },
+      };
+    case 'question':
+      return { kind, content: { question: text, summary: '', keyPoints: [''] } };
+  }
 }
 
 /** The card with `text` added at the end of its notes, after a blank line. */

@@ -83,4 +83,36 @@ describe('draft storage', () => {
     await approveItem(store(), id, approval, DEFAULT_SETTINGS.retention, schedulers, NOW);
     expect(await claimDraft(store(), id, 'phone', NOW)).toBeNull();
   });
+
+  it('keeps a card written by hand when an attempt ends after its approval', async () => {
+    // The first attempt failed; the next one starts while the learner writes the card.
+    const id = await capture();
+    await claimDraft(store(), id, 'phone', NOW);
+    await failDraft(store(), id, 'phone', 'quota', at(5));
+    await claimDraft(store(), id, 'laptop', at(30_005));
+    const written = {
+      question: 'What does regard mean here?',
+      summary: 'To think of someone in a certain way.',
+      keyPoints: ['It is a verb here.'],
+    };
+    const approval = {
+      approved: { kind: 'question' as const, content: written },
+      level: 'recognize' as const,
+      topicIds: [],
+      revision: 0,
+    };
+    await approveItem(store(), id, approval, DEFAULT_SETTINGS.retention, schedulers, at(40_000));
+
+    expect(await completeDraft(store(), id, 'laptop', proposal, provenance, at(41_000))).toBe(
+      false,
+    );
+    expect(await failDraft(store(), id, 'laptop', 'quota', at(42_000))).toBe(false);
+    expect(await storedItem(store(), id)).toMatchObject({
+      status: 'active',
+      kind: 'question',
+      content: written,
+      // Kept as the record of how the card was made: the AI wrote no proposal for it.
+      draft: { state: 'generating', claimId: 'laptop', proposal: null, model: null },
+    });
+  });
 });

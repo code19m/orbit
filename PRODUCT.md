@@ -56,7 +56,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
 
 - Capture: quick add, Android share target, paste many, optional context sentence and source.
 - Voice input in every text field: speak, check the transcript, save ([ADR 0012](docs/decisions/0012-voice-input-and-pronunciation.md)).
-- Pronunciation in American and British English, with IPA for both.
+- Pronunciation in American and British English, with IPA for both on the AI's cards. On a card the learner writes, IPA is optional.
 - Item kinds: **vocabulary** (word, phrase, idiom, phrasal verb), **grammar** (a rule) and **question** (a self-made study question).
 - Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level and set topics.
 - Practice:

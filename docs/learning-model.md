@@ -167,7 +167,7 @@ The exercise for a card depends on its current stability S:
 
 ## 10. Voice
 
-- **Hearing a word.** Every vocab card shows its IPA in American and British English, each with a play button. The default accent is a setting. Hearing the word links its sound to its spelling and meaning; it is not a review and does not change the schedule.
+- **Hearing a word.** A vocab card shows its IPA in American and British English, each with a play button. IPA is optional on a card the learner writes, as most learners cannot type it; without it the card shows the play buttons only. The default accent is a setting. Hearing the word links its sound to its spelling and meaning; it is not a review and does not change the schedule.
 - **Speaking instead of typing.** Every text field accepts voice: capture, Inbox edits, questions to the AI, and typed answers in practice. The learner checks the transcript before it is saved or graded.
 - **Spoken answers are graded as text.** In fill-the-gap and use-it-in-a-sentence exercises, the transcript goes through the same rules as a typed answer (§6). Pronunciation itself is not scored.
 

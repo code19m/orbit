@@ -48,6 +48,8 @@ describe('content schemas', () => {
     ['no examples', { examples: [] }],
     ['missing examples', { examples: undefined }],
     ['an empty term', { term: '   ' }],
+    ['no IPA', { ipa: undefined }],
+    ['an IPA that is too long', { ipa: { us: 'i'.repeat(81), uk: '' } }],
     ['no sense with a definition', { senses: [{ ...regard.senses[0], definition: ' ' }] }],
   ])('rejects a vocab card with %s', (_, change) => {
     expect(parseOrNull(VocabContentSchema, { ...regard, ...change })).toBeNull();
@@ -60,6 +62,12 @@ describe('content schemas', () => {
       { register: '', notes: null, family: [{ term: 'regardless', note: '' }] },
       (card) => [card.register, card.notes, card.family[0]],
       [undefined, undefined, { term: 'regardless', note: undefined }],
+    ],
+    [
+      'IPA may be empty, as on a card the learner wrote',
+      { ipa: { us: ' ', uk: '' } },
+      (card) => card.ipa,
+      { us: '', uk: '' },
     ],
     [
       'a missing optional list is empty',

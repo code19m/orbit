@@ -371,9 +371,9 @@ Do this once after your first deploy. The draft for an item with no kind and thr
 3. Open the **Inbox**. The item shows "Writing the card", then **Ready**.
 4. Open the item. The card shows translations in all three languages.
 
-If the item shows "Waiting to retry", the first attempt failed. Orbit tries again by itself for about 5 minutes; wait.
+If the item shows "The AI is busy." (or another message with a clock), the first attempt failed. Orbit tries again by itself for about 5 minutes; wait.
 
-If the item then shows "Could not write the card" with "The AI could not answer. Try again later.", and **Try again** fails the same way, first check [steps 5 to 7](#5-the-ai). If they are correct, find Gemini's own reason: open the browser's developer tools, then the **Network** tab, click **Try again** in Orbit, and click the failed request whose name contains `generateContent`. Copy its **Response** and report it in a [GitHub issue](https://github.com/code19m/orbit/issues). (Orbit does not write the reason to the console.)
+If the item then shows "The AI could not write this card." with "The AI could not answer. Try again later.", and **Try again** fails the same way, first check [steps 5 to 7](#5-the-ai). If they are correct, find Gemini's own reason: open the browser's developer tools, then the **Network** tab, click **Try again** in Orbit, and click the failed request whose name contains `generateContent`. Copy its **Response** and report it in a [GitHub issue](https://github.com/code19m/orbit/issues). (Orbit does not write the reason to the console.)
 
 Afterwards you can remove the third language and discard the test item.
 

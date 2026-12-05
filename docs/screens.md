@@ -118,7 +118,7 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 
 - While it builds, a skeleton in the card's shape shows, with **Today** to leave.
 - Nothing left to practise: "Nothing to practise now." with **Back to Today**.
-- It cannot start: "Could not start the session. Check your connection and try again." with **Try again**. Opened without a connection, it says so at once instead of waiting, and starts by itself when the connection returns.
+- It cannot start: "Could not start the session. Check your connection and try again." with **Try again**. Opened without a connection, it says so at once instead of waiting. When the connection returns, it starts by itself: it shows the loading state and, while Firestore reconnects, tries again after 1, 2, 4 and 8 seconds. If every try fails, this state shows again.
 
 **Each card** follows learning-model.md §8:
 

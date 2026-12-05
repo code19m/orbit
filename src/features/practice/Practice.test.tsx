@@ -1,5 +1,5 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen } from '@testing-library/dom';
+import { screen, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -230,6 +230,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearToasts();
+  vi.useRealTimers();
 });
 
 describe('Practice: a session', () => {
@@ -927,20 +928,91 @@ describe('Practice: states', () => {
     expect(await findShown('candid')).toBeTruthy();
   });
 
-  it('starts again by itself when the connection returns after a failed start', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { setOnline } = setup({
-      online: false,
-      due: [practiceCard('a')],
-      items: [item('a', word('candid'))],
+  describe('when the connection returns', () => {
+    // Firestore reconnects a moment after the browser is online; until then, reads fail.
+    const unavailable = Object.assign(new Error('Failed to get documents from server.'), {
+      code: 'unavailable',
     });
-    vi.mocked(readItems).mockRejectedValueOnce(new Error('unavailable'));
 
-    expect(await findShown(NOT_STARTED)).toBeTruthy();
-    await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
-    setOnline(true);
-    expect(await findShown('candid')).toBeTruthy();
-    consoleError.mockRestore();
+    /** Starts offline with a read that fails, then comes back online. */
+    async function reconnect() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const started = setup({
+        online: false,
+        due: [practiceCard('a')],
+        items: [item('a', word('candid'))],
+      });
+      vi.mocked(readItems).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+      expect(await findShown(NOT_STARTED)).toBeTruthy();
+      await waitFor(() => expect(consoleError).toHaveBeenCalledOnce());
+      started.setOnline(true);
+      await waitFor(() => expect(readItems).toHaveBeenCalledTimes(2));
+      return { ...started, consoleError };
+    }
+
+    it('tries again a moment later, loading meanwhile, and starts', async () => {
+      const { consoleError } = await reconnect();
+
+      expect(shown(NOT_STARTED)).toBeNull();
+      expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await findShown('candid')).toBeTruthy();
+      expect(readItems).toHaveBeenCalledTimes(3);
+      // Only a start that gave up is reported.
+      expect(consoleError).toHaveBeenCalledOnce();
+    });
+
+    it('says it could not start when the tries of the next 15 seconds fail', async () => {
+      await reconnect();
+      vi.mocked(readItems).mockRejectedValue(unavailable);
+
+      await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
+      expect(shown(NOT_STARTED)).toBeNull();
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(await findShown(NOT_STARTED)).toBeTruthy();
+      expect(button('Try again')).toBeTruthy();
+      expect(readItems).toHaveBeenCalledTimes(1 + 5);
+    });
+
+    it('tries again too when the start was still waiting for the lists', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const lists = deferred<void>();
+      const { setOnline } = setup({
+        online: false,
+        loading: lists.promise,
+        due: [practiceCard('a')],
+        items: [item('a', word('candid'))],
+      });
+      vi.mocked(readItems).mockRejectedValueOnce(unavailable);
+
+      expect(await findShown(NOT_STARTED)).toBeTruthy();
+      setOnline(true);
+      lists.settle();
+      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(await findShown('candid')).toBeTruthy();
+    });
+
+    it('leaves no try waiting after a newer start, or after leaving the screen', async () => {
+      const { setOnline } = await reconnect();
+      vi.mocked(readItems).mockRejectedValue(unavailable);
+
+      // The connection drops and returns again: a new start replaces the waiting one.
+      setOnline(false);
+      flush();
+      setOnline(true);
+      await waitFor(() => expect(readItems).toHaveBeenCalledTimes(3));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(1);
+
+      screen.getByRole('link', { name: 'Today' }).click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await findShown('Today screen')).toBeTruthy();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(readItems).toHaveBeenCalledTimes(3);
+    });
   });
 
   it('says when the session could not start, and Try again starts it', async () => {

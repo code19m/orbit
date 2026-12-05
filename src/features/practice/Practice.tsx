@@ -38,6 +38,13 @@ const ANY_LENGTH = () => 1;
 /** Pages of new cards read after the first one, at most: 200 cards, as for Practise ahead. */
 const MORE_PAGES = 4;
 
+/**
+ * Waits, in milliseconds, before each new try of a start when the connection returns. The
+ * browser says it is online a moment before Firestore has reconnected, and until then a read
+ * from the server fails at once.
+ */
+const RECONNECT_DELAYS = [1000, 2000, 4000, 8000];
+
 /** Layers above the screen; Escape there closes them. */
 const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
@@ -102,13 +109,20 @@ export function Practice() {
   // Cards not due yet, read once for Practise ahead; Practise more takes the rest of them.
   let ahead: Card[] | undefined;
   // Each start counts: a start that a newer one replaced stops. So does one that outlived the
-  // screen.
+  // screen, with the try it was waiting for.
   let starts = 0;
   let gone = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
     gone = true;
+    clearTimeout(retry);
   });
   const current = (start: number) => start === starts && !gone;
+  // A newer start and leaving the screen clear the wait, so a start that wakes is current.
+  const pause = (ms: number) =>
+    new Promise<void>((done) => {
+      retry = setTimeout(done, ms);
+    });
 
   /** The cards a plan chooses from, and what it leaves out. */
   const candidates = (cards: readonly Card[]) => {
@@ -116,95 +130,114 @@ export function Practice() {
     return { cards: [...cards, ...before], exclude: new Set(before.map((card) => card.id)) };
   };
 
-  /** Builds the session and reads its cards' items, then shows the first card. */
-  const prepare = async () => {
+  /**
+   * Builds the session and reads its cards' items, then shows the first card. Throws when a
+   * read fails; returns without a change once start `mine` is no longer the current one.
+   */
+  const prepare = async (mine: number) => {
+    const { topicId, ahead: early } = filter();
+    const inputs = await resolve(() => ({
+      settings: app.settings(),
+      estimate: app.practice.estimate(),
+      schedulers: app.practice.schedulers(),
+      due: early ? [] : app.practice.due(),
+      fresh: early ? [] : fresh(),
+    }));
+    if (!current(mine)) return;
+    // Today's time, which moves each minute, not the device clock: the plan is Today's.
+    const now = app.clock();
+    if (early && ahead === undefined) {
+      ahead = await cardsAhead(app.store, now, { topicId });
+      if (!current(mine)) return;
+    }
+    const { session: length } = inputs.settings;
+    const mode = early ? 'ahead' : 'due';
+    const input: PlanInput = {
+      ...candidates(early ? (ahead ?? []) : [...inputs.due, ...inputs.fresh]),
+      topicId,
+      now,
+      session: length,
+      estimate: inputs.estimate,
+      schedulers: inputs.schedulers,
+    };
+    let plan = buildPlan(input, mode);
+    // The plan used up a full page of new cards before the time or the new-card limit ran
+    // out: large sibling groups fill a page with few usable cards, so read on (architecture.md
+    // §3, reads). Today does not, so then the session has more new cards than Today showed.
+    let page: readonly Card[] = inputs.fresh;
+    for (let pages = 0; pages < MORE_PAGES; pages += 1) {
+      const last = page.at(-1);
+      if (last === undefined || page.length < NEW_CARDS_LIMIT || plan.end !== 'cards') break;
+      page = await newCardsAfter(app.store, last, { topicId, limit: NEW_CARDS_LIMIT });
+      if (!current(mine)) return;
+      input.cards = [...input.cards, ...page];
+      plan = buildPlan(input, mode);
+    }
+    const byId = new Map(input.cards.map((card) => [card.id, card]));
+    const chosen = plan.cards.flatMap((entry) => byId.get(entry.id) ?? []);
+    const items = await readItems(
+      app.store,
+      chosen.map((card) => card.itemId),
+    );
+    if (!current(mine)) return;
+    const byItem = new Map(items.map((item) => [item.id, item]));
+    // A card whose item was archived or cannot be read is left out; it stays due.
+    const turns = chosen.flatMap((card) => turnFor(card, byItem.get(card.itemId)) ?? []);
+    if (turns.length === 0) {
+      setPhase('empty');
+      return;
+    }
+    session = {
+      id: crypto.randomUUID(),
+      startedAt: app.now().getTime(),
+      lengthMs: length.minutes * 60_000,
+      schedulers: inputs.schedulers,
+      device: deviceKind(),
+      graded: 0,
+      saving: false,
+      stopped: false,
+    };
+    setQueue(turns);
+    setDone(0);
+    setGrades([]);
+    setSaving(null);
+    setPhase('running');
+  };
+
+  /**
+   * Starts a session: shows the loading state, then the first card. When a try fails, it tries
+   * again after each of the `retries` delays, then says it could not start.
+   */
+  const start = async (retries: readonly number[] = []) => {
+    if (gone) return;
     const mine = ++starts;
-    try {
-      const { topicId, ahead: early } = filter();
-      const inputs = await resolve(() => ({
-        settings: app.settings(),
-        estimate: app.practice.estimate(),
-        schedulers: app.practice.schedulers(),
-        due: early ? [] : app.practice.due(),
-        fresh: early ? [] : fresh(),
-      }));
-      if (!current(mine)) return;
-      // Today's time, which moves each minute, not the device clock: the plan is Today's.
-      const now = app.clock();
-      if (early && ahead === undefined) {
-        ahead = await cardsAhead(app.store, now, { topicId });
-        if (!current(mine)) return;
-      }
-      const { session: length } = inputs.settings;
-      const mode = early ? 'ahead' : 'due';
-      const input: PlanInput = {
-        ...candidates(early ? (ahead ?? []) : [...inputs.due, ...inputs.fresh]),
-        topicId,
-        now,
-        session: length,
-        estimate: inputs.estimate,
-        schedulers: inputs.schedulers,
-      };
-      let plan = buildPlan(input, mode);
-      // The plan used up a full page of new cards before the time or the new-card limit ran
-      // out: large sibling groups fill a page with few usable cards, so read on (architecture.md
-      // §3, reads). Today does not, so then the session has more new cards than Today showed.
-      let page: readonly Card[] = inputs.fresh;
-      for (let pages = 0; pages < MORE_PAGES; pages += 1) {
-        const last = page.at(-1);
-        if (last === undefined || page.length < NEW_CARDS_LIMIT || plan.end !== 'cards') break;
-        page = await newCardsAfter(app.store, last, { topicId, limit: NEW_CARDS_LIMIT });
-        if (!current(mine)) return;
-        input.cards = [...input.cards, ...page];
-        plan = buildPlan(input, mode);
-      }
-      const byId = new Map(input.cards.map((card) => [card.id, card]));
-      const chosen = plan.cards.flatMap((entry) => byId.get(entry.id) ?? []);
-      const items = await readItems(
-        app.store,
-        chosen.map((card) => card.itemId),
-      );
-      if (!current(mine)) return;
-      const byItem = new Map(items.map((item) => [item.id, item]));
-      // A card whose item was archived or cannot be read is left out; it stays due.
-      const turns = chosen.flatMap((card) => turnFor(card, byItem.get(card.itemId)) ?? []);
-      if (turns.length === 0) {
-        setPhase('empty');
+    clearTimeout(retry);
+    setPhase('loading');
+    for (let tries = 0; ; tries += 1) {
+      try {
+        await prepare(mine);
         return;
+      } catch (error) {
+        if (!current(mine)) return;
+        const delay = retries[tries];
+        if (delay === undefined) {
+          console.error('Orbit:', error);
+          setPhase('failed');
+          return;
+        }
+        await pause(delay);
       }
-      session = {
-        id: crypto.randomUUID(),
-        startedAt: app.now().getTime(),
-        lengthMs: length.minutes * 60_000,
-        schedulers: inputs.schedulers,
-        device: deviceKind(),
-        graded: 0,
-        saving: false,
-        stopped: false,
-      };
-      setQueue(turns);
-      setDone(0);
-      setGrades([]);
-      setSaving(null);
-      setPhase('running');
-    } catch (error) {
-      if (!current(mine)) return;
-      console.error('Orbit:', error);
-      setPhase('failed');
     }
   };
 
   /** Try again, and Practise more: a new session from what is left. */
-  const restart = () => {
-    setPhase('loading');
-    void prepare();
-  };
+  const restart = () => void start();
 
   // After the first render, outside it: the start waits for data, which a render must not.
   onSettled(() => {
     queueMicrotask(() => {
       setAnnouncing(true);
-      void prepare();
+      void start();
     });
   });
 
@@ -314,11 +347,14 @@ export function Practice() {
   // Offline, the lists wait for the server, so the start would wait without end. Say so at
   // once; the start goes on by itself when the connection returns.
   const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
-  // A start that failed while offline starts again when the connection returns.
+  // Back online, a start that waited or failed starts again, with a few more tries while
+  // Firestore reconnects.
   createEffect(
-    () => ({ online: app.online(), failed: phase() === 'failed' }),
+    () => ({ online: app.online(), waiting: phase() === 'loading' || phase() === 'failed' }),
     (now, before) => {
-      if (now.online && now.failed && before?.online === false) queueMicrotask(restart);
+      if (now.online && now.waiting && before?.online === false) {
+        queueMicrotask(() => void start(RECONNECT_DELAYS));
+      }
     },
   );
 

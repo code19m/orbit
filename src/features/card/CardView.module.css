@@ -230,11 +230,20 @@
   gap: var(--space-2);
 }
 
+/* The member's words, then an action such as "Learn this too" at the end of the row. */
 .familyMember {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.familyText {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: var(--space-2);
+  min-width: 0;
 }
 
 .familyTerm {
@@ -244,6 +253,11 @@
 .familyNote {
   color: var(--color-ink-2);
   font-size: var(--text-small);
+}
+
+.familyHint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
 }
 
 .lead {
@@ -343,4 +357,23 @@
 .explanation {
   color: var(--color-ink-2);
   font-size: var(--text-small);
+}
+
+/*
+ * A part the AI just changed (Change the card): a soft wash that reaches a little past the
+ * text, drawn with a shadow so nothing moves. It stays until the learner's next edit.
+ */
+.changed {
+  border-radius: var(--radius-sm);
+  background-color: var(--color-highlight);
+  box-shadow: 0 0 0 var(--space-1) var(--color-highlight);
+  animation: changed-in var(--duration-slow) var(--ease-smooth-out);
+}
+
+/* The wash fades in; with reduced motion the token makes it a short fade. */
+@keyframes changed-in {
+  from {
+    background-color: transparent;
+    box-shadow: 0 0 0 var(--space-1) transparent;
+  }
 }

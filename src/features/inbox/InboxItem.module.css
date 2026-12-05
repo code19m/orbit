@@ -18,6 +18,15 @@
   gap: var(--space-2-5);
 }
 
+/* The section's name, with Edit card or Done at the end, as in the capture above. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--size-touch);
+}
+
 .label {
   color: var(--color-ink-2);
   font-size: var(--text-small);
@@ -102,4 +111,32 @@
 .hint {
   color: var(--color-ink-2);
   font-size: var(--text-meta);
+}
+
+/* The AI's offer to split a question: a calm notice under the card, like the one above it. */
+.split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--color-accent-soft);
+  animation: notice-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+.splitTitle {
+  font-weight: var(--weight-semibold);
+}
+
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  padding-inline-start: var(--space-5);
+  list-style: decimal;
+}
+
+.part::marker {
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
 }

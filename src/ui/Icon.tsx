@@ -162,6 +162,14 @@ const ICONS = {
     </>
   ),
   sparkle: () => <path d="M12 3.5 13.9 9l5.6 2-5.6 2L12 18.5 10.1 13l-5.6-2 5.6-2Z" />,
+  split: () => (
+    <>
+      <path d="M16 3h5v5" />
+      <path d="M8 3H3v5" />
+      <path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" />
+      <path d="m15 9 6-6" />
+    </>
+  ),
   stop: () => <rect x="6" y="6" width="12" height="12" rx="2" />,
   tag: () => (
     <>

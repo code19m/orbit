@@ -11,6 +11,51 @@ import { ITEM_KINDS, LEVELS, LIMITS } from './model';
  * Minimums are what practice needs; the prompts ask for more (for example 3–5 examples).
  */
 
+/**
+ * Lengths of card text, in characters, shared by the schemas below and the card editor.
+ * Several fields share a limit: every sentence (an example, a mistake, a gap sentence) is 300.
+ */
+export const TEXT_LIMITS = {
+  term: 120,
+  ipa: 80,
+  register: 40,
+  partOfSpeech: 30,
+  definition: 300,
+  equivalent: 120,
+  equivalentNote: 200,
+  sentence: 300,
+  gapAnswer: 120,
+  relatedNote: 200,
+  notes: 4000,
+  title: 120,
+  rule: 800,
+  pattern: 200,
+  grammarTranslation: 400,
+  prompt: 300,
+  promptAnswer: 300,
+  explanation: 400,
+  question: 500,
+  summary: 600,
+  keyPoint: 400,
+  example: 2000,
+} as const;
+
+/** How many entries each list of card content holds. */
+export const LIST_LIMITS = {
+  senses: { min: 1, max: 2 },
+  examples: { min: 1, max: 8 },
+  gaps: { min: 1, max: 10 },
+  alternatives: { min: 0, max: 5 },
+  family: { min: 0, max: 12 },
+  mistakes: { min: 0, max: 5 },
+  prompts: { min: 1, max: 10 },
+  keyPoints: { min: 1, max: 8 },
+  split: { min: 0, max: 6 },
+} as const;
+
+const MAX = TEXT_LIMITS;
+const SIZE = LIST_LIMITS;
+
 /** Trimmed, non-empty text of at most `max` characters. */
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(max));
 
@@ -34,11 +79,11 @@ function valid<T extends v.GenericSchema>(schema: T, values: readonly unknown[])
  * A list of the valid items, cut to `max`. A missing list is empty. It fails only when fewer
  * than `min` valid items are left, so one bad example costs that example, not the draft.
  */
-const list = <T extends v.GenericSchema>(item: T, min: number, max: number) =>
+const list = <S extends v.GenericSchema>(item: S, size: { min: number; max: number }) =>
   v.pipe(
     v.nullish(v.array(v.unknown()), () => []),
-    v.transform((items) => valid(item, items).slice(0, max)),
-    v.minLength(min),
+    v.transform((items) => valid(item, items).slice(0, size.max)),
+    v.minLength(size.min),
   );
 
 /** ISO 639 language code, for example "uz" or "ru". */
@@ -70,85 +115,93 @@ const byLanguage = <T extends v.GenericSchema>(value: T) =>
 /** The marker for the missing word in a fill-the-gap sentence. */
 export const GAP = '___';
 
+/**
+ * A gap sentence with its gap written as one {@link GAP} marker: models and learners write the
+ * gap with any number of underscores.
+ */
+export const markGap = (sentence: string) => sentence.replace(/_{2,}/g, GAP);
+
+/** True when the sentence, gap marked, has exactly one gap. */
+export const hasOneGap = (sentence: string) => markGap(sentence).split(GAP).length === 2;
+
 const EquivalentSchema = v.object({
   /** Closest equivalent in that language. */
-  text: text(120),
+  text: text(MAX.equivalent),
   /** One line on where the meanings differ. */
-  note: optionalText(200),
+  note: optionalText(MAX.equivalentNote),
 });
 
 const SenseSchema = v.object({
-  partOfSpeech: text(30),
+  partOfSpeech: text(MAX.partOfSpeech),
   /** Simple English definition. */
-  definition: text(300),
+  definition: text(MAX.definition),
   translations: byLanguage(EquivalentSchema),
 });
 
 const GapSchema = v.object({
   sentence: v.pipe(
     v.string(),
-    // Models write the gap with any number of underscores; store exactly one marker.
-    v.transform((sentence) => sentence.replace(/_{2,}/g, GAP)),
-    text(300),
-    v.check((sentence) => sentence.split(GAP).length === 2, `The sentence needs one ${GAP} gap.`),
+    v.transform(markGap),
+    text(MAX.sentence),
+    v.check(hasOneGap, `The sentence needs one ${GAP} gap.`),
   ),
-  answer: text(120),
+  answer: text(MAX.gapAnswer),
   /** Other answers that are also correct, for example a different tense. */
-  alternatives: list(text(120), 0, 5),
+  alternatives: list(text(MAX.gapAnswer), SIZE.alternatives),
 });
 
 const RelatedSchema = v.object({
-  term: text(120),
-  note: optionalText(200),
+  term: text(MAX.term),
+  note: optionalText(MAX.relatedNote),
 });
 
-const notes = optionalText(4000);
+const notes = optionalText(MAX.notes);
 
 export const VocabContentSchema = v.object({
-  term: text(120),
-  ipa: v.object({ us: text(80), uk: text(80) }),
+  term: text(MAX.term),
+  ipa: v.object({ us: text(MAX.ipa), uk: text(MAX.ipa) }),
   /** For example "formal" or "informal"; absent when neutral. */
-  register: optionalText(40),
-  senses: list(SenseSchema, 1, 2),
-  examples: list(text(300), 1, 8),
-  gaps: list(GapSchema, 1, 10),
+  register: optionalText(MAX.register),
+  senses: list(SenseSchema, SIZE.senses),
+  examples: list(text(MAX.sentence), SIZE.examples),
+  gaps: list(GapSchema, SIZE.gaps),
   /** Word family and set phrases, each a candidate for "Learn this too". */
-  family: list(RelatedSchema, 0, 12),
+  family: list(RelatedSchema, SIZE.family),
   /** Typical mistakes and look-alikes. */
-  mistakes: list(text(300), 0, 5),
+  mistakes: list(text(MAX.sentence), SIZE.mistakes),
   notes,
 });
 export type VocabContent = v.InferOutput<typeof VocabContentSchema>;
 export type Gap = v.InferOutput<typeof GapSchema>;
 
 const PracticePromptSchema = v.object({
-  prompt: text(300),
-  answer: text(300),
-  explanation: text(400),
+  prompt: text(MAX.prompt),
+  answer: text(MAX.promptAnswer),
+  explanation: text(MAX.explanation),
 });
 export type PracticePrompt = v.InferOutput<typeof PracticePromptSchema>;
 
 export const GrammarContentSchema = v.object({
-  title: text(120),
+  title: text(MAX.title),
   /** The rule in plain words. */
-  rule: text(800),
-  pattern: text(200),
-  examples: list(text(300), 1, 8),
-  mistakes: list(text(300), 0, 5),
+  rule: text(MAX.rule),
+  pattern: text(MAX.pattern),
+  examples: list(text(MAX.sentence), SIZE.examples),
+  mistakes: list(text(MAX.sentence), SIZE.mistakes),
   /** How each translation language expresses the same idea. */
-  translations: byLanguage(text(400)),
-  prompts: list(PracticePromptSchema, 1, 10),
+  translations: byLanguage(text(MAX.grammarTranslation)),
+  prompts: list(PracticePromptSchema, SIZE.prompts),
   notes,
 });
 export type GrammarContent = v.InferOutput<typeof GrammarContentSchema>;
 
 export const QuestionContentSchema = v.object({
-  question: text(500),
+  question: text(MAX.question),
   /** A one or two sentence answer. */
-  summary: text(600),
-  keyPoints: list(text(400), 1, 8),
+  summary: text(MAX.summary),
+  keyPoints: list(text(MAX.keyPoint), SIZE.keyPoints),
   example: v.pipe(
-    v.nullish(v.object({ text: text(2000), code: v.optional(v.boolean(), false) })),
+    v.nullish(v.object({ text: text(MAX.example), code: v.optional(v.boolean(), false) })),
     v.transform((example) => example ?? undefined),
   ),
   notes,
@@ -164,7 +217,7 @@ export const CONTENT_SCHEMAS = {
 export type Content = VocabContent | GrammarContent | QuestionContent;
 
 const level = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.picklist(LEVELS));
-const topics = list(text(LIMITS.topicName), 0, 3);
+const topics = list(text(LIMITS.topicName), { min: 0, max: 3 });
 
 /** The AI's draft: the detected kind, its content, a suggested level and topics. */
 export const ProposalSchema = v.variant('kind', [
@@ -177,7 +230,7 @@ export const ProposalSchema = v.variant('kind', [
     topics,
     /** Set when the question asks several things: one question per part. */
     split: v.pipe(
-      list(text(500), 0, 6),
+      list(text(MAX.question), SIZE.split),
       v.transform((parts) => (parts.length >= 2 ? parts : undefined)),
     ),
   }),

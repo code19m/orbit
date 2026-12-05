@@ -1,18 +1,21 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen, within } from '@testing-library/dom';
+import { fireEvent, screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AiClient } from '~/ai/client';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { type AiClient, AiError } from '~/ai/client';
 import {
   approveItem,
+  captureRelated,
   DraftChangedError,
   discardItem,
   editCapture,
   NotInInboxError,
+  newItemId,
   redraft,
   restoreItem,
   setKind,
+  splitItem,
 } from '~/data/items';
 import type { Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
@@ -33,17 +36,22 @@ vi.mock('~/data/items', async (original) => ({
   // The real error classes: the screen tells them apart.
   ...(await original<typeof import('~/data/items')>()),
   approveItem: vi.fn(),
+  captureRelated: vi.fn(),
   discardItem: vi.fn(),
   editCapture: vi.fn(),
+  newItemId: vi.fn(),
   redraft: vi.fn(),
   restoreItem: vi.fn(),
   setKind: vi.fn(),
+  splitItem: vi.fn(),
 }));
 
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const STORE = {} as UserStore;
+/** The AI calls this screen makes; each test says what they return. */
+const AI = { ask: vi.fn<AiClient['ask']>(), refine: vi.fn<AiClient['refine']>() };
 const TOPICS: Topic[] = [{ id: 't-work', name: 'Work', createdAt: NOW }];
 
 const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master', topics: ['Words'] };
@@ -72,7 +80,7 @@ function item(id: string, draft: Partial<Draft> = {}, change: Partial<Item> = {}
   } as Item;
 }
 
-const ready = (id: string, change: Partial<Item> = {}, proposal = PROPOSAL) =>
+const ready = (id: string, change: Partial<Item> = {}, proposal: Proposal = PROPOSAL) =>
   item(id, { state: 'ready', revision: 3, proposal }, change);
 
 interface Start {
@@ -109,7 +117,7 @@ function setup(start: Start = {}) {
         voices: () => ({ us: undefined, uk: undefined }),
         setVoice: () => {},
       } as DevicePrefs,
-      ai: {} as AiClient,
+      ai: AI as unknown as AiClient,
       settings: () => DEFAULT_SETTINGS,
       topics: () => TOPICS,
       inbox: start.loading ? loaded : inbox,
@@ -152,7 +160,7 @@ function deferred() {
 const approveButton = () => screen.findByRole('button', { name: 'Approve' });
 /** Text on screen, not its copy in the screen reader's live region. */
 const findShown = (text: string) =>
-  screen.findByText(text, { ignore: '.visually-hidden, script, style' });
+  screen.findByText(text, { ignore: '.visually-hidden, .visually-hidden *, script, style' });
 const pressKey = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
   target.dispatchEvent(
     new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
@@ -183,6 +191,32 @@ const announced = () =>
     .map((region) => region.textContent ?? '')
     .filter((text) => text !== '');
 
+/**
+ * Browsers move focus to the page when the focused control turns disabled (the focus fixup
+ * rule); jsdom keeps it there. This does what the browser does, for the rest of the test.
+ */
+function blurWhenDisabled() {
+  const observer = new MutationObserver(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.matches(':disabled')) active.blur();
+  });
+  observer.observe(document.body, {
+    attributes: true,
+    attributeFilter: ['disabled'],
+    subtree: true,
+  });
+  onTestFinished(() => observer.disconnect());
+}
+
+/** The message a field or a list's message says, as a screen reader hears it there. */
+function messageAt(element: Element | null): string | undefined {
+  if (element?.hasAttribute('data-issue')) return element.textContent ?? undefined;
+  return (element?.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .map((id) => document.getElementById(id)?.textContent ?? '')
+    .join('');
+}
+
 const backToInboxFocused = () =>
   vi.waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Inbox' })),
@@ -191,6 +225,9 @@ const backToInboxFocused = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
+  vi.mocked(captureRelated).mockResolvedValue();
+  let ids = 0;
+  vi.mocked(newItemId).mockImplementation(() => `new-${++ids}`);
   vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(editCapture).mockResolvedValue();
   vi.mocked(redraft).mockResolvedValue();
@@ -292,6 +329,13 @@ describe('Inbox item: reading', () => {
     expect(screen.getByText('Could not reach the AI. Check your connection.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(vi.mocked(redraft)).toHaveBeenCalledWith(STORE, 'a', NOW);
+
+    // Try again goes with the failed draft. With no notice to read, focus goes to the heading.
+    snapshot([item('a', { state: 'generating' })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Draft' })),
+    );
   });
 
   it('says when the item is not in the Inbox, or was handled on another device', async () => {
@@ -702,5 +746,759 @@ describe('Inbox item: changes', () => {
     expect(
       await screen.findByText('Could not undo. You can restore the item in the Library.'),
     ).toBeTruthy();
+  });
+});
+
+describe('Inbox item: editing the card', () => {
+  /** The card's own term field: related words have a "Word or phrase" field too. */
+  const termField = () =>
+    screen.getAllByRole('textbox', { name: 'Word or phrase' })[0] as HTMLInputElement;
+
+  it('edits the card in place, and Approve saves the card as edited', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    // The learner starts in the first field.
+    await vi.waitFor(() => expect(document.activeElement).toBe(termField()));
+    expect(screen.getByText('Your changes are saved when you approve.')).toBeTruthy();
+    await user.type(termField(), ' ');
+    await user.type(screen.getByRole('textbox', { name: 'Example 1' }), ' Always.');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    // The card reads as edited; focus is back on Edit card.
+    const example = 'She keeps meticulous notes of every experiment. Always.';
+    expect(screen.getByText(example)).toBeTruthy();
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit card' })),
+    );
+    expect(screen.getByText('Your changes are saved when you approve.')).toBeTruthy();
+
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
+      STORE,
+      'a',
+      expect.objectContaining({
+        // Tidied: the space typed after the term is not kept.
+        approved: { kind: 'vocab', content: { ...VOCAB, examples: [example] } },
+        revision: 3,
+      }),
+      DEFAULT_SETTINGS.retention,
+      schedulers,
+      NOW,
+    );
+  });
+
+  it('blocks Approve while the card needs a change, and says what to fix', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.clear(termField());
+
+    expect(termField().getAttribute('aria-invalid')).toBe('true');
+    const approve = (await approveButton()) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(screen.getByText('Fix the card first. Write the word or phrase.')).toBeTruthy();
+    expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+
+    // Done keeps the fields open and goes to the field to fix.
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(document.activeElement).toBe(termField());
+
+    await user.type(termField(), 'meticulous');
+    expect(approve.disabled).toBe(false);
+    pressKey('Enter', { ctrlKey: true }, termField());
+    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalled());
+  });
+
+  it.each<{ name: string; content: Proposal['content'] }>([
+    {
+      name: 'register before pronunciation',
+      content: { ...VOCAB, register: 'r'.repeat(41), ipa: { ...VOCAB.ipa, us: '' } },
+    },
+    {
+      name: 'word family before practice sentences',
+      content: {
+        ...VOCAB,
+        gaps: [{ sentence: 'He is careful.', answer: 'meticulous', alternatives: [] }],
+        family: [{ term: '', note: 'adverb' }],
+      },
+    },
+    {
+      // Stored Russian first; the learner's order puts Uzbek first.
+      name: 'languages in the learner’s order',
+      content: {
+        ...VOCAB,
+        senses: [
+          {
+            ...(VOCAB.senses[0] as (typeof VOCAB.senses)[number]),
+            translations: {
+              ru: { text: '', note: 'Said of people.' },
+              uz: { text: 'sinchkov', note: 'n'.repeat(201) },
+            },
+          },
+        ],
+      },
+    },
+  ])('names in the hint the field that Done goes to: $name', async ({ content }) => {
+    const proposal = { ...PROPOSAL, content } as Proposal;
+    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+
+    const hint = (await screen.findByText(/^Fix the card first\. /)).textContent;
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(hint).toBe(`Fix the card first. ${messageAt(document.activeElement)}`);
+  });
+
+  it('puts focus back in the field after ⌘/Ctrl+Enter, when approving fails', async () => {
+    blurWhenDisabled();
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const saving = deferred();
+    const savingAgain = deferred();
+    vi.mocked(approveItem)
+      .mockReturnValueOnce(saving.promise)
+      .mockReturnValueOnce(savingAgain.promise);
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    const example = screen.getByRole('textbox', { name: 'Example 1' }) as HTMLInputElement;
+    await user.type(example, ' Always.');
+
+    pressKey('Enter', { ctrlKey: true }, example);
+    // The fields wait while the card is saved, which takes focus from the one in use.
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+    saving.fail(new Error('offline'));
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(document.activeElement).toBe(example);
+
+    // Focus that the learner moved elsewhere meanwhile, such as to the draft's heading, stays.
+    pressKey('Enter', { ctrlKey: true }, example);
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+    const heading = screen.getByRole('heading', { name: 'Draft' });
+    heading.focus();
+    savingAgain.fail(new Error('offline'));
+    await vi.waitFor(() => expect(example.disabled).toBe(false));
+    expect(document.activeElement).toBe(heading);
+  });
+
+  it('takes focus to the notice when a new draft closes the field the learner approved from', async () => {
+    blurWhenDisabled();
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    vi.mocked(approveItem).mockReturnValueOnce(deferred().promise);
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    const example = screen.getByRole('textbox', { name: 'Example 1' });
+    await user.type(example, ' Always.');
+    pressKey('Enter', { ctrlKey: true }, example);
+    // Turned off while the card is saved, the field sends focus to the page: still its focus.
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
+
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        'This item changed on another device. Check the new draft.',
+      ),
+    );
+  });
+
+  it('keeps Done waiting while the AI changes the card', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return { ...PROPOSAL, content: { ...VOCAB, term: 'careful' } };
+    });
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.type(screen.getByRole('textbox', { name: /Ask about this card/ }), 'Simpler');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    // Edit card is off meanwhile: closing the fields now would leave focus nowhere.
+    const done = screen.getByRole('button', { name: 'Done' }) as HTMLButtonElement;
+    expect(done.disabled).toBe(true);
+    changing.settle();
+    expect(await screen.findByRole('heading', { name: 'Changed: careful' })).toBeTruthy();
+  });
+
+  it('drops the edits when a new draft arrives, and takes focus to the notice', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.type(termField(), 'ly');
+
+    // Chromium reports the focus leaving the field as it removes it; jsdom reports nothing.
+    termField().dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+    expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
+    // The field being typed in went with the edits: focus lands on what happened.
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe(
+        'This item changed on another device. Check the new draft.',
+      ),
+    );
+  });
+
+  it('leaves focus where the learner put it when a new draft arrives', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    await user.type(termField(), 'ly');
+    const composer = screen.getByRole('textbox', { name: /Ask about this card/ });
+    await user.click(composer);
+
+    // In the composer, away from the fields that the new draft closes.
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(document.activeElement).toBe(composer);
+
+    // On the page, where the learner put it after Edit card, which the card written again takes.
+    const editCard = screen.getByRole('button', { name: 'Edit card' });
+    editCard.focus();
+    editCard.blur();
+    // The learner's move and the new draft are separate events.
+    await new Promise((done) => setTimeout(done, 0));
+    snapshot([item('a', { state: 'generating', revision: 5 })]);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 0));
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
+describe('Inbox item: Ask the AI', () => {
+  const composer = () =>
+    screen.getByRole('textbox', { name: 'Ask about this card, or ask for a change' });
+  const thread = () => screen.getByRole('list', { name: 'Questions and changes' });
+  const CHANGED_CARD = 'The card was changed. The changed parts are highlighted.';
+
+  it('asks with ⌘/Ctrl+Enter, not approving; the answer can be added to the notes', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    AI.ask.mockResolvedValue('It describes care with details.');
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    pressKey('Enter', { ctrlKey: true }, composer());
+
+    expect(AI.ask).toHaveBeenCalledWith(
+      { kind: 'vocab', content: VOCAB, question: 'Why?' },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(await findShown('It describes care with details.')).toBeTruthy();
+    expect((composer() as HTMLTextAreaElement).value).toBe('');
+    expect(within(thread()).getByText('Why?')).toBeTruthy();
+    expect(announced()).toContain('It describes care with details.');
+
+    await user.click(screen.getByRole('button', { name: 'Add to notes' }));
+    expect(await findShown('Added to notes.')).toBeTruthy();
+    expect(document.activeElement).toBe(composer());
+    expect(screen.getByRole('heading', { name: 'Notes' })).toBeTruthy();
+
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem).mock.calls[0]?.[2].approved).toEqual({
+      kind: 'vocab',
+      content: { ...VOCAB, notes: 'It describes care with details.' },
+    });
+  });
+
+  it('changes the card: Approve waits meanwhile, and the changed parts stay marked until an edit', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    const changed: Proposal = {
+      ...PROPOSAL,
+      content: { ...VOCAB, examples: [...VOCAB.examples, 'Her plans were meticulous.'] },
+    };
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return changed;
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'More');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    expect(AI.refine).toHaveBeenCalledWith(
+      {
+        languages: DEFAULT_SETTINGS.translationLanguages,
+        aboutMe: DEFAULT_SETTINGS.aboutMe,
+        proposal: { ...PROPOSAL, split: undefined },
+        request: 'More',
+        topics: ['Work'],
+      },
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(within(thread()).getByText('Changing the card')).toBeTruthy();
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('The AI is changing the card.')).toBeTruthy();
+    const editCard = screen.getByRole('button', { name: 'Edit card' }) as HTMLButtonElement;
+    expect(editCard.disabled).toBe(true);
+
+    changing.settle();
+    expect(await findShown(CHANGED_CARD)).toBeTruthy();
+    // Only the new example is marked.
+    const marked = screen.getAllByText('Changed:', { selector: '.visually-hidden' });
+    expect(marked.map((mark) => mark.closest('li')?.textContent)).toEqual([
+      'Changed: Her plans were meticulous.',
+    ]);
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(false);
+
+    // The next edit ends the marks.
+    await user.click(editCard);
+    await user.type(screen.getByRole('textbox', { name: 'Example 1' }), ' ');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByText('Changed:', { selector: '.visually-hidden' })).toBeNull();
+    expect(screen.getByText('Her plans were meticulous.')).toBeTruthy();
+  });
+
+  it('says why the AI failed, every time, and Try again asks again', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const QUOTA = 'The AI has reached its limit for now. Try again in a few minutes.';
+    AI.ask
+      .mockRejectedValueOnce(new AiError('quota'))
+      .mockRejectedValueOnce(new AiError('quota'))
+      .mockResolvedValueOnce('Because.');
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(await findShown(QUOTA)).toBeTruthy();
+    const news = () => screen.getByText(QUOTA, { selector: '.visually-hidden[role="status"] *' });
+    const first = news();
+
+    // The same words again are news again: a live region reads only what changes in it.
+    await user.click(within(thread()).getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(news()).not.toBe(first));
+
+    await user.click(within(thread()).getByRole('button', { name: 'Try again' }));
+    expect(await findShown('Because.')).toBeTruthy();
+    expect(AI.ask).toHaveBeenCalledTimes(3);
+  });
+
+  it('starts nothing while the card is approved: the composer and Try again wait', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+    AI.refine.mockRejectedValueOnce(new AiError('quota'));
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'More');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+    const retry = await within(thread()).findByRole('button', { name: 'Try again' });
+    await user.click(await approveButton());
+
+    expect((composer() as HTMLTextAreaElement).disabled).toBe(true);
+    expect((retry as HTMLButtonElement).disabled).toBe(true);
+    saving.fail(new Error('offline'));
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect((retry as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('changes the card as tidied for approval, and closes its fields to show the marks', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    AI.refine.mockResolvedValue({ ...PROPOSAL, content: { ...VOCAB, term: 'careful' } });
+    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
+    // A row added and left blank is not part of the card.
+    await user.click(screen.getByRole('button', { name: 'Add an example' }));
+
+    await user.type(composer(), 'Simpler');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    expect(AI.refine.mock.calls[0]?.[0].proposal.content).toEqual(VOCAB);
+    expect(await screen.findByRole('heading', { name: 'Changed: careful' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
+  });
+
+  it('refuses a change that comes back as another kind of card', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    AI.refine.mockResolvedValue({
+      ...PROPOSAL,
+      kind: 'question',
+      content: QUESTION,
+      split: undefined,
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Shorter');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    expect(await findShown("The AI's answer was not usable. Try again.")).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
+  });
+
+  it('adds an answer to the notes only while the AI is not changing the card', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    AI.ask.mockResolvedValue('Because.');
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return { ...PROPOSAL, content: { ...VOCAB, examples: ['A new one.'] } };
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const add = await screen.findByRole('button', { name: 'Add to notes' });
+    await user.type(composer(), 'Shorter');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    // The change would replace the card as it was when it started, and the note with it.
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    changing.settle();
+    expect(await findShown(CHANGED_CARD)).toBeTruthy();
+    await user.click(add);
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem).mock.calls[0]?.[2].approved.content).toMatchObject({
+      examples: ['A new one.'],
+      notes: 'Because.',
+    });
+  });
+
+  it('stops a request and gives its words back; a new draft stops a change', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const waiting = deferred();
+    AI.ask.mockImplementation(async () => {
+      await waiting.promise;
+      return 'Too late.';
+    });
+    AI.refine.mockImplementation(async () => {
+      await waiting.promise;
+      return { ...PROPOSAL, content: { ...VOCAB, term: 'late' } };
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.click(within(thread()).getByRole('button', { name: 'Stop' }));
+    expect(screen.queryByRole('list', { name: 'Questions and changes' })).toBeNull();
+    expect((composer() as HTMLTextAreaElement).value).toBe('Why?');
+    expect(document.activeElement).toBe(composer());
+
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+    waiting.settle();
+    // Let both stopped requests finish before looking.
+    await new Promise((done) => setTimeout(done, 0));
+    flush();
+
+    expect(screen.getByRole('heading', { name: 'regard' })).toBeTruthy();
+    expect((composer() as HTMLTextAreaElement).value).toBe('Why?');
+    expect(screen.queryByText('Too late.')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'late' })).toBeNull();
+    expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
+  });
+
+  it('keeps the learner’s words in the thread when they wrote new ones before Stop', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    AI.ask.mockImplementation(() => new Promise(() => {}));
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.type(composer(), 'And how?');
+    await user.click(within(thread()).getByRole('button', { name: 'Stop' }));
+
+    expect((composer() as HTMLTextAreaElement).value).toBe('And how?');
+    const turn = within(thread()).getByRole('listitem');
+    expect(turn.textContent).toContain('Why?');
+    expect(turn.textContent).toContain('Stopped.');
+  });
+
+  it('does not let a stopped request end the one asked after it', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const first = deferred();
+    AI.ask
+      .mockImplementationOnce(async () => {
+        await first.promise;
+        return 'Too late.';
+      })
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    await user.click(within(thread()).getByRole('button', { name: 'Stop' }));
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    first.settle();
+    await new Promise((done) => setTimeout(done, 0));
+    flush();
+
+    // The second request still runs: one at a time, with its Stop, and no stray answer.
+    expect(within(thread()).getByText('Writing the answer')).toBeTruthy();
+    expect(within(thread()).getByRole('button', { name: 'Stop' })).toBeTruthy();
+    expect(screen.queryByText('Too late.')).toBeNull();
+  });
+
+  it('stops a running request when the learner leaves the screen', async () => {
+    const { history } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    let signal: AbortSignal | undefined;
+    AI.ask.mockImplementation((_question, options) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(signal?.aborted).toBe(false);
+    history.set({ value: '/inbox' });
+
+    await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+  });
+
+  it('waits for a connection, and asks for changes only to a card that passes its checks', async () => {
+    const { setOnline } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Edit card' }));
+    await user.clear(screen.getAllByRole('textbox', { name: 'Word or phrase' })[0] as HTMLElement);
+
+    const ask = screen.getByRole('button', { name: 'Ask' }) as HTMLButtonElement;
+    const change = screen.getByRole('button', { name: 'Change the card' }) as HTMLButtonElement;
+    expect(ask.disabled).toBe(false);
+    expect(change.disabled).toBe(true);
+    expect(screen.getByText('Fix the card first to ask for a change.')).toBeTruthy();
+
+    setOnline(false);
+    flush();
+    expect(ask.disabled).toBe(true);
+    expect(screen.getByText('No connection. Asking the AI needs the internet.')).toBeTruthy();
+    pressKey('Enter', { ctrlKey: true }, composer());
+    expect(AI.ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('Inbox item: word family', () => {
+  const MEMBERS = [{ term: 'meticulously', note: 'adverb' }, { term: 'meticulousness' }];
+  const FAMILY: Proposal = { ...PROPOSAL, content: { ...VOCAB, family: MEMBERS } };
+  const learnToo = (term: string) =>
+    screen.getByRole('button', { name: `Learn this too: ${term}` });
+
+  it('captures the marked members as Inbox items once the card is approved', async () => {
+    const { history } = setup({ inbox: [ready('a', {}, FAMILY), ready('b')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulousness' }));
+    expect(learnToo('meticulousness').getAttribute('aria-pressed')).toBe('true');
+    expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
+    expect(
+      screen.getByText('Learn this too adds the word to your Inbox when you approve.'),
+    ).toBeTruthy();
+
+    await user.click(await approveButton());
+    // Not before the card is approved, and the marks wait meanwhile.
+    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
+    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(true);
+    saving.settle();
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
+    expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
+      STORE,
+      expect.objectContaining({ id: 'a', siblingKey: 'a' }),
+      [{ id: 'new-1', term: 'meticulousness' }],
+      NOW,
+    );
+    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+  });
+
+  it('leaves out a member the learner removed, and captures nothing when approving fails', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
+    await user.click(learnToo('meticulousness'));
+
+    await user.click(screen.getByRole('button', { name: 'Edit card' }));
+    await user.click(screen.getByRole('button', { name: 'Remove Related word 1' }));
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    vi.mocked(approveItem).mockRejectedValueOnce(new Error('offline'));
+    await user.click(await approveButton());
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
+
+    await user.click(await approveButton());
+    await vi.waitFor(() =>
+      expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
+        STORE,
+        expect.anything(),
+        [{ id: expect.any(String), term: 'meticulousness' }],
+        NOW,
+      ),
+    );
+  });
+
+  it('says when the members could not be added; Try again adds them under the same ids', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    vi.mocked(captureRelated).mockRejectedValueOnce(new Error('unavailable'));
+
+    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
+    await user.click(learnToo('meticulousness'));
+    await user.click(await approveButton());
+
+    expect(await screen.findByText('Could not add the related words to your Inbox.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Added 2 related words to your Inbox.')).toBeTruthy();
+
+    // The first try may have been saved with its answer lost: the same ids save nothing twice.
+    const calls = vi.mocked(captureRelated).mock.calls.map((call) => call[2]);
+    const related = [
+      { id: 'new-1', term: 'meticulously' },
+      { id: 'new-2', term: 'meticulousness' },
+    ];
+    expect(calls).toEqual([related, related]);
+  });
+
+  it('keeps focus on Learn this too when an Inbox update brings new objects', async () => {
+    const { snapshot } = setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const chip = await screen.findByRole('button', { name: 'Learn this too: meticulously' });
+    chip.focus();
+
+    // The listener parses every item again: the same draft arrives as new objects.
+    snapshot([ready('a', {}, structuredClone(FAMILY))]);
+
+    expect(document.activeElement).toBe(chip);
+  });
+
+  it('waits while the AI changes the card, which draws the family again', async () => {
+    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return { ...FAMILY, content: { ...VOCAB, family: MEMBERS, term: 'careful' } };
+    });
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Simpler');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    // Focus on a member's row would go with it when the change lands.
+    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(true);
+    changing.settle();
+    expect(await screen.findByRole('heading', { name: 'Changed: careful' })).toBeTruthy();
+    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('forgets the marks when a new draft arrives', async () => {
+    const { snapshot } = setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Learn this too: meticulously' }),
+    );
+
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: FAMILY })]);
+    expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('Inbox item: split', () => {
+  const PARTS = ['What is batching?', 'What is a KV cache?'];
+  const SPLIT: Proposal = {
+    kind: 'question',
+    content: QUESTION,
+    level: 'recognize',
+    topics: [],
+    split: PARTS,
+  };
+  const OFFER = 'This asks several things. Learn them as separate questions?';
+  const part = (id: string, text: string) => item(id, {}, { kind: 'question', text });
+
+  it('replaces the question with one Inbox item per part, and opens the first', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('q', {}, SPLIT)] });
+    history.set({ value: '/inbox/q' });
+    const user = userEvent.setup();
+    const splitting = deferred();
+    vi.mocked(splitItem).mockImplementationOnce(async () => {
+      await splitting.promise;
+      return ['p1', 'p2'];
+    });
+
+    const offer = await screen.findByRole('region', { name: OFFER });
+    expect(
+      within(offer)
+        .getAllByRole('listitem')
+        .map((entry) => entry.textContent),
+    ).toEqual(PARTS);
+    await user.click(within(offer).getByRole('button', { name: 'Split' }));
+
+    expect(vi.mocked(splitItem)).toHaveBeenCalledWith(STORE, 'q', PARTS, 3, NOW);
+    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
+    splitting.settle();
+    expect(
+      await screen.findByText('Split into 2 questions. The AI is drafting their cards.'),
+    ).toBeTruthy();
+    // The parts arrive with the listener, which drops the question: this device did that.
+    // Until then the question is gone but still on screen, and Split stays busy.
+    expect(history.get()).toBe('/inbox/q');
+    const split = within(offer).getByRole('button', { name: 'Split' });
+    expect(split.getAttribute('aria-busy')).toBe('true');
+    await user.click(split);
+    expect(vi.mocked(splitItem)).toHaveBeenCalledTimes(1);
+    snapshot([part('p1', PARTS[0] as string), part('p2', PARTS[1] as string)]);
+
+    await vi.waitFor(() => expect(history.get()).toBe('/inbox/p1'));
+    expect(await screen.findByText('What is batching?')).toBeTruthy();
+    expect(screen.queryByText('This item was handled on another device.')).toBeNull();
+    // The question left the history with the Inbox.
+    history.back();
+    expect(history.get()).toBe('/inbox');
+  });
+
+  it('keeps the question when the draft changed meanwhile, and waits for a connection', async () => {
+    const { setOnline } = setup({ inbox: [ready('q', {}, SPLIT)], path: '/inbox/q' });
+    vi.mocked(splitItem).mockRejectedValueOnce(new DraftChangedError());
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Split' }));
+    expect(
+      await findShown('This item changed on another device. Check the new draft.'),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Split' }).getAttribute('aria-busy')).toBeNull();
+
+    setOnline(false);
+    flush();
+    expect((screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(screen.getByText('No connection. Splitting needs the internet.')).toBeTruthy();
+  });
+
+  it('waits while the capture is being edited, or the AI changes the card', async () => {
+    setup({ inbox: [ready('q', {}, SPLIT)], path: '/inbox/q' });
+    const user = userEvent.setup();
+    AI.refine.mockImplementation(() => new Promise(() => {}));
+    const split = () => screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement;
+
+    // Splitting would lose the capture text the learner is changing.
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(split().disabled).toBe(true);
+    const offer = screen.getByRole('region', { name: OFFER });
+    expect(within(offer).getByText('Save or cancel the edit first.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(split().disabled).toBe(false);
+
+    // A change sent this moment, before the screen shows it, also stops a split.
+    await user.type(screen.getByRole('textbox', { name: /Ask about this card/ }), 'Shorter');
+    fireEvent.click(screen.getByRole('button', { name: 'Change the card' }));
+    fireEvent.click(split());
+    expect(vi.mocked(splitItem)).not.toHaveBeenCalled();
+    flush();
+    expect(split().disabled).toBe(true);
+  });
+
+  it('offers no split for a question that asks one thing', async () => {
+    setup({ inbox: [ready('q', {}, { ...SPLIT, split: undefined })], path: '/inbox/q' });
+    expect(await screen.findByRole('heading', { name: QUESTION.question })).toBeTruthy();
+    expect(screen.queryByText(OFFER)).toBeNull();
   });
 });

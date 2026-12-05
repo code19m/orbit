@@ -18,7 +18,12 @@ const PLAY_FAILED = 'Could not play the word. Try again.';
  * The device's voice for the accent speaks at the learner's speed. A play button hides when
  * the device has no voice for its accent (architecture.md §8).
  */
-export function Pronunciation(props: { term: string; ipa: VocabContent['ipa'] }) {
+export function Pronunciation(props: {
+  term: string;
+  ipa: VocabContent['ipa'];
+  /** Highlighted as changed (CardView's `changed`). */
+  changed?: boolean | undefined;
+}) {
   const app = useApp();
   const voices = createVoices();
   const order = (): Accent[] => (app.settings().accent === 'uk' ? ['uk', 'us'] : ['us', 'uk']);
@@ -41,7 +46,10 @@ export function Pronunciation(props: { term: string; ipa: VocabContent['ipa'] })
   };
 
   return (
-    <ul class={styles.pronunciation} aria-label="Pronunciation">
+    <ul
+      class={[styles.pronunciation, props.changed && styles.changed]}
+      aria-label={props.changed ? 'Changed: Pronunciation' : 'Pronunciation'}
+    >
       <For each={order()}>
         {(accent) => (
           <li class={styles.accent}>

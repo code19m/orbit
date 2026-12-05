@@ -1,0 +1,76 @@
+/*
+ * The card's editable mode (screens.md §6, Edit in place). The same parts in the same order as
+ * the card view; the card's own gap (CardView.module.css) separates them.
+ */
+
+/* The card's head: term or title, and the fields that belong with it. */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* American and British pronunciation side by side where there is room. */
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+@media (min-width: 30rem) {
+  .pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ipa input {
+  font-family: var(--font-ipa);
+}
+
+.code textarea {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  white-space: pre;
+  overflow-x: auto;
+  tab-size: 2;
+}
+
+/* One language's equivalent and its note, as a pair under the meaning. */
+.language {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-3);
+  box-shadow: inset var(--border-width) 0 0 var(--color-border);
+}
+
+.practice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Other accepted answers: a small list inside a practice sentence. */
+.sublist {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sublabel {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+/* A message about a list as a whole, in the text field's error style. */
+.issue {
+  color: var(--color-danger);
+  font-size: var(--text-meta);
+  font-weight: var(--weight-medium);
+}
+
+.issue:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--radius-sm);
+}

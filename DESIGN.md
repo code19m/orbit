@@ -235,8 +235,12 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 - **Style:** white, 12 px corners, 48 px tall, 1 px hairline inset.
 - **Focus:** the inset grows to 2 px navy. With forced colours (Windows contrast themes), which drop shadows, a transparent outline shows in the system's colour instead.
-- **Error:** the inset turns red, the field is marked invalid, and the message replaces the hint below it.
+- **Error:** the inset turns red, the field is marked invalid, and the message replaces the hint below it. The message is announced when it shows, except for checks run as the learner types (the card editor, `announceError={false}`), which would talk over the typing: there the field has the message as its description, so a screen reader reads it with the field.
 - **Trailing slot:** for the microphone button that every text field offers.
+
+### List editor
+
+A list the learner edits, such as a card's examples. Each entry has its name ("Example 2") in small grey type, with compact **Move up**, **Move down** and **Remove** icon buttons on the same line, and its fields below; a hairline separates entries. **Add** is a small ghost button after the last entry. Remove hides at the fewest entries a list allows, and Add at the most. Each entry is a group named after it, so its fields read as "Example 2". An entry keeps its fields while it moves, and focus follows it: after a move, focus stays on the entry; after Remove, it goes to the entry that took its place (to its first field once the list is at its fewest and Remove is gone), else to Add; after Add, into the new entry's first field.
 
 ### Segmented control
 
@@ -274,6 +278,10 @@ One short sentence at the bottom (above the tab bar on phones), with at most one
 ### Shimmer and skeleton
 
 The AI-working state. **ShimmerText** sweeps a soft highlight across a status line ("Writing down what you said"). **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
+
+### Change highlight
+
+A part of a card that the AI just changed (Ask the AI, **Change the card**) gets a soft wash of `--color-highlight`, drawn with a shadow that reaches a little past the text, so nothing moves. It fades in (400 ms; a short fade with reduced motion), screen readers hear "Changed:" before the part, and it stays until the learner's next edit. A part that the next change marks again is drawn again, so it fades in again; an open disclosure stays open.
 
 ### Route line (signature)
 

@@ -1,6 +1,7 @@
 import type { Item } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
 import { draftStatus } from '~/domain/draft';
+import type { CardContent } from '~/domain/edit';
 import type { ItemKind } from '~/domain/model';
 import { AI_MESSAGES, draftErrorMessage } from '~/features/common';
 
@@ -37,4 +38,16 @@ export function draftView(item: Item, now: Date): DraftView {
 /** The kind once it is known: chosen by the learner, or found by the AI's draft. */
 export function knownKind(item: Item): ItemKind | null {
   return item.kind ?? item.draft.proposal?.kind ?? null;
+}
+
+/** A draft's content, with the kind it was drafted for. */
+export function contentOf(proposal: Proposal): CardContent {
+  switch (proposal.kind) {
+    case 'vocab':
+      return { kind: 'vocab', content: proposal.content };
+    case 'grammar':
+      return { kind: 'grammar', content: proposal.content };
+    case 'question':
+      return { kind: 'question', content: proposal.content };
+  }
 }

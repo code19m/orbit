@@ -1,0 +1,109 @@
+/*
+ * Ask the AI (screens.md §6, item step 3): a short thread of the learner's requests and the
+ * AI's replies, then the composer. The learner's words sit in a soft stone bubble at the end
+ * of the line; the AI's reply reads as plain text, like the card above it.
+ */
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.label {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: turn-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+/* A new turn rises a little into place; with reduced motion the distance is 0, a short fade. */
+@keyframes turn-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-small));
+  }
+}
+
+.request {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  white-space: pre-line;
+}
+
+/* The icon of a change sits on the first line of text. */
+.request svg {
+  flex-shrink: 0;
+  margin-top: calc((var(--leading-body) * var(--text-body) - var(--size-icon-small)) / 2);
+  color: var(--color-ink-2);
+}
+
+.reply {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.pending {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.answer {
+  white-space: pre-line;
+}
+
+/* The ghost button's text lines up with the reply above it. */
+.action {
+  margin-inline-start: calc(var(--space-3) * -1);
+}
+
+.done {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+.note {
+  color: var(--color-ink-2);
+}
+
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.hint {
+  color: var(--color-ink-2);
+  font-size: var(--text-meta);
+}

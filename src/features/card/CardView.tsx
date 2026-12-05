@@ -1,5 +1,5 @@
 import { Dynamic, type JSX } from '@solidjs/web';
-import { For, Match, Show, Switch } from 'solid-js';
+import { createSignal, For, Match, Show, Switch } from 'solid-js';
 import {
   GAP,
   type Gap,
@@ -9,9 +9,9 @@ import {
   type VocabContent,
 } from '~/domain/content';
 import type { ItemKind } from '~/domain/model';
-import { useApp } from '~/features/context';
 import { Disclosure } from '~/ui';
 import styles from './CardView.module.css';
+import { languageName, useLanguageOrder } from './languages';
 import { Pronunciation } from './Pronunciation';
 
 /** The parts of a word or phrase card, as {@link CardView} shows them, top to bottom. */
@@ -41,6 +41,12 @@ export type QuestionPart = 'question' | 'summary' | 'keyPoints' | 'example' | 'n
 
 type HeadingLevel = 2 | 3 | 4;
 
+/** A member of a word's family: a related word or set phrase. */
+export interface FamilyMember {
+  term: string;
+  note?: string | undefined;
+}
+
 /**
  * Content by kind, and the parts to show: every part when `parts` is left out. The card's
  * heading is its first part (the term, the title or the question). A card shown without it,
@@ -54,6 +60,15 @@ export type CardViewProps = (
 ) & {
   /** The level of the card's title. Its sections use the next level. Default 2. */
   headingLevel?: 2 | 3 | undefined;
+  /**
+   * Parts to highlight as changed, by path, as `changedParts` in domain/edit.ts names them:
+   * "term", "examples.2". Screen readers hear "Changed" before each.
+   */
+  changed?: ReadonlySet<string> | undefined;
+  /** A control at the end of each word family member, such as the Inbox's "Learn this too". */
+  familyAction?: ((member: FamilyMember) => JSX.Element) | undefined;
+  /** One line under the word family, about `familyAction`. */
+  familyHint?: string | undefined;
   class?: string | undefined;
 };
 
@@ -72,18 +87,47 @@ export const KIND_LABELS: Readonly<Record<ItemKind, string>> = {
 export function CardView(props: CardViewProps) {
   const shows = (part: string) =>
     props.parts === undefined || (props.parts as readonly string[]).includes(part);
+  const changed = (path: string) => props.changed?.has(path) ?? false;
+  // Each change is a new set: a part it marks is drawn again, so its highlight fades in again.
+  const mark = (path: string): object => (changed(path) && props.changed) || UNMARKED;
   const level = (): HeadingLevel => props.headingLevel ?? 2;
   return (
     <article class={[styles.card, props.class]}>
       <Switch>
         <Match when={props.kind === 'vocab' ? props.content : undefined}>
-          {(content) => <Vocab content={content()} shows={shows} level={level()} />}
+          {(content) => (
+            <Vocab
+              content={content()}
+              shows={shows}
+              changed={changed}
+              mark={mark}
+              level={level()}
+              familyAction={props.familyAction}
+              familyHint={props.familyHint}
+            />
+          )}
         </Match>
         <Match when={props.kind === 'grammar' ? props.content : undefined}>
-          {(content) => <Grammar content={content()} shows={shows} level={level()} />}
+          {(content) => (
+            <Grammar
+              content={content()}
+              shows={shows}
+              changed={changed}
+              mark={mark}
+              level={level()}
+            />
+          )}
         </Match>
         <Match when={props.kind === 'question' ? props.content : undefined}>
-          {(content) => <Question content={content()} shows={shows} level={level()} />}
+          {(content) => (
+            <Question
+              content={content()}
+              shows={shows}
+              changed={changed}
+              mark={mark}
+              level={level()}
+            />
+          )}
         </Match>
       </Switch>
     </article>
@@ -93,14 +137,46 @@ export function CardView(props: CardViewProps) {
 interface KindProps<T> {
   content: T;
   shows: (part: string) => boolean;
+  /** True for a part to highlight as changed. */
+  changed: (path: string) => boolean;
+  /** A part's key for {@link Fresh}. */
+  mark: (path: string) => object;
   level: HeadingLevel;
+}
+
+/** The key of a part that no change marks. It never changes, so the part is not drawn again. */
+const UNMARKED = {};
+
+/**
+ * A part that the highlight can mark. A CSS animation plays once per element, so the part is
+ * drawn again for each change that marks it, and its highlight fades in again. Parts that no
+ * change marks keep their elements.
+ */
+function Fresh(props: { mark: object; children: JSX.Element }) {
+  return (
+    <Show when={props.mark} keyed>
+      {(_mark) => props.children}
+    </Show>
+  );
+}
+
+/**
+ * Before a changed part: screen readers hear what the highlight shows. The space stays outside
+ * the hidden text, so the word is not run into the part's first word.
+ */
+function Changed(props: { when: boolean }) {
+  return (
+    <Show when={props.when}>
+      <span class="visually-hidden">Changed:</span>{' '}
+    </Show>
+  );
 }
 
 const HEADINGS = { 2: 'h2', 3: 'h3', 4: 'h4', 5: 'h5' } as const;
 
 function Heading(props: {
   level: keyof typeof HEADINGS;
-  class: string | undefined;
+  class: JSX.ClassValue;
   children: JSX.Element;
 }) {
   return (
@@ -111,35 +187,71 @@ function Heading(props: {
 }
 
 /** A titled part of the card, such as "Examples". */
-function Section(props: { title: string; level: HeadingLevel; children: JSX.Element }) {
+function Section(props: {
+  title: string;
+  level: HeadingLevel;
+  changed?: boolean | undefined;
+  /** Its key for {@link Fresh}, for a section the highlight can mark. */
+  mark?: object | undefined;
+  children: JSX.Element;
+}) {
   return (
-    <section class={styles.section}>
-      <Heading level={(props.level + 1) as keyof typeof HEADINGS} class={styles.sectionTitle}>
-        {props.title}
-      </Heading>
-      {props.children}
-    </section>
+    <Fresh mark={props.mark ?? UNMARKED}>
+      <section class={[styles.section, props.changed && styles.changed]}>
+        <Heading level={(props.level + 1) as keyof typeof HEADINGS} class={styles.sectionTitle}>
+          <Changed when={props.changed ?? false} />
+          {props.title}
+        </Heading>
+        {props.children}
+      </section>
+    </Fresh>
   );
 }
 
-/** Plain sentences as a list, or nothing when there are none. */
-function Sentences(props: { title: string; items: readonly string[]; level: HeadingLevel }) {
+/** Plain sentences as a list, or nothing when there are none. `path` names the list. */
+function Sentences(props: {
+  title: string;
+  items: readonly string[];
+  path: string;
+  changed: (path: string) => boolean;
+  mark: (path: string) => object;
+  level: HeadingLevel;
+}) {
   return (
     <Show when={props.items.length > 0}>
       <Section title={props.title} level={props.level}>
         <ul class={styles.list}>
-          <For each={props.items}>{(text) => <li class={styles.listItem}>{text}</li>}</For>
+          <For each={props.items}>
+            {(text, index) => {
+              const path = () => `${props.path}.${index()}`;
+              return (
+                <Fresh mark={props.mark(path())}>
+                  <li class={[styles.listItem, props.changed(path()) && styles.changed]}>
+                    <span>
+                      <Changed when={props.changed(path())} />
+                      {text}
+                    </span>
+                  </li>
+                </Fresh>
+              );
+            }}
+          </For>
         </ul>
       </Section>
     </Show>
   );
 }
 
-function Notes(props: { notes: string | undefined; level: HeadingLevel }) {
+function Notes(props: {
+  notes: string | undefined;
+  changed: boolean;
+  mark: object;
+  level: HeadingLevel;
+}) {
   return (
     <Show when={props.notes}>
       {(notes) => (
-        <Section title="Notes" level={props.level}>
+        <Section title="Notes" level={props.level} changed={props.changed} mark={props.mark}>
           <p class={styles.notes}>{notes()}</p>
         </Section>
       )}
@@ -147,30 +259,25 @@ function Notes(props: { notes: string | undefined; level: HeadingLevel }) {
   );
 }
 
-const languageNames = new Intl.DisplayNames(['en'], { type: 'language' });
-
-/**
- * Values keyed by language code, in the learner's order (Settings, first language first),
- * then any other stored language. A card keeps the languages it was drafted with.
- */
-function useLanguageOrder() {
-  const app = useApp();
-  return <T,>(byLanguage: Readonly<Record<string, T>>) => {
-    const order = app.settings().translationLanguages;
-    const codes = Object.keys(byLanguage);
-    const ranked = [
-      ...order.filter((code) => codes.includes(code)),
-      ...codes.filter((code) => !order.includes(code)),
-    ];
-    return ranked.flatMap((code) => {
+/** Values keyed by language code, in the learner's order, with each language's name. */
+function useOrdered() {
+  const order = useLanguageOrder();
+  return <T,>(byLanguage: Readonly<Record<string, T>>) =>
+    order(Object.keys(byLanguage)).flatMap((code) => {
       const value = byLanguage[code];
-      return value === undefined ? [] : [{ code, name: languageNames.of(code) ?? code, value }];
+      return value === undefined ? [] : [{ code, name: languageName(code), value }];
     });
-  };
 }
 
-function Vocab(props: KindProps<VocabContent>) {
-  const ordered = useLanguageOrder();
+function Vocab(
+  props: KindProps<VocabContent> & {
+    familyAction: ((member: FamilyMember) => JSX.Element) | undefined;
+    familyHint: string | undefined;
+  },
+) {
+  const ordered = useOrdered();
+  // Kept here, so the practice sentences stay open when a change draws them again.
+  const [practiceOpen, setPracticeOpen] = createSignal(false);
   const numbered = () => props.content.senses.length > 1;
   const showsHead = () =>
     props.shows('term') || props.shows('register') || props.shows('pronunciation');
@@ -181,16 +288,35 @@ function Vocab(props: KindProps<VocabContent>) {
         <header class={styles.head}>
           <div class={styles.titleRow}>
             <Show when={props.shows('term')}>
-              <Heading level={props.level} class={styles.term}>
-                {props.content.term}
-              </Heading>
+              <Fresh mark={props.mark('term')}>
+                <Heading
+                  level={props.level}
+                  class={[styles.term, props.changed('term') && styles.changed]}
+                >
+                  <Changed when={props.changed('term')} />
+                  {props.content.term}
+                </Heading>
+              </Fresh>
             </Show>
             <Show when={props.shows('register') && props.content.register}>
-              {(register) => <span class={styles.register}>{register()}</span>}
+              {(register) => (
+                <Fresh mark={props.mark('register')}>
+                  <span class={[styles.register, props.changed('register') && styles.changed]}>
+                    <Changed when={props.changed('register')} />
+                    {register()}
+                  </span>
+                </Fresh>
+              )}
             </Show>
           </div>
           <Show when={props.shows('pronunciation')}>
-            <Pronunciation term={props.content.term} ipa={props.content.ipa} />
+            <Fresh mark={props.mark('ipa')}>
+              <Pronunciation
+                term={props.content.term}
+                ipa={props.content.ipa}
+                changed={props.changed('ipa')}
+              />
+            </Fresh>
           </Show>
         </header>
       </Show>
@@ -199,68 +325,126 @@ function Vocab(props: KindProps<VocabContent>) {
         <ol class={styles.senses}>
           <For each={props.content.senses}>
             {(sense, index) => (
-              <li class={[styles.sense, numbered() && styles.numbered]}>
-                <Show when={numbered()}>
-                  <span class={styles.senseNumber} aria-hidden="true">
-                    {index() + 1}
-                  </span>
-                </Show>
-                <div class={styles.senseBody}>
-                  <p class={styles.partOfSpeech}>{sense.partOfSpeech}</p>
-                  <Show when={props.shows('definitions')}>
-                    <p class={styles.definition}>{sense.definition}</p>
+              <Fresh mark={props.mark(`senses.${index()}`)}>
+                <li
+                  class={[
+                    styles.sense,
+                    numbered() && styles.numbered,
+                    props.changed(`senses.${index()}`) && styles.changed,
+                  ]}
+                >
+                  <Show when={numbered()}>
+                    <span class={styles.senseNumber} aria-hidden="true">
+                      {index() + 1}
+                    </span>
                   </Show>
-                  <Show when={props.shows('translations')}>
-                    <Translations
-                      entries={ordered(sense.translations).map((entry) => ({
-                        ...entry,
-                        text: entry.value.text,
-                        note: entry.value.note,
-                      }))}
-                    />
-                  </Show>
-                </div>
-              </li>
+                  <div class={styles.senseBody}>
+                    <p class={styles.partOfSpeech}>
+                      <Changed when={props.changed(`senses.${index()}`)} />
+                      {sense.partOfSpeech}
+                    </p>
+                    <Show when={props.shows('definitions')}>
+                      <p class={styles.definition}>{sense.definition}</p>
+                    </Show>
+                    <Show when={props.shows('translations')}>
+                      <Translations
+                        entries={ordered(sense.translations).map((entry) => ({
+                          ...entry,
+                          text: entry.value.text,
+                          note: entry.value.note,
+                        }))}
+                      />
+                    </Show>
+                  </div>
+                </li>
+              </Fresh>
             )}
           </For>
         </ol>
       </Show>
 
       <Show when={props.shows('examples')}>
-        <Sentences title="Examples" items={props.content.examples} level={props.level} />
+        <Sentences
+          title="Examples"
+          items={props.content.examples}
+          path="examples"
+          changed={props.changed}
+          mark={props.mark}
+          level={props.level}
+        />
       </Show>
 
       <Show when={props.shows('family') && props.content.family.length > 0}>
         <Section title="Word family" level={props.level}>
           <ul class={styles.family}>
             <For each={props.content.family}>
-              {(member) => (
-                <li class={styles.familyMember}>
-                  <span class={styles.familyTerm}>{member.term}</span>
-                  <Show when={member.note}>
-                    {(note) => <span class={styles.familyNote}>{note()}</span>}
-                  </Show>
-                </li>
+              {(member, index) => (
+                <Fresh mark={props.mark(`family.${index()}`)}>
+                  <li
+                    class={[
+                      styles.familyMember,
+                      props.changed(`family.${index()}`) && styles.changed,
+                    ]}
+                  >
+                    <span class={styles.familyText}>
+                      <span class={styles.familyTerm}>
+                        <Changed when={props.changed(`family.${index()}`)} />
+                        {member.term}
+                      </span>
+                      <Show when={member.note}>
+                        {(note) => <span class={styles.familyNote}>{note()}</span>}
+                      </Show>
+                    </span>
+                    <Show when={props.familyAction} keyed>
+                      {(action) => action(member)}
+                    </Show>
+                  </li>
+                </Fresh>
               )}
             </For>
           </ul>
+          <Show when={props.familyHint}>{(hint) => <p class={styles.familyHint}>{hint()}</p>}</Show>
         </Section>
       </Show>
 
       <Show when={props.shows('mistakes')}>
-        <Sentences title="Typical mistakes" items={props.content.mistakes} level={props.level} />
+        <Sentences
+          title="Typical mistakes"
+          items={props.content.mistakes}
+          path="mistakes"
+          changed={props.changed}
+          mark={props.mark}
+          level={props.level}
+        />
       </Show>
 
       <Show when={props.shows('gaps')}>
-        <Disclosure title={`Practice sentences ${props.content.gaps.length}`}>
-          <ul class={styles.practice}>
-            <For each={props.content.gaps}>{(gap) => <GapSentence gap={gap} />}</For>
-          </ul>
-        </Disclosure>
+        <Fresh mark={props.mark('gaps')}>
+          <Disclosure
+            class={props.changed('gaps') ? styles.changed : undefined}
+            open={practiceOpen()}
+            onOpenChange={setPracticeOpen}
+            title={
+              <>
+                <Changed when={props.changed('gaps')} />
+                Practice sentences {props.content.gaps.length}
+              </>
+            }
+          >
+            <ul class={styles.practice}>
+              <For each={props.content.gaps}>{(gap) => <GapSentence gap={gap} />}</For>
+            </ul>
+          </Disclosure>
+        </Fresh>
       </Show>
 
       <Show when={props.shows('notes')}>
-        <Notes notes={props.content.notes} level={props.level} />
+        <Notes
+          notes={props.content.notes}
+          changed={props.changed('notes')}
+          mark={props.mark('notes')}
+          level={props.level}
+        />
       </Show>
     </>
   );
@@ -317,30 +501,67 @@ function GapSentence(props: { gap: Gap }) {
 }
 
 function Grammar(props: KindProps<GrammarContent>) {
-  const ordered = useLanguageOrder();
+  const ordered = useOrdered();
+  // Kept here, so the practice prompts stay open when a change draws them again.
+  const [practiceOpen, setPracticeOpen] = createSignal(false);
   return (
     <>
       <Show when={props.shows('title')}>
-        <Heading level={props.level} class={styles.title}>
-          {props.content.title}
-        </Heading>
+        <Fresh mark={props.mark('title')}>
+          <Heading
+            level={props.level}
+            class={[styles.title, props.changed('title') && styles.changed]}
+          >
+            <Changed when={props.changed('title')} />
+            {props.content.title}
+          </Heading>
+        </Fresh>
       </Show>
       <Show when={props.shows('rule')}>
-        <p class={styles.lead}>{props.content.rule}</p>
+        <Fresh mark={props.mark('rule')}>
+          <p class={[styles.lead, props.changed('rule') && styles.changed]}>
+            <Changed when={props.changed('rule')} />
+            {props.content.rule}
+          </p>
+        </Fresh>
       </Show>
       <Show when={props.shows('pattern')}>
-        <Section title="Pattern" level={props.level}>
+        <Section
+          title="Pattern"
+          level={props.level}
+          changed={props.changed('pattern')}
+          mark={props.mark('pattern')}
+        >
           <p class={styles.pattern}>{props.content.pattern}</p>
         </Section>
       </Show>
       <Show when={props.shows('examples')}>
-        <Sentences title="Examples" items={props.content.examples} level={props.level} />
+        <Sentences
+          title="Examples"
+          items={props.content.examples}
+          path="examples"
+          changed={props.changed}
+          mark={props.mark}
+          level={props.level}
+        />
       </Show>
       <Show when={props.shows('mistakes')}>
-        <Sentences title="Typical mistakes" items={props.content.mistakes} level={props.level} />
+        <Sentences
+          title="Typical mistakes"
+          items={props.content.mistakes}
+          path="mistakes"
+          changed={props.changed}
+          mark={props.mark}
+          level={props.level}
+        />
       </Show>
       <Show when={props.shows('translations') && ordered(props.content.translations).length > 0}>
-        <Section title="In your languages" level={props.level}>
+        <Section
+          title="In your languages"
+          level={props.level}
+          changed={props.changed('translations')}
+          mark={props.mark('translations')}
+        >
           <Translations
             entries={ordered(props.content.translations).map((entry) => ({
               ...entry,
@@ -350,14 +571,31 @@ function Grammar(props: KindProps<GrammarContent>) {
         </Section>
       </Show>
       <Show when={props.shows('prompts')}>
-        <Disclosure title={`Practice prompts ${props.content.prompts.length}`}>
-          <ul class={styles.practice}>
-            <For each={props.content.prompts}>{(prompt) => <PromptItem prompt={prompt} />}</For>
-          </ul>
-        </Disclosure>
+        <Fresh mark={props.mark('prompts')}>
+          <Disclosure
+            class={props.changed('prompts') ? styles.changed : undefined}
+            open={practiceOpen()}
+            onOpenChange={setPracticeOpen}
+            title={
+              <>
+                <Changed when={props.changed('prompts')} />
+                Practice prompts {props.content.prompts.length}
+              </>
+            }
+          >
+            <ul class={styles.practice}>
+              <For each={props.content.prompts}>{(prompt) => <PromptItem prompt={prompt} />}</For>
+            </ul>
+          </Disclosure>
+        </Fresh>
       </Show>
       <Show when={props.shows('notes')}>
-        <Notes notes={props.content.notes} level={props.level} />
+        <Notes
+          notes={props.content.notes}
+          changed={props.changed('notes')}
+          mark={props.mark('notes')}
+          level={props.level}
+        />
       </Show>
     </>
   );
@@ -377,25 +615,51 @@ function Question(props: KindProps<QuestionContent>) {
   return (
     <>
       <Show when={props.shows('question')}>
-        <Heading level={props.level} class={styles.question}>
-          {props.content.question}
-        </Heading>
+        <Fresh mark={props.mark('question')}>
+          <Heading
+            level={props.level}
+            class={[styles.question, props.changed('question') && styles.changed]}
+          >
+            <Changed when={props.changed('question')} />
+            {props.content.question}
+          </Heading>
+        </Fresh>
       </Show>
       <Show when={props.shows('summary')}>
-        <p class={styles.lead}>{props.content.summary}</p>
+        <Fresh mark={props.mark('summary')}>
+          <p class={[styles.lead, props.changed('summary') && styles.changed]}>
+            <Changed when={props.changed('summary')} />
+            {props.content.summary}
+          </p>
+        </Fresh>
       </Show>
       <Show when={props.shows('keyPoints')}>
         <Section title="Key points" level={props.level}>
           <ol class={styles.points}>
             <For each={props.content.keyPoints}>
-              {(point) => <li class={styles.point}>{point}</li>}
+              {(point, index) => {
+                const path = () => `keyPoints.${index()}`;
+                return (
+                  <Fresh mark={props.mark(path())}>
+                    <li class={[styles.point, props.changed(path()) && styles.changed]}>
+                      <Changed when={props.changed(path())} />
+                      {point}
+                    </li>
+                  </Fresh>
+                );
+              }}
             </For>
           </ol>
         </Section>
       </Show>
       <Show when={props.shows('example') && props.content.example}>
         {(example) => (
-          <Section title="Example" level={props.level}>
+          <Section
+            title="Example"
+            level={props.level}
+            changed={props.changed('example')}
+            mark={props.mark('example')}
+          >
             <Show when={example().code} fallback={<p class={styles.example}>{example().text}</p>}>
               {/* Long lines scroll inside the block; it takes focus so the keyboard can scroll,
                   and a name so a screen reader says what took focus. */}
@@ -408,7 +672,12 @@ function Question(props: KindProps<QuestionContent>) {
         )}
       </Show>
       <Show when={props.shows('notes')}>
-        <Notes notes={props.content.notes} level={props.level} />
+        <Notes
+          notes={props.content.notes}
+          changed={props.changed('notes')}
+          mark={props.mark('notes')}
+          level={props.level}
+        />
       </Show>
     </>
   );

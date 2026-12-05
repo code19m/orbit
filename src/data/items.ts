@@ -163,7 +163,7 @@ function checkedTopics(topicIds: readonly string[]): string[] {
 
 /** Topics for an item: the learner's own by id, and topics by name that may not exist yet. */
 interface ChosenTopics {
-  own: string[];
+  ids: string[];
   names: readonly string[];
   known: readonly Topic[];
 }
@@ -172,19 +172,25 @@ function chooseTopics(
   topicIds: readonly string[],
   newTopics: { names: readonly string[]; known: readonly Topic[] } | undefined,
 ): ChosenTopics {
-  const own = checkedTopics(topicIds);
+  const ids = checkedTopics(topicIds);
   // Names beyond the limit would only make topics the item does not get.
-  const names = newTopics?.names.slice(0, LIMITS.topicsPerItem - own.length) ?? [];
-  return { own, names, known: newTopics?.known ?? [] };
+  const names = newTopics?.names.slice(0, LIMITS.topicsPerItem - ids.length) ?? [];
+  return { ids, names, known: newTopics?.known ?? [] };
 }
 
 /**
- * The ids of chosen topics. A name uses the known topic with the same name, ignoring case, or
- * becomes a new topic in the caller's transaction. Call it after the transaction's reads.
+ * The ids of chosen topics, without a topic that was deleted. A name uses the known topic with
+ * the same name, ignoring case, or becomes a new topic in the caller's transaction
+ * (topicIdsIn). It reads the topics, so call it after the transaction's other reads and before
+ * its writes.
  */
-function topicIdsFor(tx: Transaction, store: UserStore, chosen: ChosenTopics, now: Date) {
-  const created = topicIdsIn(tx, store, chosen.known, chosen.names, now);
-  return checkedTopics([...chosen.own, ...created]);
+async function topicIdsFor(
+  tx: Transaction,
+  store: UserStore,
+  chosen: ChosenTopics,
+  now: Date,
+): Promise<string[]> {
+  return checkedTopics(await topicIdsIn(tx, store, chosen, now));
 }
 
 function newItem(
@@ -606,7 +612,7 @@ async function syncCards(
 export interface Approval {
   approved: KindContent;
   level: Level;
-  /** The learner's own topics. */
+  /** The learner's own topics. One deleted since the list on screen was read is left out. */
   topicIds: readonly string[];
   /**
    * Topics by name that may not exist yet, such as the AI's suggestions or a name the learner
@@ -645,8 +651,8 @@ export async function approveItem(
       siblingKey: item.siblingKey,
     };
     const existing = await readCards(tx, store, approved);
-    // Writes from here: a transaction reads everything first.
-    const topicIds = topicIdsFor(tx, store, topics, now);
+    // The last reads, then the writes: a transaction reads everything first.
+    const topicIds = await topicIdsFor(tx, store, topics, now);
     const sync = { item: approved, topicIds, active: true, retention: target };
     await syncCards(tx, store, existing, sync, schedulers, now);
     tx.update(ref, {
@@ -689,8 +695,10 @@ async function changeApproved(
   const item = cardOwner(stored, change.level);
   const active = change.active ?? stored.status === 'active';
   const existing = await readCards(tx, store, item);
-  // Writes from here: a transaction reads everything first.
-  const topicIds = change.topics ? topicIdsFor(tx, store, change.topics, now) : stored.topicIds;
+  // The last reads, then the writes: a transaction reads everything first.
+  const topicIds = change.topics
+    ? await topicIdsFor(tx, store, change.topics, now)
+    : stored.topicIds;
   const target = { item, topicIds, active, retention: retentionFor(item.level, retention) };
   await syncCards(tx, store, existing, target, schedulers, now);
   tx.update(ref, {
@@ -769,7 +777,8 @@ export async function setTopics(
   const topics = chooseTopics(topicIds, newTopics);
   await changeItem(store, itemId, async (tx, ref, item) => {
     if (item.approvedAt === null) {
-      tx.update(ref, { topicIds: topicIdsFor(tx, store, topics, now), updatedAt: now });
+      const chosen = await topicIdsFor(tx, store, topics, now);
+      tx.update(ref, { topicIds: chosen, updatedAt: now });
       return;
     }
     await changeApproved(tx, store, ref, item, { topics }, { retention, schedulers, now });

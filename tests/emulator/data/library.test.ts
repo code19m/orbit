@@ -15,7 +15,7 @@ import type { VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedItem, storedTopics, useStore } from './store';
+import { nextValue, storedItem, storedTopics, storeTopics, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -196,11 +196,12 @@ describe('topics of a Library item', () => {
   it('creates no topic beyond the limit', async () => {
     const id = await approvedItem('regard', NOW);
     const own = Array.from({ length: LIMITS.topicsPerItem }, (_, n) => `t${n}`);
+    await storeTopics(store(), own);
     await setTopics(store(), id, own, retention, schedulers, later(1), {
       names: ['One too many'],
       known: [],
     });
-    expect(await storedTopics(store())).toEqual([]);
+    expect(await storedTopics(store())).toHaveLength(own.length);
     expect((await storedItem(store(), id))?.topicIds).toEqual(own);
   });
 

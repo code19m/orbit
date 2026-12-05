@@ -16,6 +16,7 @@ import { Pronunciation } from './Pronunciation';
 import { Section } from './Section';
 import styles from './Settings.module.css';
 import { createSaver, type Saver } from './saver';
+import { Topics } from './Topics';
 import { Translations } from './Translations';
 
 const EXPORT_FAILED = 'Could not export your data. Try again.';
@@ -53,7 +54,8 @@ export function Settings() {
         <p class={styles.offline}>{OFFLINE}</p>
       </Show>
       {/* The groups that show settings wait for the stored ones, never the defaults
-          (settingsStream). Export and Sign out need no settings, so they work meanwhile. */}
+          (settingsStream). Topics wait for their own list; Export and Sign out need no
+          settings, so they work meanwhile. */}
       <Loading fallback={<SettingsSkeleton />}>
         <Translations saver={saver} />
         <AboutMe saver={saver} />
@@ -62,6 +64,7 @@ export function Settings() {
         <Pronunciation saver={saver} />
         <Appearance saver={saver} />
       </Loading>
+      <Topics saver={saver} />
       <YourData />
       <Account />
     </div>

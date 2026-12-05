@@ -4,15 +4,17 @@ import {
   getDocsFromServer,
   query,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { beforeEach } from 'vitest';
 import { readDoc } from '~/data/convert';
 import type { Source } from '~/data/live';
 import { type Card, parseCard, parseItem } from '~/data/schemas';
-import { cardsRef, itemRef, topicsRef, type UserStore } from '~/data/store';
+import { cardsRef, itemRef, topicRef, topicsRef, type UserStore } from '~/data/store';
 import type { Template } from '~/domain/model';
 import { createSchedulers } from '~/domain/scheduler';
 import { allowlist, useRulesEnv } from '../env';
+import { NOW } from '../fixtures';
 
 /**
  * A signed-in, allowlisted learner "alice" whose writes go through the real security rules,
@@ -59,6 +61,16 @@ export function nextValue<T>(source: Source<T>, accept: (value: T) => boolean = 
  */
 export async function storedItem(store: UserStore, itemId: string) {
   return readDoc(await getDocFromServer(itemRef(store, itemId)), parseItem);
+}
+
+/**
+ * Stores topics with these ids, named "Topic <id>". An item gets only topics that exist, so a
+ * test that chooses topics by id stores them first.
+ */
+export async function storeTopics(store: UserStore, ids: readonly string[]) {
+  const batch = writeBatch(store.db);
+  for (const id of ids) batch.set(topicRef(store, id), { name: `Topic ${id}`, createdAt: NOW });
+  await batch.commit();
 }
 
 /** The learner's stored topics, by name. */

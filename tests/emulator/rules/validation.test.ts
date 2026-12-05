@@ -177,6 +177,16 @@ describe('topics and settings', () => {
     await assertSucceeds(deleteDoc(doc(db, 'users/alice/topics/t1')));
   });
 
+  it('renames a topic only to a name of 1 to 40 characters, and changes nothing else', async () => {
+    const path = 'users/alice/topics/t1';
+    await seed(env(), path, topic());
+    await assertSucceeds(updateDoc(doc(db, path), { name: 'a'.repeat(40) }));
+    await assertFails(updateDoc(doc(db, path), { name: '' }));
+    await assertFails(updateDoc(doc(db, path), { name: 'a'.repeat(41) }));
+    await assertFails(updateDoc(doc(db, path), { name: 7 }));
+    await assertFails(updateDoc(doc(db, path), { colour: 'red' }));
+  });
+
   it('accepts settings as a map, and nothing else on the user document', async () => {
     await assertSucceeds(write('users/alice', user()));
     await assertFails(write('users/alice', user({ settings: 'dark' })));

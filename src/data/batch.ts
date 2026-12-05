@@ -40,19 +40,26 @@ export class PartialSaveError extends Error {
   }
 }
 
+/** Whole groups in one batch: their entries, and how many groups they are. */
+interface Batch<T> {
+  entries: T[];
+  groups: number;
+}
+
 /** Puts whole groups into batches of at most {@link WRITES_PER_BATCH} entries. */
-function pack<T>(groups: readonly (readonly T[])[]): T[][] {
-  const batches: T[][] = [];
-  let current: T[] = [];
+function pack<T>(groups: readonly (readonly T[])[]): Batch<T>[] {
+  const batches: Batch<T>[] = [];
+  let current: Batch<T> = { entries: [], groups: 0 };
   for (const group of groups) {
     if (group.length > WRITES_PER_BATCH) throw new Error('A group does not fit in one batch.');
-    if (current.length + group.length > WRITES_PER_BATCH) {
+    if (current.entries.length + group.length > WRITES_PER_BATCH) {
       batches.push(current);
-      current = [];
+      current = { entries: [], groups: 0 };
     }
-    current.push(...group);
+    current.entries.push(...group);
+    current.groups += 1;
   }
-  if (current.length > 0) batches.push(current);
+  if (current.entries.length > 0) batches.push(current);
   return batches;
 }
 
@@ -62,15 +69,18 @@ function pack<T>(groups: readonly (readonly T[])[]): T[][] {
  * batch fails, the later ones are not tried. If an earlier batch was saved, a
  * {@link PartialSaveError} says how many entries were stored; if nothing was saved, the
  * original error is thrown, so the caller sees its cause (for example permission-denied).
+ * After each stored batch, `onProgress` hears how many groups are stored so far.
  */
 export async function writeInBatches<T>(
   store: UserStore,
   groups: readonly (readonly T[])[],
   write: (batch: WriteBatch, entry: T) => void,
+  onProgress?: (savedGroups: number) => void,
 ): Promise<void> {
   const total = groups.reduce((sum, group) => sum + group.length, 0);
   let saved = 0;
-  for (const entries of pack(groups)) {
+  let savedGroups = 0;
+  for (const { entries, groups: count } of pack(groups)) {
     const batch = writeBatch(store.db);
     for (const entry of entries) write(batch, entry);
     try {
@@ -80,5 +90,7 @@ export async function writeInBatches<T>(
       throw new PartialSaveError(saved, total, { cause: error });
     }
     saved += entries.length;
+    savedGroups += count;
+    onProgress?.(savedGroups);
   }
 }

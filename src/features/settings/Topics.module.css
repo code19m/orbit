@@ -1,0 +1,35 @@
+/* Topics in Settings (screens.md §9): one row per topic, with Rename and Delete. */
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-button);
+}
+
+.row + .row {
+  box-shadow: inset 0 var(--border-width) 0 var(--color-border);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--weight-medium);
+}
+
+.empty {
+  font-size: var(--text-small);
+  color: var(--color-ink-2);
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}

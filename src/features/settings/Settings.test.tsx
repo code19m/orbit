@@ -4,8 +4,16 @@ import { createMemo, createSignal, flush, Show } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { exportData } from '~/data/export';
+import type { Topic } from '~/data/schemas';
 import { type SettingsChange, updateSettings } from '~/data/settings';
 import type { UserStore } from '~/data/store';
+import {
+  countTopicItems,
+  deleteTopic,
+  renameTopic,
+  TopicDeletedError,
+  UnfinishedDeleteError,
+} from '~/data/topics';
 import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs, VoiceChoices } from '~/platform';
@@ -18,6 +26,12 @@ import { Settings } from './Settings';
 
 vi.mock('~/data/settings', () => ({ updateSettings: vi.fn() }));
 vi.mock('~/data/export', () => ({ exportData: vi.fn() }));
+vi.mock('~/data/topics', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/data/topics')>()),
+  renameTopic: vi.fn(),
+  deleteTopic: vi.fn(),
+  countTopicItems: vi.fn(),
+}));
 
 // Toasts outlive the region of the test that showed them, and only two show at once. Each test
 // dismisses its own, so the next test sees its toasts.
@@ -58,6 +72,7 @@ interface Start {
   signOut?: () => Promise<void>;
   /** The voices saved on this device. */
   voices?: Partial<VoiceChoices>;
+  topics?: Topic[];
 }
 
 function setup(start: Start = {}) {
@@ -67,6 +82,7 @@ function setup(start: Start = {}) {
   });
   const [online, setOnline] = createSignal(true);
   const [open, setOpen] = createSignal(true);
+  const [topics, setTopics] = createSignal<Topic[]>(start.topics ?? []);
   const [voices, setVoices] = createSignal<VoiceChoices>({
     us: undefined,
     uk: undefined,
@@ -110,7 +126,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings: start.loading ? first : settings,
       showTheme,
-      topics: () => [],
+      topics,
       inbox: () => [],
       practice: {} as AppServices['practice'],
       signOut,
@@ -129,7 +145,7 @@ function setup(start: Start = {}) {
     setOpen(false);
     flush();
   };
-  return { writes, setSettings, setOnline, leave, prefs, signOut, showTheme };
+  return { writes, setSettings, setOnline, setTopics, leave, prefs, signOut, showTheme };
 }
 
 const group = (name: string) => screen.getByRole('region', { name });
@@ -721,10 +737,282 @@ describe('Settings: pronunciation', () => {
   });
 });
 
+describe('Settings: topics', () => {
+  const TRAVEL: Topic = { id: 't-travel', name: 'Travel', createdAt: NOW };
+  const UZBEK: Topic = { id: 't-uz', name: 'O‘zbek', createdAt: NOW };
+  const WORK: Topic = { id: 't-work', name: 'Work', createdAt: NOW };
+  const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
+  // Hidden too: an open sheet hides the page from screen readers.
+  const topicNames = () =>
+    within(screen.getByRole('list', { name: 'Your topics', hidden: true }))
+      .getAllByRole('listitem', { hidden: true })
+      .map((row) => row.textContent);
+  const EMPTY = 'No topics yet. You can give a card topics when you approve it.';
+
+  function deferred() {
+    let settle = () => {};
+    let fail = (_error: unknown) => {};
+    const promise = new Promise<void>((resolve, reject) => {
+      settle = resolve;
+      fail = reject;
+    });
+    return { promise, settle, fail };
+  }
+
+  beforeEach(() => {
+    vi.mocked(countTopicItems).mockResolvedValue(12);
+    vi.mocked(renameTopic).mockResolvedValue();
+  });
+
+  it('lists the topics, and says how to get one when there are none', () => {
+    const { setTopics } = setup();
+    expect(within(group('Topics')).getByText(EMPTY)).toBeTruthy();
+
+    setTopics([TRAVEL, WORK]);
+    flush();
+
+    expect(topicNames()).toEqual(['Travel', 'Work']);
+    expect(button('Rename Travel').disabled).toBe(false);
+    expect(button('Delete Work').disabled).toBe(false);
+  });
+
+  it('renames a topic, keeps the sheet when the save fails, and says "Saved"', async () => {
+    setup({ topics: [TRAVEL, WORK] });
+    await userEvent.click(button('Rename Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' }) as HTMLInputElement;
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    expect(field.value).toBe('Travel');
+
+    vi.mocked(renameTopic).mockRejectedValueOnce(new Error('unavailable'));
+    await userEvent.clear(field);
+    await userEvent.type(field, '  Trips  {Enter}');
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Rename topic' })).toBeTruthy();
+    expect(field.value).toBe('  Trips  ');
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(renameTopic)).toHaveBeenLastCalledWith(expect.anything(), 't-travel', 'Trips');
+    expect(vi.mocked(renameTopic)).toHaveBeenCalledTimes(2);
+    expect(within(group('Topics')).getByText('Saved')).toBeTruthy();
+    expect(document.activeElement).toBe(button('Rename Travel'));
+  });
+
+  it('refuses a name another topic has, whatever its case or apostrophe', async () => {
+    setup({ topics: [TRAVEL, UZBEK] });
+    await userEvent.click(button('Rename Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' });
+
+    await userEvent.clear(field);
+    await userEvent.type(field, "O'ZBEK{Enter}");
+
+    expect((await within(sheet).findByRole('alert')).textContent).toBe(
+      'You already have the topic O‘zbek.',
+    );
+    expect(vi.mocked(renameTopic)).not.toHaveBeenCalled();
+
+    // The same topic in other capital letters is a rename.
+    await userEvent.clear(field);
+    expect(within(sheet).queryByRole('alert')).toBeNull();
+    await userEvent.type(field, 'TRAVEL{Enter}');
+    expect(vi.mocked(renameTopic)).toHaveBeenCalledWith(expect.anything(), 't-travel', 'TRAVEL');
+  });
+
+  it('keeps the sheet of another topic open when an earlier rename is stored', async () => {
+    setup({ topics: [TRAVEL, WORK] });
+    const write = deferred();
+    vi.mocked(renameTopic).mockReturnValueOnce(write.promise);
+    await userEvent.click(button('Rename Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+    await userEvent.type(field, 's{Enter}');
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await userEvent.click(button('Rename Work'));
+    const next = await screen.findByRole('dialog', { name: 'Rename topic' });
+    write.settle();
+
+    // Hidden: the open sheet hides the page from screen readers.
+    const topics = screen.getByRole('region', { name: 'Topics', hidden: true });
+    expect(await within(topics).findByText('Saved')).toBeTruthy();
+    // A closing sheet turns inert at once.
+    expect(next.hasAttribute('inert')).toBe(false);
+    expect((within(next).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).value).toBe(
+      'Work',
+    );
+  });
+
+  it('closes a sheet whose topic was deleted on another device, and keeps focus in the list', async () => {
+    const { setTopics } = setup({ topics: [TRAVEL, WORK] });
+    await userEvent.click(button('Rename Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Rename topic' });
+    const field = within(sheet).getByRole('textbox', { name: 'Name' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(field));
+
+    // A rename that reaches the server after the delete stores nothing and says nothing.
+    vi.mocked(renameTopic).mockRejectedValueOnce(new TopicDeletedError());
+    await userEvent.type(field, 's{Enter}');
+    expect(vi.mocked(renameTopic)).toHaveBeenCalledOnce();
+    setTopics([WORK]);
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Your topics' })),
+    );
+    expect(screen.queryByText('Could not save. Try again.')).toBeNull();
+
+    // The delete sheet too; without topics, focus goes to the line that says there are none.
+    await userEvent.click(button('Delete Work'));
+    const ask = await screen.findByRole('dialog', { name: 'Delete the topic Work?' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })),
+    );
+    setTopics([]);
+
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
+  });
+
+  it('says what a delete does when the items cannot be counted', async () => {
+    setup({ topics: [TRAVEL] });
+    vi.mocked(countTopicItems).mockRejectedValueOnce(new Error('unavailable'));
+    await userEvent.click(button('Delete Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    expect(
+      await within(sheet).findByText('Its items lose this topic. Their cards stay.'),
+    ).toBeTruthy();
+  });
+
+  it('says in each sheet why it cannot save or delete without a connection', async () => {
+    const { setOnline } = setup({ topics: [TRAVEL] });
+    const reason = (control: HTMLElement) =>
+      document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent;
+
+    await userEvent.click(button('Rename Travel'));
+    const rename = await screen.findByRole('dialog', { name: 'Rename topic' });
+    setOnline(false);
+    flush();
+    const save = within(rename).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    expect(reason(save)).toBe('No connection. Saving needs the internet.');
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    setOnline(true);
+    flush();
+    await userEvent.click(button('Delete Travel'));
+    const ask = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    setOnline(false);
+    flush();
+    const confirm = within(ask).getByRole('button', { name: 'Delete topic' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    expect(reason(confirm)).toBe('No connection. Deleting needs the internet.');
+  });
+
+  it('asks before deleting, shows how far it is, then moves focus to the next topic', async () => {
+    const { setTopics } = setup({ topics: [TRAVEL, WORK] });
+    const write = deferred();
+    let report: ((done: number, total: number) => void) | undefined;
+    vi.mocked(deleteTopic).mockImplementationOnce((_store, _topicId, onProgress) => {
+      report = onProgress;
+      return write.promise;
+    });
+
+    await userEvent.click(button('Delete Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    expect(
+      await within(sheet).findByText('12 items lose this topic. Their cards stay.'),
+    ).toBeTruthy();
+    expect(vi.mocked(countTopicItems)).toHaveBeenCalledWith(expect.anything(), 't-travel');
+    // It starts on Cancel, the choice that changes nothing.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Cancel' })),
+    );
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
+    expect(vi.mocked(deleteTopic)).toHaveBeenCalledWith(
+      expect.anything(),
+      't-travel',
+      expect.any(Function),
+    );
+    report?.(0, 45);
+    report?.(15, 45);
+    flush();
+    expect(within(sheet).getByRole('status').textContent).toBe('Removed from 15 of 45 items.');
+
+    // The topic goes last; then the write is confirmed.
+    setTopics([WORK]);
+    write.settle();
+
+    expect(await screen.findByText('Topic deleted.')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(topicNames()).toEqual(['Work']);
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Delete Work')));
+
+    // After the last topic, focus goes to the line that says there are none.
+    vi.mocked(deleteTopic).mockImplementationOnce(async () => {
+      setTopics([]);
+    });
+    await userEvent.click(button('Delete Work'));
+    const last = await screen.findByRole('dialog', { name: 'Delete the topic Work?' });
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(last).getByRole('button', { name: 'Cancel' })),
+    );
+    await userEvent.click(within(last).getByRole('button', { name: 'Delete topic' }));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
+  });
+
+  it('keeps a topic that is not fully deleted, and counts its items again', async () => {
+    setup({ topics: [TRAVEL] });
+    vi.mocked(countTopicItems).mockResolvedValueOnce(12).mockResolvedValueOnce(7);
+    vi.mocked(deleteTopic).mockRejectedValueOnce(
+      new UnfinishedDeleteError({ cause: new Error('permission-denied') }),
+    );
+    await userEvent.click(button('Delete Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    await within(sheet).findByText('12 items lose this topic. Their cards stay.');
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
+
+    expect(
+      await screen.findByText('The topic is not fully deleted. Delete it again to finish.'),
+    ).toBeTruthy();
+    expect(
+      await within(sheet).findByText('7 items lose this topic. Their cards stay.'),
+    ).toBeTruthy();
+
+    vi.mocked(deleteTopic).mockRejectedValueOnce(new Error('unavailable'));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
+    expect(await screen.findByText('Could not delete the topic. Try again.')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Delete the topic Travel?' })).toBeTruthy();
+    expect(topicNames()).toEqual(['Travel']);
+  });
+
+  it('deletes once, however quickly Delete is pressed again', async () => {
+    setup({ topics: [TRAVEL] });
+    vi.mocked(deleteTopic).mockReturnValueOnce(new Promise(() => {}));
+    await userEvent.click(button('Delete Travel'));
+    const sheet = await screen.findByRole('dialog', { name: 'Delete the topic Travel?' });
+    const confirm = within(sheet).getByRole('button', { name: 'Delete topic' });
+
+    // Two presses before the screen updates: the button is not busy yet.
+    confirm.click();
+    confirm.click();
+
+    expect(vi.mocked(deleteTopic)).toHaveBeenCalledOnce();
+  });
+});
+
 describe('Settings: offline', () => {
   it('disables what saves or exports and says why; voices still work', async () => {
     speechWith([voice('samantha', 'en-US'), voice('alex', 'en-US')]);
-    const { setOnline, prefs } = setup();
+    const { setOnline, prefs } = setup({
+      topics: [{ id: 't-travel', name: 'Travel', createdAt: NOW }],
+    });
     setOnline(false);
     flush();
 
@@ -741,6 +1029,7 @@ describe('Settings: offline', () => {
       'Memory targets',
       'Pronunciation',
       'Appearance',
+      'Topics',
     ]) {
       expect(
         within(group(title)).getByText('No connection. Saving needs the internet.'),
@@ -764,6 +1053,12 @@ describe('Settings: offline', () => {
     ).toBe('true');
     expect(
       (screen.getByRole('button', { name: 'Export all data' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Rename Travel' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: 'Delete Travel' }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect((screen.getByRole('button', { name: 'Sign out' }) as HTMLButtonElement).disabled).toBe(
       false,

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, Match, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, Match, Show, Switch, untrack } from 'solid-js';
 import { captureItem, removeItem } from '~/data/items';
 import { type ItemKind, LIMITS } from '~/domain/model';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
@@ -46,7 +46,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
   let pasteField: HTMLInputElement | HTMLTextAreaElement | undefined;
 
   const blank = () => text().trim() === '';
-  const focusField = () => (mode() === 'one' ? field : pasteField)?.focus();
+  const focusField = (shown = mode()) => (shown === 'one' ? field : pasteField)?.focus();
   const close = () => props.onOpenChange(false);
   const many = createPasteMany(
     () => props.open,
@@ -67,7 +67,9 @@ export function CaptureSheet(props: CaptureSheetProps) {
     () => props.open,
     (open) => {
       if (!open) return;
-      setMode(blank() && many.lines().length > 0 ? 'many' : 'one');
+      // What the fields hold as it opens: typing later must not switch the mode.
+      const pasteOnly = untrack(() => blank() && many.lines().length > 0);
+      setMode(pasteOnly ? 'many' : 'one');
       setFailure(null);
       many.clearNotice();
     },
@@ -75,8 +77,8 @@ export function CaptureSheet(props: CaptureSheetProps) {
   // Switching between one item and Paste many removes the control that had focus.
   createEffect(
     () => mode(),
-    (_, previous) => {
-      if (previous !== undefined) focusField();
+    (shown, previous) => {
+      if (previous !== undefined) focusField(shown);
     },
   );
 

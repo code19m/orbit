@@ -73,6 +73,8 @@ So only items the learner wants to *use* pay the cost of the second direction.
 
 **Why desired retention.** It is the probability of recall at which FSRS schedules the next review. A higher target means shorter intervals, more reviews and stronger memory. Mapping levels to retention makes "priority" a real scheduling input, not a label. The learner can change both defaults in Settings.
 
+**When a target changes.** Each review uses the Settings target for the level the item had when the session started. So a new target in Settings, or a new level for an item, applies to every card of that level **from the card's next review**: the interval after that review follows the new target. Due dates do not move at once; moving them all together could bring many reviews on one day. Each card stores the target its last review used.
+
 ## 5. How scheduling works (FSRS)
 
 Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through `ts-fsrs` v6, with the FSRS-7 model (the library default). For every card it tracks three numbers:
@@ -83,7 +85,7 @@ Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through 
 
 **How intervals grow:**
 
-- A review is scheduled for when R is expected to drop to the card's desired retention.
+- A review is scheduled for when R is expected to drop to the desired retention of the card's level (§4).
 - A successful review at that moment raises S sharply, so intervals grow. For example, at the Master target (0.92) with every review remembered: 10 minutes → about 5 days → about 20 days → about 2 months → about 6 months.
 - A failed review lowers S, and the card returns soon through short relearning steps.
 

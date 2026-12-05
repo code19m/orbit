@@ -20,6 +20,7 @@ import {
   recordReview,
 } from '~/data/reviews';
 import type { Card } from '~/data/schemas';
+import { retentionFor } from '~/domain/cards';
 import { type Exercise, Rating } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import { requeue } from '~/domain/session';
@@ -294,7 +295,11 @@ export function Practice() {
     const reviewId = reviewIds.get(turn) ?? newReviewId(app.store);
     reviewIds.set(turn, reviewId);
     try {
-      const scheduler = await run.schedulers.get(turn.card.retention);
+      // The learner's memory target for the item's level now, whatever target the card's last
+      // review used: a changed target applies from each card's next review (learning-model.md
+      // §4). The level is the one the session read with the card's item.
+      const target = retentionFor(turn.level, app.settings().retention);
+      const scheduler = await run.schedulers.get(target);
       const review = {
         reviewId,
         card: turn.card,

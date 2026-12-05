@@ -115,7 +115,7 @@ One reviewable fact with its own schedule ([ADR 0007](decisions/0007-items-cards
 |---|---|
 | `itemId`, `template` | |
 | `fsrs` | The `ts-fsrs` v6 card state for the FSRS-7 model: `dueAt`, `lastReviewAt`, `stability`, `stabilityFast`, `difficulty`, `state`, `scheduleStatus`, `scheduledDays`, `learningStep`, `reps`, `lapses`. Its `cardId` is the card's document id, `{itemId}-{template}`. The id seeds the interval fuzz, so scheduling is repeatable, and approving twice cannot create duplicate cards |
-| `retention` | Desired retention, copied from the level at approval and updated when the level changes |
+| `retention` | The desired retention (memory target) the card's last review used: the target of the item's level in Settings at that review, written with the grade in the same transaction. A card never reviewed has the target of its level when it was created. Grading does not read this field: it takes the target from the item's level and Settings at the time, so a new level or target applies to every card from its next review (learning-model.md §4). Changing the item's level, topics or status leaves it as it is |
 | `topicIds`, `kind`, `siblingKey` | Copied from the item, because Firestore cannot join. Kept in sync by the item repository in the same batch |
 | `suspended` | true while the item is archived |
 | `rotation` | Index of the next example or prompt to show (encoding variability) |

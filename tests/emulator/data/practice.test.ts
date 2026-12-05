@@ -118,6 +118,18 @@ describe('reviews', () => {
     ]);
   });
 
+  it('stores the memory target the grade used, with the schedule it gave', async () => {
+    const card = await approvedCard();
+    // The learner raised the Recognize target after the card was approved at 85%.
+    const scheduler = await schedulers.get(0.9);
+    const graded = await recordReview(store(), review(card), scheduler, later(1));
+
+    expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      retention: 0.9,
+      fsrs: graded.schedule,
+    });
+  });
+
   it('writes nothing when the card was reviewed after the session read it', async () => {
     const card = await approvedCard();
     const scheduler = await schedulers.get(card.retention);
@@ -165,15 +177,17 @@ describe('reviews', () => {
     const input = review(card);
     const saved = await recordReview(store(), input, scheduler, later(1));
 
-    // Sent again a minute later with the card as the session had it, and the other button:
-    // the stored grade stands, and the session goes on with it.
+    // Sent again a minute later with the card as the session had it, the other button and a
+    // target changed meanwhile: the stored grade stands, and the session goes on with it.
     const again = { ...input, rating: Rating.Forgot };
-    expect(await recordReview(store(), again, scheduler, later(2))).toEqual({
+    const changed = await schedulers.get(0.9);
+    expect(await recordReview(store(), again, changed, later(2))).toEqual({
       rating: Rating.Remembered,
       schedule: saved.schedule,
     });
     expect(await recentReviews(store())).toHaveLength(1);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
+      retention: card.retention,
       rotation: 1,
       fsrs: { reps: 1, lastReviewAt: later(1) },
     });

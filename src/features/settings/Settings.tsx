@@ -130,7 +130,7 @@ function MemoryTargets(props: { saver: Saver }) {
     >
       <p class={styles.note}>
         The chance that you still remember a card when it comes back. Higher means more reviews and
-        stronger memory.
+        stronger memory. A change applies to every card from its next review.
       </p>
       <Stepper
         label="Recognize"

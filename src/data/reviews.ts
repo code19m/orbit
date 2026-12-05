@@ -67,7 +67,9 @@ const sameSchedule = (stored: Schedule, read: Schedule) =>
 /**
  * Grades a card: its new schedule and the review log entry are written together, in a
  * transaction that reads the card first. The card's rotation moves on, so the next review
- * shows a different example. `scheduler` must be the one for the card's memory target.
+ * shows a different example. `scheduler` is the one for the memory target of the card's level
+ * now (learning-model.md §4); the card stores that target as its `retention`, the one its last
+ * review used.
  *
  * Throws, and writes nothing, {@link ReviewedElsewhereError} when the stored card was reviewed
  * since the session read it, and {@link CardUnavailableError} when it is gone or damaged.
@@ -95,7 +97,11 @@ export async function recordReview(
     }
     if (current === null) throw new CardUnavailableError(cardDoc.path);
     if (!sameSchedule(current.fsrs, card.fsrs)) throw new ReviewedElsewhereError();
-    tx.update(cardDoc, { fsrs: schedule, rotation: increment(1) });
+    tx.update(cardDoc, {
+      fsrs: schedule,
+      retention: scheduler.retention,
+      rotation: increment(1),
+    });
     tx.set(reviewDoc, {
       cardId: card.id,
       itemId: card.itemId,

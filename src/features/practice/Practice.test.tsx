@@ -23,6 +23,7 @@ import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { clearToasts, ToastRegion } from '~/ui';
 import { Practice } from './Practice';
 
@@ -228,6 +229,8 @@ function deferred<T>() {
   return { promise, settle, fail };
 }
 
+failOnStrictReads();
+
 beforeEach(() => {
   vi.resetAllMocks();
   let reviews = 0;
@@ -380,6 +383,38 @@ describe('Practice: a session', () => {
     expect(shown('1 card. You remembered 1.')).toBeTruthy();
     expect(shown('It took 5 minutes.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
+  });
+});
+
+describe('Practice: memory targets', () => {
+  it('grades with the target the item’s level has now, not the one the card last used', async () => {
+    // Every card was last reviewed at 85%; the learner has changed the targets since.
+    const settings = { ...DEFAULT_SETTINGS, retention: { recognize: 0.8, master: 0.95 } };
+    const { settings: read } = setup({
+      due: ['a', 'b', 'c'].map((id, index) => practiceCard(id, { due: minutes(-50 + index) })),
+      items: [
+        item('a', word('candid'), { level: 'master' }),
+        item('b', word('diligent'), { level: 'recognize' }),
+        item('c', word('frugal'), { level: 'master' }),
+      ],
+      settings,
+    });
+
+    await recognize('candid', '2');
+    await recognize('diligent', '2');
+    // A target changed during the session counts from the next grade.
+    read.mockReturnValue({ ...settings, retention: { recognize: 0.8, master: 0.9 } });
+    await recognize('frugal', '2');
+
+    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    const targets = vi
+      .mocked(recordReview)
+      .mock.calls.map(([, review, scheduler]) => [review.card.id, scheduler.retention]);
+    expect(targets).toEqual([
+      ['a', 0.95],
+      ['b', 0.8],
+      ['c', 0.9],
+    ]);
   });
 });
 

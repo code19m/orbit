@@ -374,13 +374,28 @@ describe('approval and level', () => {
     await changeLevel(store(), id, 'recognize', retention, schedulers, later(1));
     let cards = await cardsOf(id);
     expect(cards.recall?.suspended).toBe(true);
-    expect(cards.recognize).toMatchObject({ suspended: false, retention: retention.recognize });
+    expect(cards.recognize?.suspended).toBe(false);
 
     await changeLevel(store(), id, 'master', retention, schedulers, later(2));
     cards = await cardsOf(id);
-    expect(cards.recall).toMatchObject({ suspended: false, retention: retention.master });
+    expect(cards.recall?.suspended).toBe(false);
     expect(cards.recall?.fsrs).toEqual(before?.fsrs);
     expect((await item(id)).level).toBe('master');
+  });
+
+  it('keeps the memory target each card last used; only a new card gets the current one', async () => {
+    const id = await capturedAndApproved('recognize');
+    // The learner raised both targets after approval.
+    const raised = { recognize: 0.88, master: 0.95 };
+    await changeLevel(store(), id, 'master', raised, schedulers, later(1));
+    await setTopics(store(), id, ['t1'], raised, schedulers, later(2));
+    await archiveItem(store(), id, raised, schedulers, later(3));
+    await restoreItem(store(), id, raised, schedulers, later(4));
+
+    // Practice applies the new target to the recognize card at its next review.
+    const cards = await cardsOf(id);
+    expect(cards.recognize).toMatchObject({ suspended: false, retention: retention.recognize });
+    expect(cards.recall).toMatchObject({ suspended: false, retention: raised.master });
   });
 
   it('sets topics on the stored item and its cards', async () => {

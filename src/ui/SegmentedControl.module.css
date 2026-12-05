@@ -26,8 +26,21 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
-  /* Segments share the width equally, so only the position animates. */
+}
+
+/*
+ * It slides only to an option the learner picked (SegmentedControl.tsx); placing it when the
+ * page opens or the control resizes is instant. Segments share the width equally, so only the
+ * position animates. With reduced motion it moves at once, and the labels' colours still fade.
+ */
+.root[data-moving] .indicator {
   transition: transform var(--duration-fast) var(--ease-smooth-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root[data-moving] .indicator {
+    transition: none;
+  }
 }
 
 .item {

@@ -89,8 +89,10 @@ function setup(start: Start = {}) {
 const FIELD = { name: 'Add a word, phrase or question' };
 const field = () => screen.getByRole('textbox', FIELD);
 const findField = () => screen.findByRole('textbox', FIELD);
-const press = (key: string, target: EventTarget = document.body) =>
-  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+const press = (key: string, target: EventTarget = document.body, code = '') =>
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }),
+  );
 
 beforeEach(() => {
   vi.mocked(cardsAhead).mockResolvedValue([]);
@@ -112,6 +114,15 @@ describe('Today: the session card', () => {
     expect(history.get()).toBe('/');
 
     press('S');
+    await vi.waitFor(() => expect(history.get()).toBe('/practice'));
+  });
+
+  it('S starts the session on a non-Latin layout too', async () => {
+    const { history } = setup({ due: [card('a')] });
+    expect(await screen.findByText('1 card · about 1 min')).toBeTruthy();
+
+    // A Russian layout: the S key types ы.
+    press('ы', document.body, 'KeyS');
     await vi.waitFor(() => expect(history.get()).toBe('/practice'));
   });
 

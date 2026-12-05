@@ -1,13 +1,24 @@
 import { useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { type Accessor, createEffect, createMemo, Errored, Loading } from 'solid-js';
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  Errored,
+  Loading,
+  onCleanup,
+} from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { createFakeClient } from '~/ai/fake';
 import { createGeminiClient } from '~/ai/gemini';
 import type { Account } from '~/data/auth';
 import type { Services } from '~/data/firebase';
+import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
+import { Shortcuts } from '~/features/shortcuts';
 import type { DevicePrefs } from '~/platform';
+import { clearToasts } from '~/ui';
 import { startDrafting } from './drafting';
 import { Frame } from './Frame';
 import { createAppServices } from './services';
@@ -46,6 +57,8 @@ export default function SignedIn(props: SignedInProps) {
     ai: createAi(),
   });
   startDrafting(app);
+  // A toast's Undo writes to this account: it must not outlive the sign-out.
+  onCleanup(clearToasts);
   createEffect(
     () => app.settings().theme,
     (theme) => applyTheme(theme),
@@ -55,10 +68,18 @@ export default function SignedIn(props: SignedInProps) {
   const readyCount = createMemo(
     () => app.inbox().filter((item) => item.draft.state === 'ready').length,
   );
+  // The capture sheet opens from the Frame's Capture buttons and from ⌘K or C (screens.md §5).
+  const [capturing, setCapturing] = createSignal(false);
+  const capture = () => setCapturing(true);
 
   return (
     <AppContext value={app}>
-      <Frame account={props.account()} inboxCount={readyCount} banners={props.banners()}>
+      <Frame
+        account={props.account()}
+        inboxCount={readyCount}
+        onCapture={capture}
+        banners={props.banners()}
+      >
         <Errored fallback={(error, reset) => <ScreenFailed error={error()} onRetry={reset} />}>
           {/* A new screen shows its skeleton while it loads; updates keep the screen. */}
           <Loading fallback={<PageSkeleton />} on={location.pathname}>
@@ -66,6 +87,8 @@ export default function SignedIn(props: SignedInProps) {
           </Loading>
         </Errored>
       </Frame>
+      <CaptureSheet open={capturing()} onOpenChange={setCapturing} />
+      <Shortcuts onCapture={capture} />
     </AppContext>
   );
 }

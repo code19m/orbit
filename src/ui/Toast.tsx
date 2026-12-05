@@ -52,6 +52,11 @@ export function dismissToast(id: number): void {
   toaster.dismiss(id);
 }
 
+/** Removes every toast, shown or waiting, for example when the account signs out. */
+export function clearToasts(): void {
+  toaster.clear();
+}
+
 /** Mount once in the app root. Toasts appear above the tab bar on phones. */
 export function ToastRegion() {
   return (

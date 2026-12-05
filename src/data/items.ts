@@ -48,6 +48,8 @@ export interface Capture {
   text: string;
   source: CaptureSource;
   context?: { sentence?: string; source?: string } | undefined;
+  /** The kind the learner chose while capturing; null or left out lets the AI decide. */
+  kind?: ItemKind | null | undefined;
 }
 
 /** Captured text that cannot be saved; `reason` picks the message. */
@@ -88,7 +90,7 @@ function newItem(
   now: Date,
 ) {
   return {
-    kind: null,
+    kind: capture.kind ?? null,
     lang: 'en',
     text: checkedText(capture.text),
     source: capture.source,
@@ -108,12 +110,39 @@ function newItem(
 }
 
 /**
- * Saves a capture to the Inbox; the draft worker picks it up. Returns the new item's id.
- * Throws {@link CaptureError} for empty or too long text.
+ * Saves a capture to the Inbox; the draft worker picks it up. A kind chosen at capture is
+ * stored in the same write, so the first draft is already written for it. Returns the new
+ * item's id. Throws {@link CaptureError} for empty or too long text.
  */
 export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
   const [id] = await captureAll(store, [capture], () => ({ parentId: null }), now);
   return id as string;
+}
+
+/** A new item id, made on this device, for {@link captureOnce}. */
+export function newItemId(store: UserStore): string {
+  return doc(itemsRef(store)).id;
+}
+
+/**
+ * Saves a capture under an id made in advance with {@link newItemId}, at most once: when an
+ * item with that id exists, nothing is written. The share target saves this way, so saving
+ * the same share again (after a reload, or from Back) never makes a second item. A plain set
+ * would not do: on an existing id the rules treat it as an update, which can pass and would
+ * start the item's draft over. Throws {@link CaptureError} for empty or too long text.
+ */
+export async function captureOnce(
+  store: UserStore,
+  itemId: string,
+  capture: Capture,
+  now: Date,
+): Promise<void> {
+  const data = newItem(capture, { id: itemId, parentId: null }, now);
+  await runTransaction(store.db, async (tx) => {
+    const ref = itemRef(store, itemId);
+    if ((await tx.get(ref)).exists()) return;
+    tx.set(ref, data);
+  });
 }
 
 /** Saves new Inbox items in batches; checks every capture before the first write. */

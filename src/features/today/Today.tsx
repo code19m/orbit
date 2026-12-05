@@ -16,7 +16,7 @@ import { live, type Source } from '~/data/live';
 import type { Card } from '~/data/schemas';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
-import { needsConnection, SAVE_FAILED } from '~/features/common';
+import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { buildPlan, mixLabel, sizeLabel } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
@@ -39,17 +39,9 @@ const NO_CARDS: Source<Card[]> = (next) => {
   return () => {};
 };
 
-/** Undo runs once the toast is gone: the item can still be discarded from the Inbox. */
-const UNDO_FAILED = 'Could not undo. You can discard the item in the Inbox.';
-
-/** Widgets that use letter keys themselves, or sit above the screen. */
-const OWN_KEYS =
-  'input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
-
 /** True when a key press is typing, not a shortcut (screens.md §1, Focus and keyboard). */
 function isTyping(event: KeyboardEvent): boolean {
-  const target = event.target as HTMLElement | null;
-  return event.metaKey || event.ctrlKey || event.altKey || target?.closest(OWN_KEYS) != null;
+  return event.metaKey || event.ctrlKey || event.altKey || ownsKeys(event);
 }
 
 /** Today (screens.md §4): start a session, capture, and see what waits in the Inbox. */
@@ -106,7 +98,7 @@ function SessionCard() {
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || isTyping(event)) return;
     const onControl = (event.target as HTMLElement | null)?.closest('a, button') != null;
-    if ((event.key === 'Enter' && !onControl) || event.key.toLowerCase() === 's') {
+    if ((event.key === 'Enter' && !onControl) || letterOf(event) === 's') {
       event.preventDefault();
       start();
     }

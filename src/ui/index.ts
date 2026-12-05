@@ -12,4 +12,4 @@ export { ShimmerText, Skeleton } from './Shimmer';
 export { Badge, ListRowButton, ListRowLink, Surface } from './Surface';
 export { Switch } from './Switch';
 export { TextField, type TextFieldProps } from './TextField';
-export { dismissToast, showToast, ToastRegion } from './Toast';
+export { clearToasts, dismissToast, showToast, ToastRegion } from './Toast';

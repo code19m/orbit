@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
-import { captureItem, removeItem } from '~/data/items';
+import { captureOnce, newItemId, removeItem } from '~/data/items';
 import type { UserStore } from '~/data/store';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
@@ -14,10 +14,22 @@ import { renderTest } from '~/test/render';
 import { clearToasts, ToastRegion } from '~/ui';
 import { ShareTarget } from './ShareTarget';
 
-vi.mock('~/data/items', () => ({ captureItem: vi.fn(), removeItem: vi.fn() }));
+vi.mock('~/data/items', () => ({
+  captureOnce: vi.fn(),
+  newItemId: vi.fn(),
+  removeItem: vi.fn(),
+}));
 
 const SHARED =
   '/capture?title=Article&text=regardless%20of%20the%20rain&url=https%3A%2F%2Fex.com%2Fa';
+const CAPTURE = {
+  text: 'regardless of the rain',
+  source: 'share',
+  context: { source: 'https://ex.com/a' },
+};
+
+/** The account of the running test, so nothing one test keeps is another test's. */
+const testUid = () => expect.getState().currentTestName ?? 'u1';
 
 /**
  * Opens the share target on the browser's own history, as Android opens it, so a test can
@@ -25,8 +37,7 @@ const SHARED =
  */
 function open(start: { online?: boolean } = {}) {
   const [online, setOnline] = createSignal(start.online ?? true);
-  // An account per test: shares saved in one test are not this account's.
-  const store = { uid: expect.getState().currentTestName ?? 'u1' } as UserStore;
+  const store = { uid: testUid() } as UserStore;
   const Router = createRouter({
     history: browserHistory(),
     routes: [
@@ -61,14 +72,35 @@ function open(start: { online?: boolean } = {}) {
 }
 
 /** Arrives from another app's share sheet: a new history entry with the shared query. */
-function arrive(url: string) {
+function arrive(url: string, state: unknown = null) {
+  window.history.pushState(state, '', url);
+}
+
+/** Goes to another page the way the browser does, so the router follows. */
+function leaveFor(url: string) {
   window.history.pushState(null, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+/** A save that ends when the test says. */
+function slowSave() {
+  let finish = () => {};
+  vi.mocked(captureOnce).mockImplementation(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  return () => finish();
 }
 
 const status = () => screen.getByRole('status');
+const entryShare = () => (window.history.state as { share?: unknown } | null)?.share;
 
 beforeEach(() => {
-  vi.mocked(captureItem).mockResolvedValue('item-1');
+  let made = 0;
+  vi.mocked(newItemId).mockImplementation(() => `item-${++made}`);
+  vi.mocked(captureOnce).mockResolvedValue();
   vi.mocked(removeItem).mockResolvedValue();
 });
 afterEach(() => {
@@ -77,19 +109,32 @@ afterEach(() => {
 });
 
 describe('ShareTarget', () => {
-  it('saves the shared text once, with the page as its source, and takes the query away', async () => {
+  it('moves the share and its item id into the history entry, then saves it once', async () => {
+    const entryAtSave: unknown[] = [];
+    vi.mocked(captureOnce).mockImplementation(async () => {
+      entryAtSave.push({ address: window.location.search, share: entryShare() });
+    });
     arrive(SHARED);
     const entries = window.history.length;
     const { store, setOnline } = open();
 
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
     expect(screen.getByText('regardless of the rain')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledWith(
-      store,
-      { text: 'regardless of the rain', source: 'share', context: { source: 'https://ex.com/a' } },
-      NOW,
-    );
-    // Replaced, not added: Back leaves the share target instead of saving again.
+    expect(vi.mocked(captureOnce)).toHaveBeenCalledWith(store, 'item-1', CAPTURE, NOW);
+    // The entry held the id, and the address no longer held the share, before the write.
+    expect(entryAtSave).toEqual([
+      {
+        address: '',
+        share: {
+          status: 'saving',
+          uid: store.uid,
+          id: 'item-1',
+          text: 'regardless of the rain',
+          source: 'https://ex.com/a',
+        },
+      },
+    ]);
+    // Replaced, not added: Back leaves the share target.
     expect(window.location.pathname + window.location.search).toBe('/capture');
     expect(window.history.length).toBe(entries);
     expect(screen.getByRole('link', { name: 'Open Inbox' }).getAttribute('href')).toBe('/inbox');
@@ -99,7 +144,7 @@ describe('ShareTarget', () => {
     flush();
     setOnline(true);
     flush();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
   });
 
   it('after a reload, shows what was saved and saves nothing', async () => {
@@ -112,29 +157,33 @@ describe('ShareTarget', () => {
 
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
     expect(screen.getByText('regardless of the rain')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
   });
 
-  it('shown again while saving, waits for the first save instead of saving twice', async () => {
-    let finish = (_id: string) => {};
-    vi.mocked(captureItem).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+  it('left during the save, and Back after a reload, saves under the same id', async () => {
+    const finish = slowSave();
     arrive(SHARED);
     const first = open();
-    await waitFor(() => expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1));
     expect(status().textContent).toBe('Saving to your Inbox.');
     expect(status().getAttribute('aria-busy')).toBe('true');
 
+    // The learner leaves while it saves, the save ends, and the app starts again.
+    leaveFor('/inbox');
+    expect(await screen.findByText('Inbox screen')).toBeTruthy();
+    finish();
     first.unmount();
     open();
-    finish('item-1');
+    expect(await screen.findByText('Inbox screen')).toBeTruthy();
+
+    // Back finds the entry still saving: it saves under the id it holds, which writes
+    // nothing when the item exists, and makes no new id.
+    vi.mocked(captureOnce).mockResolvedValue();
+    window.history.back();
 
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureOnce).mock.calls.map(([, id]) => id)).toEqual(['item-1', 'item-1']);
+    expect(vi.mocked(newItemId)).toHaveBeenCalledTimes(1);
   });
 
   it('Undo removes the item, and the page then says so', async () => {
@@ -163,30 +212,49 @@ describe('ShareTarget', () => {
     expect(screen.getByText('Saved to your Inbox.')).toBeTruthy();
   });
 
+  it('ignores a result kept for another account', async () => {
+    arrive('/capture', {
+      share: { status: 'saved', uid: 'someone-else', id: 'item-9', text: 'their words' },
+    });
+    open();
+
+    expect(await screen.findByText('There was nothing to save in what you shared.')).toBeTruthy();
+    expect(screen.queryByText('their words')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
+  });
+
   it('says when there was nothing to save', async () => {
     arrive('/capture?title=&text=%20%20&url=');
     open();
 
     expect(await screen.findByText('There was nothing to save in what you shared.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Go to Today' }).getAttribute('href')).toBe('/');
-    expect(vi.mocked(captureItem)).not.toHaveBeenCalled();
+    expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
   });
 
-  it('offline, waits and saves once the connection returns', async () => {
+  it('offline, waits, keeps its id across a reload, and saves once the connection returns', async () => {
     arrive(SHARED);
-    const { setOnline } = open({ online: false });
+    const first = open({ online: false });
 
     expect(await screen.findByText('No connection. Saving needs the internet.')).toBeTruthy();
     expect(screen.getByText('Orbit saves it when you are back online.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).not.toHaveBeenCalled();
+    await waitFor(() => expect(entryShare()).toMatchObject({ status: 'saving', id: 'item-1' }));
+    expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
 
+    first.unmount();
+    const { setOnline } = open({ online: false });
+    expect(await screen.findByText('No connection. Saving needs the internet.')).toBeTruthy();
     setOnline(true);
+
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(captureOnce)).toHaveBeenCalledWith(expect.anything(), 'item-1', CAPTURE, NOW);
+    expect(vi.mocked(newItemId)).toHaveBeenCalledTimes(1);
   });
 
-  it('says when saving failed, and Try again saves', async () => {
-    vi.mocked(captureItem).mockRejectedValueOnce(new Error('unavailable'));
+  it('says when saving failed, and Try again saves under the same id', async () => {
+    vi.mocked(captureOnce).mockRejectedValueOnce(new Error('unavailable'));
     arrive(SHARED);
     open();
     const user = userEvent.setup();
@@ -195,6 +263,6 @@ describe('ShareTarget', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(captureOnce).mock.calls.map(([, id]) => id)).toEqual(['item-1', 'item-1']);
   });
 });

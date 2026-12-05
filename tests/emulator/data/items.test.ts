@@ -9,6 +9,7 @@ import {
   CaptureError,
   captureItem,
   captureMany,
+  captureOnce,
   captureRelated,
   changeLevel,
   DraftChangedError,
@@ -16,6 +17,7 @@ import {
   editCapture,
   itemStream,
   itemsStream,
+  newItemId,
   redraft,
   removeItem,
   restoreItem,
@@ -96,6 +98,32 @@ describe('capture', () => {
       updatedAt: NOW,
     });
     expect(await claimDraft(store(), id, 'phone', NOW)).toMatchObject({ kind: 'grammar' });
+  });
+
+  it('saves a capture under an id made on the device, once, however often it is tried', async () => {
+    const id = newItemId(store());
+    const shared = {
+      text: 'regardless',
+      source: 'share' as const,
+      context: { source: 'https://ex.com' },
+    };
+    await captureOnce(store(), id, shared, NOW);
+    await claimDraft(store(), id, 'phone', NOW);
+
+    // The same share again, with the very same data: a plain set would pass the rules as an
+    // update and start the draft over. Then other data under the same id.
+    await captureOnce(store(), id, shared, NOW);
+    await captureOnce(store(), id, { ...shared, text: 'something else' }, later(1));
+
+    expect(await item(id)).toMatchObject({
+      text: 'regardless',
+      source: 'share',
+      context: { source: 'https://ex.com' },
+      siblingKey: id,
+      createdAt: NOW,
+      draft: { state: 'generating', claimId: 'phone', attempts: 1 },
+    });
+    expect((await getDocsFromServer(itemsRef(store()))).size).toBe(1);
   });
 
   it('saves the most lines Paste many allows', async () => {

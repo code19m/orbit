@@ -34,6 +34,8 @@ class FakeUtterance extends FakeEventSource<{
 
 class FakeSynth extends FakeEventSource<{ voiceschanged: undefined }> {
   voices: SpeechSynthesisVoice[] = [];
+  speaking = false;
+  pending = false;
   readonly calls: string[] = [];
   readonly spoken: FakeUtterance[] = [];
 
@@ -42,10 +44,13 @@ class FakeSynth extends FakeEventSource<{ voiceschanged: undefined }> {
   }
   cancel() {
     this.calls.push('cancel');
+    this.speaking = false;
+    this.pending = false;
   }
   speak(utterance: FakeUtterance) {
     this.calls.push(`speak ${utterance.text}`);
     this.spoken.push(utterance);
+    this.speaking = true;
   }
 }
 
@@ -162,14 +167,24 @@ describe('speak', () => {
     vi.useRealTimers();
   });
 
-  it('cuts off current speech, then speaks in the accent with the saved voice', () => {
+  it('speaks in the accent with the saved voice, without cancelling when nothing plays', () => {
     const { synth, host, last } = speechWith([samantha, daniel, googleUk]);
 
     void speak('colour', { accent: 'uk', rate: 1, voiceURI: 'google-uk' }, host);
 
-    expect(synth.calls).toEqual(['cancel', 'speak colour']);
+    // iOS Safari can drop an utterance spoken right after cancel().
+    expect(synth.calls).toEqual(['speak colour']);
     expect(last().lang).toBe('en-GB');
     expect(last().voice).toBe(googleUk);
+  });
+
+  it.each(['speaking', 'pending'] as const)('cuts off speech that is %s first', (state) => {
+    const { synth, host } = speechWith([samantha]);
+    synth[state] = true;
+
+    void speak('colour', { accent: 'us', rate: 1 }, host);
+
+    expect(synth.calls).toEqual(['cancel', 'speak colour']);
   });
 
   it('leaves the voice to the browser when the device has none for the accent', () => {
@@ -221,12 +236,12 @@ describe('speak', () => {
     {
       what: 'a later speak()',
       cutOff: (host: SpeechHost) => void speak('two', { accent: 'us', rate: 1 }, host),
-      calls: ['cancel', 'speak one', 'cancel', 'speak two'],
+      calls: ['speak one', 'cancel', 'speak two'],
     },
     {
       what: 'stopSpeaking()',
       cutOff: (host: SpeechHost) => stopSpeaking(host),
-      calls: ['cancel', 'speak one', 'cancel'],
+      calls: ['speak one', 'cancel'],
     },
   ])(
     'resolves when $what cuts it off, even if the browser sends no event (Firefox)',

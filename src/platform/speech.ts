@@ -33,6 +33,9 @@ export interface Utterance {
 /** What `speak` needs from the browser. Tests pass a fake. */
 export interface SpeechHost {
   readonly synth: {
+    /** True while an utterance plays, or waits in the queue. */
+    readonly speaking: boolean;
+    readonly pending: boolean;
     getVoices(): readonly SpeechSynthesisVoice[];
     cancel(): void;
     speak(utterance: Utterance): void;
@@ -165,14 +168,16 @@ export async function speak(
 /**
  * Stops any speech and settles the `speak` call that started it. Firefox's `cancel()` drops a
  * waiting utterance without any event, so the call is settled here rather than left to hang.
- * Does nothing when the browser has no speech synthesis.
+ * Cancels only when something plays or waits: iOS Safari can drop an utterance spoken right
+ * after a `cancel()` (WebKit bugs 191745, 238189, 211776). Does nothing when the browser has
+ * no speech synthesis.
  */
 export function stopSpeaking(host?: Pick<SpeechHost, 'synth'>): void {
   let synth = host?.synth;
   if (!synth && isSpeechSupported()) synth = speechSynthesis;
   if (!synth) return;
   playing.get(synth)?.();
-  synth.cancel();
+  if (synth.speaking || synth.pending) synth.cancel();
 }
 
 function browserSpeech(): SpeechHost {

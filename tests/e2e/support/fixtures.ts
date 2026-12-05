@@ -4,7 +4,7 @@ import { createLearner, deleteLearner, grantAccess, type Learner } from './emula
 
 export { expect } from '@playwright/test';
 
-/** How often {@link signIn} starts again when Google's gapi script does not arrive. */
+/** How often {@link signIn} starts again when a step of the popup gets stuck. */
 const SIGN_IN_TRIES = 3;
 /** How long one step of the popup may take before {@link signIn} starts again. */
 const SIGN_IN_STEP_MS = 10_000;
@@ -13,35 +13,58 @@ const SIGN_IN_STEP_MS = 10_000;
  * Signs in through the Auth emulator's Google popup, picking the learner's account. The caller
  * waits for the screen it expects next.
  *
- * Popup sign-in loads Google's gapi script twice: in the app, before the popup opens, and in
- * a helper frame that the emulator puts in the page, which hands the picked account to the app.
- * Now and then the browser never finishes one of those downloads (about 1 sign-in in 50 on a
- * developer machine), and the popup never opens or never closes. Then the page is reloaded and
- * sign-in starts again, with more time for the test. That usually works, but not always.
+ * Popup sign-in loads scripts from Google and other CDNs: Google's gapi in the app, before the
+ * popup opens, and in a helper frame that the emulator puts in the page to hand the picked
+ * account to the app; the popup's own page loads from unpkg.com. Now and then the browser never
+ * finishes one of those downloads (about 1 desktop sign-in in 40 on a developer machine), and
+ * a step never ends. Then the popup is closed, the page reloaded and sign-in starts again, with
+ * the lost time given back to the test. Each retry is noted on the test as "sign-in retry".
  */
 export async function signIn(page: Page, learner: Learner): Promise<void> {
-  for (let tries = 1; tries <= SIGN_IN_TRIES; tries++) {
-    if (tries > 1) {
-      base.info().setTimeout(base.info().timeout + 2 * SIGN_IN_STEP_MS);
-      await page.reload();
-    }
-    const opened = page.waitForEvent('popup', { timeout: SIGN_IN_STEP_MS }).catch(() => null);
-    await page.getByRole('button', { name: 'Continue with Google' }).click();
-    const popup = await opened;
-    if (popup === null) continue;
+  for (let tries = 1; ; tries++) {
+    const started = Date.now();
+    const stuck = await tryToSignIn(page, learner);
+    if (stuck === null) return;
 
+    const alert = page.getByRole('alert');
+    const shown = (await alert.count()) > 0 ? await alert.first().textContent() : 'still busy';
+    base.info().annotations.push({
+      type: 'sign-in retry',
+      description: `Try ${tries}: ${stuck}. The page showed: ${shown}`,
+    });
+    if (tries === SIGN_IN_TRIES) {
+      throw new Error(`Sign-in did not finish in ${SIGN_IN_TRIES} tries: ${stuck}.`);
+    }
+    await page.reload();
+    base.info().setTimeout(base.info().timeout + (Date.now() - started));
+  }
+}
+
+/** Signs in once. Returns null when the app has the account, or else the step that got stuck. */
+async function tryToSignIn(page: Page, learner: Learner): Promise<string | null> {
+  const opened = page.waitForEvent('popup', { timeout: SIGN_IN_STEP_MS }).catch(() => null);
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  const popup = await opened;
+  if (popup === null) return 'the popup did not open';
+
+  let stuck = 'the popup did not load';
+  try {
     // The accounts are listed before the script that makes them clickable has run.
-    await popup.waitForLoadState();
+    await popup.waitForLoadState('load', { timeout: SIGN_IN_STEP_MS });
+    stuck = 'the account could not be picked';
     // The popup closes itself once the app has the account.
     const closed = popup.waitForEvent('close', { timeout: SIGN_IN_STEP_MS }).then(
       () => true,
       () => false,
     );
-    await popup.getByText(learner.email).click();
-    if (await closed) return;
-    await popup.close();
+    await popup.getByText(learner.email).click({ timeout: SIGN_IN_STEP_MS });
+    stuck = 'the popup did not close';
+    if (await closed) return null;
+  } catch {
+    // `stuck` names the step that did not finish.
   }
-  throw new Error(`The sign-in popup did not finish in ${SIGN_IN_TRIES} tries.`);
+  if (!popup.isClosed()) await popup.close();
+  return stuck;
 }
 
 interface Fixtures {

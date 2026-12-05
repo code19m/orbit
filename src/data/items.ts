@@ -3,7 +3,7 @@ import {
   doc,
   documentId,
   getDocsFromServer,
-  onSnapshot,
+  limit,
   orderBy,
   query,
   runTransaction,
@@ -21,7 +21,7 @@ import type { Settings } from '~/domain/settings';
 import { cutText } from '~/domain/text';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
-import { queryStream, type Source } from './live';
+import { parseDocs, queryStream, type Source, snapshotStream } from './live';
 import { type Item, type KindContent, parseItem, type Topic } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
 import { topicIdsIn } from './topics';
@@ -41,10 +41,51 @@ export function itemsStream(store: UserStore, status: Item['status']): Source<It
   );
 }
 
-/** One item; null when it does not exist or was deleted. */
+/** The statuses the Library shows: approved items, and archived ones (discarded ones too). */
+export type LibraryStatus = Exclude<Item['status'], 'inbox'>;
+
+/** A page of the Library: its newest items, and whether older ones follow. */
+export interface LibraryPage {
+  /** Newest first, at most the number asked for. */
+  items: Item[];
+  /** True when the status has older items than these. */
+  more: boolean;
+}
+
+/**
+ * The newest `count` items in a Library status, newest first, followed live (ADR 0008: one
+ * page of the library). One item more than asked is read to know whether older ones follow.
+ * Show more asks for a longer page: a new listener, which reads its whole result once.
+ */
+export function libraryStream(
+  store: UserStore,
+  status: LibraryStatus,
+  count: number,
+): Source<LibraryPage> {
+  return snapshotStream(
+    query(
+      itemsRef(store),
+      where('status', '==', status),
+      orderBy('createdAt', 'desc'),
+      limit(count + 1),
+    ),
+    (snapshot) => ({
+      items: parseDocs(snapshot.docs.slice(0, count), parseItem),
+      more: snapshot.size > count,
+    }),
+  );
+}
+
+/**
+ * One item, followed live; null when it does not exist, was deleted or is damaged. Followed as
+ * a query for its id, so that, as for lists, the first value waits for the server: an item
+ * missing from the local cache never reads as gone.
+ */
 export function itemStream(store: UserStore, itemId: string): Source<Item | null> {
-  return (next, error) =>
-    onSnapshot(itemRef(store, itemId), (snapshot) => next(readDoc(snapshot, parseItem)), error);
+  return snapshotStream(
+    query(itemsRef(store), where(documentId(), '==', itemId)),
+    (snapshot) => parseDocs(snapshot.docs, parseItem)[0] ?? null,
+  );
 }
 
 /** Firestore's `in` filter compares with at most 30 values. */
@@ -108,6 +149,32 @@ function checkedContext(context: Capture['context']): { sentence?: string; sourc
 /** Topic ids without blanks or repeats, at most the limit per item. */
 function checkedTopics(topicIds: readonly string[]): string[] {
   return [...new Set(topicIds.filter((id) => id !== ''))].slice(0, LIMITS.topicsPerItem);
+}
+
+/** Topics for an item: the learner's own by id, and topics by name that may not exist yet. */
+interface ChosenTopics {
+  own: string[];
+  names: readonly string[];
+  known: readonly Topic[];
+}
+
+function chooseTopics(
+  topicIds: readonly string[],
+  newTopics: { names: readonly string[]; known: readonly Topic[] } | undefined,
+): ChosenTopics {
+  const own = checkedTopics(topicIds);
+  // Names beyond the limit would only make topics the item does not get.
+  const names = newTopics?.names.slice(0, LIMITS.topicsPerItem - own.length) ?? [];
+  return { own, names, known: newTopics?.known ?? [] };
+}
+
+/**
+ * The ids of chosen topics. A name uses the known topic with the same name, ignoring case, or
+ * becomes a new topic in the caller's transaction. Call it after the transaction's reads.
+ */
+function topicIdsFor(tx: Transaction, store: UserStore, chosen: ChosenTopics, now: Date) {
+  const created = topicIdsIn(tx, store, chosen.known, chosen.names, now);
+  return checkedTopics([...chosen.own, ...created]);
 }
 
 function newItem(
@@ -551,9 +618,7 @@ export async function approveItem(
 ): Promise<void> {
   const { kind } = approval.approved;
   const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
-  const own = checkedTopics(approval.topicIds);
-  // Names beyond the limit would only make topics the item does not get.
-  const names = approval.newTopics?.names.slice(0, LIMITS.topicsPerItem - own.length) ?? [];
+  const topics = chooseTopics(approval.topicIds, approval.newTopics);
   const target = retentionFor(approval.level, retention);
   await changeInInbox(store, itemId, async (tx, ref, item) => {
     if (item.draft.revision !== approval.revision) throw new DraftChangedError();
@@ -565,8 +630,7 @@ export async function approveItem(
     };
     const existing = await readCards(tx, store, approved);
     // Writes from here: a transaction reads everything first.
-    const known = approval.newTopics?.known ?? [];
-    const topicIds = checkedTopics([...own, ...topicIdsIn(tx, store, known, names, now)]);
+    const topicIds = topicIdsFor(tx, store, topics, now);
     const sync = { item: approved, topicIds, active: true, retention: target };
     await syncCards(tx, store, existing, sync, schedulers, now);
     tx.update(ref, {
@@ -589,7 +653,7 @@ function cardOwner(item: Item, level: Level | undefined): CardOwner {
 
 interface ApprovedChange {
   level?: Level;
-  topicIds?: readonly string[];
+  topics?: ChosenTopics;
   active?: boolean;
 }
 
@@ -608,8 +672,9 @@ async function changeApproved(
   const { retention, schedulers, now } = context;
   const item = cardOwner(stored, change.level);
   const active = change.active ?? stored.status === 'active';
-  const topicIds = change.topicIds ?? stored.topicIds;
   const existing = await readCards(tx, store, item);
+  // Writes from here: a transaction reads everything first.
+  const topicIds = change.topics ? topicIdsFor(tx, store, change.topics, now) : stored.topicIds;
   const target = { item, topicIds, active, retention: retentionFor(item.level, retention) };
   await syncCards(tx, store, existing, target, schedulers, now);
   tx.update(ref, {
@@ -670,7 +735,8 @@ export async function restoreItem(
 
 /**
  * Sets an item's topics, without repeats and at most the limit; an approved item's cards get
- * them too.
+ * them too. `newTopics` are topics by name, as for {@link Approval}: a new one is created in
+ * the same transaction, so a refused change leaves no empty topic.
  */
 export async function setTopics(
   store: UserStore,
@@ -679,13 +745,14 @@ export async function setTopics(
   retention: Settings['retention'],
   schedulers: Schedulers,
   now: Date,
+  newTopics?: Approval['newTopics'],
 ): Promise<void> {
-  const ids = checkedTopics(topicIds);
+  const topics = chooseTopics(topicIds, newTopics);
   await changeItem(store, itemId, async (tx, ref, item) => {
     if (item.approvedAt === null) {
-      tx.update(ref, { topicIds: ids, updatedAt: now });
+      tx.update(ref, { topicIds: topicIdsFor(tx, store, topics, now), updatedAt: now });
       return;
     }
-    await changeApproved(tx, store, ref, item, { topicIds: ids }, { retention, schedulers, now });
+    await changeApproved(tx, store, ref, item, { topics }, { retention, schedulers, now });
   });
 }

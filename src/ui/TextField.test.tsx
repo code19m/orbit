@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { TextField } from './TextField';
 
 /**
@@ -39,8 +38,6 @@ function describedByHistory(field: HTMLElement): () => string[] {
 }
 
 describe('TextField', () => {
-  failOnStrictReads();
-
   it('reports typed text', async () => {
     const [value, setValue] = createSignal('');
     renderTest(() => <TextField label="Word" value={value()} onChange={setValue} />);

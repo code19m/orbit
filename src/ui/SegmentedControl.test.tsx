@@ -3,12 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { SegmentedControl } from './SegmentedControl';
 
 describe('SegmentedControl', () => {
-  failOnStrictReads();
-
   it('reports the chosen option and shows it as checked', async () => {
     const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
     renderTest(() => (

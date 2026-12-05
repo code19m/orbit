@@ -2,7 +2,6 @@ import { screen } from '@testing-library/dom';
 import { createSignal, flush, Show } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { BottomBar } from './BottomBar';
 import { ToastRegion } from './Toast';
 
@@ -82,8 +81,6 @@ function placeToasts(height: () => number) {
 }
 
 describe('BottomBar', () => {
-  failOnStrictReads();
-
   it('keeps toasts above the bar while it is on screen, and leaves nothing behind', () => {
     boxes.set('bar', { top: 700, height: 76 });
     const [shown, setShown] = createSignal(false);

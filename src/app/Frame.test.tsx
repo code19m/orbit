@@ -3,7 +3,6 @@ import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { Frame } from './Frame';
 import { routes } from './routes';
 
@@ -45,8 +44,6 @@ describe('Frame', () => {
   });
 
   describe('at an address with no screen', () => {
-    failOnStrictReads();
-
     it('makes "This page does not exist." the only h1, under a header that says Orbit', async () => {
       renderMissing('/nowhere');
       const heading = await screen.findByRole('heading', { level: 1 });

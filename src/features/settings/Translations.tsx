@@ -22,7 +22,7 @@ interface RowButtons {
  */
 export function Translations(props: { saver: Saver }) {
   const app = useApp();
-  const languages = () => props.saver.shown().translationLanguages;
+  const languages = () => props.saver.shown.translationLanguages;
   const full = () => languages().length >= LIMITS.translationLanguages;
   const [choice, setChoice] = createSignal<LanguageCode | ''>('');
   const rows = new Map<LanguageCode, RowButtons>();

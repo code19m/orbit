@@ -1,9 +1,18 @@
 import { I18nProvider } from '@kobalte/core/i18n';
 import { NumberField } from '@kobalte/core/number-field';
-import { createMemo, createSignal, flush, Show, untrack } from 'solid-js';
+import { createMemo, createSignal, flush, Show } from 'solid-js';
 import { Icon } from './Icon';
 import buttonStyles from './IconButton.module.css';
 import styles from './Stepper.module.css';
+
+/**
+ * The ways a stepper reads its value: a plain number or a percent, with a number of decimal
+ * places. A typed value is read back the same way (`parse`).
+ */
+export type StepperFormat = Pick<
+  Intl.NumberFormatOptions,
+  'minimumFractionDigits' | 'maximumFractionDigits'
+> & { style?: 'decimal' | 'percent' };
 
 export interface StepperProps {
   label: string;
@@ -14,7 +23,7 @@ export interface StepperProps {
   /** The change per press, such as 0.01. Values stay on this grid. */
   step: number;
   /** How the value reads, such as `{ style: 'percent' }` for "85%". Screen readers hear the same. */
-  formatOptions?: Intl.NumberFormatOptions | undefined;
+  formatOptions?: StepperFormat | undefined;
   onChange: (value: number) => void;
   disabled?: boolean | undefined;
 }
@@ -25,6 +34,18 @@ const LOCALE = 'en-US';
 /** Decimal places in a step: 0.01 has 2. Rounding to them keeps 0.1 + 0.2 from reading 0.30000000000000004. */
 function decimals(step: number): number {
   return String(step).split('.')[1]?.length ?? 0;
+}
+
+/**
+ * The number in the field's text, read as Kobalte reads it in English: "," groups digits and
+ * "." starts the fraction. A percent is a share of one, typed with or without its sign: "90%"
+ * and "90" are both 0.9. Not a number for an empty field, or one with only a sign or a point.
+ */
+function parse(text: string, format: StepperFormat): number {
+  const plain = text.replace(/[\s,%]/g, '').replace('−', '-');
+  if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(plain)) return Number.NaN;
+  const number = Number(plain);
+  return format.style === 'percent' ? number / 100 : number;
 }
 
 /**
@@ -47,13 +68,16 @@ export function Stepper(props: StepperProps) {
     if (!props.disabled && next !== props.value) props.onChange(next);
   };
 
-  // Kobalte reports the start value, and each keystroke of a typed value ("9" on the way to
-  // "90%"). Only a whole value within the range is a change. Kobalte calls this from an effect
-  // callback, where reads would not track; untrack says that is meant.
-  const onRawValueChange = (raw: number) =>
-    untrack(() => {
-      if (!Number.isNaN(raw) && raw >= props.min && raw <= props.max) change(onGrid(raw));
-    });
+  // Kobalte reports each new text from the handler that made it: a step, or a keystroke of a
+  // typed value ("9" on the way to "90%"). The value it reads as goes out in the same update, so
+  // nothing shows the new text next to the old value. Only a whole value within the range is a
+  // change. (Kobalte's own `onRawValueChange` comes from an effect, one update late.)
+  const onTextChange = (value: string | number) => {
+    const next = String(value);
+    setText(next);
+    const raw = parse(next, props.formatOptions ?? {});
+    if (!Number.isNaN(raw) && raw >= props.min && raw <= props.max) change(onGrid(raw));
+  };
 
   // Kobalte's Page Up and Page Down snap to tens of steps counted from the minimum and stop at
   // the last one below the maximum: 93% would go to 90%. Here they take ten steps from the
@@ -82,8 +106,7 @@ export function Stepper(props: StepperProps) {
       <NumberField
         class={styles.root}
         value={text()}
-        onChange={(value) => setText(String(value))}
-        onRawValueChange={onRawValueChange}
+        onChange={onTextChange}
         minValue={props.min}
         maxValue={props.max}
         step={props.step}

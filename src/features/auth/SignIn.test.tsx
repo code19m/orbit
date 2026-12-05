@@ -170,7 +170,7 @@ describe('SignIn: a sign-in that waits', () => {
     expect(messages()).toEqual([NETWORK]);
   });
 
-  it('leaves nothing running when the screen goes', () => {
+  it('leaves nothing running when the screen goes', async () => {
     const { unmount } = stalled();
 
     press();
@@ -180,6 +180,9 @@ describe('SignIn: a sign-in that waits', () => {
     show('hidden');
     show('visible');
 
+    // Timers that are not the screen's end before its wait would: Solid's dev tools time a
+    // press whose handler is still running. A wait the screen left would still be running.
+    await vi.advanceTimersByTimeAsync(14_999);
     expect(vi.getTimerCount()).toBe(0);
   });
 

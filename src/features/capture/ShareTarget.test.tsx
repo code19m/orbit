@@ -11,7 +11,6 @@ import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { clearToasts, ToastRegion } from '~/ui';
 import { ShareTarget } from './ShareTarget';
 
@@ -142,8 +141,6 @@ afterEach(() => {
 });
 
 describe('ShareTarget', () => {
-  failOnStrictReads();
-
   it('moves the share and its item id into the history entry, then saves it once', async () => {
     const entryAtSave: unknown[] = [];
     vi.mocked(captureOnce).mockImplementation(async () => {

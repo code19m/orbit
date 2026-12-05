@@ -1,12 +1,4 @@
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  Show,
-  untrack,
-} from 'solid-js';
+import { createMemo, createSignal, createUniqueId, For, Show, untrack } from 'solid-js';
 import { LIMITS } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
 import { needsConnection } from '~/features/common';
@@ -47,24 +39,24 @@ export interface TopicsSheetProps {
 export function TopicsSheet(props: TopicsSheetProps) {
   const app = useApp();
   const hintId = createUniqueId();
-  const [picked, setPicked] = createSignal<ReadonlySet<string>>(new Set(), { ownedWrite: true });
-  const [added, setAdded] = createSignal<readonly string[]>([], { ownedWrite: true });
-  const [name, setName] = createSignal('', { ownedWrite: true });
+  // Each opening starts from the item's topics as stored. The item screen opens the sheet only
+  // once new topics from the last save are stored. Writable memos: the learner's choices write
+  // them, and an opening sets them again in the same update. Closing keeps them, for the exit
+  // animation.
+  const [picked, setPicked] = createSignal<ReadonlySet<string>>(
+    // Read once: a change from another device while the sheet is open keeps the choices.
+    (current) => (props.open ? new Set(untrack(() => props.topicIds)) : (current ?? new Set())),
+    { ownedWrite: true },
+  );
+  const [added, setAdded] = createSignal<readonly string[]>(
+    (current) => (props.open ? [] : (current ?? [])),
+    { ownedWrite: true },
+  );
+  const [name, setName] = createSignal<string>((typed) => (props.open ? '' : (typed ?? '')), {
+    ownedWrite: true,
+  });
   let body: HTMLDivElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
-
-  // Each opening starts from the item's topics as stored. The item screen opens the sheet only
-  // once new topics from the last save are stored.
-  createEffect(
-    () => props.open,
-    (open) => {
-      if (!open) return;
-      // Read once: a change from another device while the sheet is open keeps the choices.
-      setPicked(new Set(untrack(() => props.topicIds)));
-      setAdded([]);
-      setName('');
-    },
-  );
 
   const choices = createMemo((): TopicChoice[] => [
     ...app.topics().map((topic) => ({ key: topic.id, name: topic.name })),

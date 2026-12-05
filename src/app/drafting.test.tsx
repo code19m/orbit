@@ -10,7 +10,6 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import type { AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { startDrafting } from './drafting';
 
 // A refused claim: the worker waits and drafts nothing, which is all this test needs.
@@ -41,8 +40,6 @@ const ITEM = {
 } as Item;
 
 describe('startDrafting', () => {
-  failOnStrictReads();
-
   it('starts a waiting draft when the connection returns', () => {
     const [online, setOnline] = createSignal(false);
     const store = { uid: 'u1' } as UserStore;

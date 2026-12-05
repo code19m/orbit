@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
 import { Sheet } from './Sheet';
 
 function Harness(props: { onOpenChange?: (open: boolean) => void }) {
@@ -117,8 +116,6 @@ async function openFrom(opener: HTMLElement) {
 }
 
 describe('Sheet', () => {
-  failOnStrictReads();
-
   it('opens as a dialog named by its title and moves focus into it', async () => {
     renderTest(() => <Harness />);
     expect(screen.queryByRole('dialog')).toBeNull();

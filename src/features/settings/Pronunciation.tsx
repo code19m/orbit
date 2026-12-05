@@ -39,7 +39,7 @@ export function Pronunciation(props: { saver: Saver }) {
     played = true;
     speak(SAMPLE, {
       accent,
-      rate: props.saver.shown().speechRate,
+      rate: props.saver.shown.speechRate,
       voiceURI: app.prefs.voices()[accent],
     }).catch(() => showToast({ message: SAMPLE_FAILED }));
   };
@@ -62,7 +62,7 @@ export function Pronunciation(props: { saver: Saver }) {
         label="Accent"
         description="Orbit plays words in this accent first."
         options={ACCENT_OPTIONS}
-        value={props.saver.shown().accent}
+        value={props.saver.shown.accent}
         onChange={(accent) => void props.saver.save('pronunciation', { accent })}
         disabled={!app.online()}
       />
@@ -135,7 +135,7 @@ export function Pronunciation(props: { saver: Saver }) {
         <Stepper
           label="Speed"
           description="100% is normal speed."
-          value={props.saver.shown().speechRate}
+          value={props.saver.shown.speechRate}
           min={SPEECH_RATE_RANGE.min}
           max={SPEECH_RATE_RANGE.max}
           step={0.1}

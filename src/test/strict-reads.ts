@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect } from 'vitest';
 /**
  * Fails each test of the calling file or `describe` block when Solid's dev build warns that a
  * reactive value was read where it cannot update (STRICT_READ_UNTRACKED), such as in an effect
- * callback or a component body.
+ * callback or a component body. `setup-solid.ts` calls it for every unit and component test.
  */
 export function failOnStrictReads(): void {
   failOnWarnings((message) => message.includes('STRICT_READ'));
@@ -70,6 +70,21 @@ const UPSTREAM: readonly { code: DiagnosticEvent['code']; ownerEnd: readonly str
     ],
   },
   {
+    // Kobalte 2.0.0, TextFieldRoot: the input hands its element to the field through a ref,
+    // which Solid sets in the effect that draws the input. The field's effect that writes the
+    // text into the input runs first without the element and does nothing, then again with it.
+    // The input shows its text from its own value attribute meanwhile. Seen when a field
+    // appears in an update, such as once the stored settings arrive. (`<Kobalte>` is Orbit's
+    // name for Kobalte's TextField in TextField.tsx.)
+    code: 'EFFECT_RELAY_TEAR',
+    ownerEnd: ['<TextField>', '<Kobalte>', 'effect'],
+  },
+  {
+    // Kobalte 2.0.0, NumberFieldRoot: the same ref and effect as TextFieldRoot's above.
+    code: 'EFFECT_RELAY_TEAR',
+    ownerEnd: ['<NumberField>', 'effect'],
+  },
+  {
     // Kobalte 2.0.0, ToastRoot: once a closed toast has left the screen, an effect removes it
     // from the toaster's store (`store.toasts`), and the toast list draws again. The toast is
     // gone by then, so the list's first pass shows nothing it should not.
@@ -116,6 +131,7 @@ function fromDependency(event: DiagnosticEvent): boolean {
  * these only while its attribution engine runs, as it does on the dev server; this runs it for
  * each test, without its console log and cost checks. It reads every finding, also those Solid
  * only records (a first tear, or a cycle through several effects) and does not log as a warning.
+ * `setup-solid.ts` calls it for every unit and component test.
  */
 export function failOnEffectFeedback(): void {
   let release: (() => void) | undefined;

@@ -70,12 +70,18 @@ describe('SignIn: a sign-in that waits', () => {
     const signIn = vi.fn(
       () => new Promise<void>((resolve, reject) => tries.push({ resolve, reject })),
     );
-    renderTest(() => <SignIn signIn={signIn} online={() => true} />);
-    return { signIn, tries };
+    const { unmount } = renderTest(() => <SignIn signIn={signIn} online={() => true} />);
+    return { signIn, tries, unmount };
   }
   const press = () => {
     button().click();
     flush();
+  };
+  const blur = () => window.dispatchEvent(new Event('blur'));
+  const focus = () => window.dispatchEvent(new Event('focus'));
+  const show = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    document.dispatchEvent(new Event('visibilitychange'));
   };
   const busy = () => button().getAttribute('aria-busy') === 'true';
   const messages = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
@@ -90,6 +96,8 @@ describe('SignIn: a sign-in that waits', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    // Back to jsdom's own value.
+    Reflect.deleteProperty(document, 'visibilityState');
   });
 
   it('stops waiting after 15 seconds, says to check the connection, and allows another try', async () => {
@@ -121,23 +129,58 @@ describe('SignIn: a sign-in that waits', () => {
     expect(busy()).toBe(false);
   });
 
-  it('keeps waiting while the popup has the focus, and waits the full time again after', async () => {
+  it.each([
+    { popup: 'takes the focus', leave: blur, back: focus },
+    {
+      popup: 'opens as a tab that hides the page',
+      leave: () => show('hidden'),
+      back: () => show('visible'),
+    },
+  ])(
+    'keeps waiting while the popup $popup, and waits the full time again after',
+    async ({ leave, back }) => {
+      stalled();
+
+      press();
+      await wait(10_000);
+      // Choosing an account in the popup can take minutes.
+      leave();
+      await wait(5 * 60_000);
+      expect(messages()).toEqual([]);
+      expect(busy()).toBe(true);
+
+      // Back on the page, Firebase may still need 10 s to notice a closed popup.
+      back();
+      await wait(14_999);
+      expect(messages()).toEqual([]);
+      await wait(1);
+      expect(messages()).toEqual([NETWORK]);
+    },
+  );
+
+  it('does not wait longer when the page gets the focus while the wait runs', async () => {
     stalled();
 
     press();
     await wait(10_000);
-    // The popup opens and takes the focus; choosing an account can take minutes.
-    window.dispatchEvent(new Event('blur'));
-    await wait(5 * 60_000);
-    expect(messages()).toEqual([]);
-    expect(busy()).toBe(true);
+    // As after a visibility change, which already started the wait again.
+    focus();
+    await wait(5_000);
 
-    // Back on the page, Firebase may still need 10 s to notice a closed popup.
-    window.dispatchEvent(new Event('focus'));
-    await wait(14_999);
-    expect(messages()).toEqual([]);
-    await wait(1);
     expect(messages()).toEqual([NETWORK]);
+  });
+
+  it('leaves nothing running when the screen goes', () => {
+    const { unmount } = stalled();
+
+    press();
+    unmount();
+    blur();
+    focus();
+    show('hidden');
+    show('visible');
+
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('clears the message when sign-in works after the wait ran out', async () => {

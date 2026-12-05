@@ -14,12 +14,13 @@ const messageFor = (error: unknown) =>
   MESSAGES[error instanceof SignInError ? error.reason : 'failed'];
 
 /**
- * How long a sign-in may wait while the page has the focus (screens.md §3). Before the popup
+ * How long a sign-in may wait while the page is in front (screens.md §3). Before the popup
  * opens, Firebase loads Google's script with no time limit, so a script that never arrives
- * would keep the button busy for ever. The open popup takes the focus, so the wait stops
- * while the learner chooses an account, for as long as that takes, and starts again when the
- * page has the focus back. 15 s is more than the 10 s Firebase takes to notice a closed popup
- * (a check every 2 s, then 8 s for a late answer), so closing the popup still shows nothing.
+ * would keep the button busy for ever. The open popup takes the focus, or, on some phones and
+ * in-app browsers, opens as a tab that hides the page. So the wait stops while the learner
+ * chooses an account, for as long as that takes, and starts again when the page is back in
+ * front. 15 s is more than the 10 s Firebase takes on the web to notice a closed popup (a
+ * check every 2 s, then 8 s for a late answer), so closing the popup still shows nothing.
  */
 const WAIT_MS = 15_000;
 
@@ -73,14 +74,21 @@ export function SignIn(props: SignInProps) {
       setError(MESSAGES.network);
     }, WAIT_MS);
   };
+  // Only a paused wait starts again: coming back to a tab sends a visibility change and a focus.
   const resume = () => {
-    if (waiting) wait();
+    if (waiting && timer === undefined) wait();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') pause();
+    else resume();
   };
   window.addEventListener('blur', pause);
   window.addEventListener('focus', resume);
+  document.addEventListener('visibilitychange', onVisibility);
   onCleanup(() => {
     window.removeEventListener('blur', pause);
     window.removeEventListener('focus', resume);
+    document.removeEventListener('visibilitychange', onVisibility);
     pause();
   });
 

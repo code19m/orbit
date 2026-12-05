@@ -9,7 +9,7 @@ import { beforeEach } from 'vitest';
 import { readDoc } from '~/data/convert';
 import type { Source } from '~/data/live';
 import { type Card, parseCard, parseItem } from '~/data/schemas';
-import { cardsRef, itemRef, type UserStore } from '~/data/store';
+import { cardsRef, itemRef, topicsRef, type UserStore } from '~/data/store';
 import type { Template } from '~/domain/model';
 import { createSchedulers } from '~/domain/scheduler';
 import { allowlist, useRulesEnv } from '../env';
@@ -59,6 +59,13 @@ export function nextValue<T>(source: Source<T>, accept: (value: T) => boolean = 
  */
 export async function storedItem(store: UserStore, itemId: string) {
   return readDoc(await getDocFromServer(itemRef(store, itemId)), parseItem);
+}
+
+/** The learner's stored topics, by name. */
+export async function storedTopics(store: UserStore) {
+  const snapshot = await getDocsFromServer(topicsRef(store));
+  const topics = snapshot.docs.map((topic) => ({ id: topic.id, name: String(topic.get('name')) }));
+  return topics.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** An item's stored cards by template. */

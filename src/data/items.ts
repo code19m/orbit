@@ -20,8 +20,9 @@ import { cutText } from '~/domain/text';
 import { writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { queryStream, type Source } from './live';
-import { type Item, type KindContent, parseItem } from './schemas';
+import { type Item, type KindContent, parseItem, type Topic } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
+import { topicIdsIn } from './topics';
 
 /**
  * Items and the cards that follow them (architecture.md §3). A change to an existing item is a
@@ -194,8 +195,9 @@ export function captureRelated(
 const OTHER_KIND = 'The item has a different kind now.';
 
 /**
- * The item left the Inbox before this change: another device approved or discarded it first.
- * The app says the item was handled elsewhere, instead of asking to try again.
+ * The item left the Inbox before this change: another device approved, discarded or deleted it
+ * (Undo of a capture) first. The app says the item was handled elsewhere, instead of asking to
+ * try again.
  */
 export class NotInInboxError extends Error {
   constructor() {
@@ -215,10 +217,18 @@ export class DraftChangedError extends Error {
   }
 }
 
+type ItemChange<T> = (tx: Transaction, ref: DocumentReference, item: Item) => Promise<T> | T;
+
+const itemGone = () => new Error('The item no longer exists.');
+
 /** Reads an item inside a transaction; fails when it was deleted meanwhile or is damaged. */
-async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> {
+async function readItem(
+  tx: Transaction,
+  ref: DocumentReference,
+  missing: () => Error,
+): Promise<Item> {
   const snapshot = await tx.get(ref);
-  if (!snapshot.exists()) throw new Error('The item no longer exists.');
+  if (!snapshot.exists()) throw missing();
   const item = readDoc(snapshot, parseItem);
   if (!item) throw new Error('The item is damaged and cannot be changed.');
   return item;
@@ -228,18 +238,34 @@ async function readItem(tx: Transaction, ref: DocumentReference): Promise<Item> 
 function changeItem<T>(
   store: UserStore,
   itemId: string,
-  change: (tx: Transaction, ref: DocumentReference, item: Item) => Promise<T> | T,
+  change: ItemChange<T>,
+  missing: () => Error = itemGone,
 ): Promise<T> {
   return runTransaction(store.db, async (tx) => {
     const ref = itemRef(store, itemId);
-    return change(tx, ref, await readItem(tx, ref));
+    return change(tx, ref, await readItem(tx, ref, missing));
   });
 }
 
 /**
- * Changes an item that is still in the Inbox. Fails when another device approved or
- * discarded it first. Writes back the topics as read, which drops a damaged topic id the
- * rules would otherwise refuse.
+ * Runs `change` on an item that is still in the Inbox. Throws {@link NotInInboxError} when
+ * another device approved, discarded or deleted it first.
+ */
+function changeInInbox<T>(store: UserStore, itemId: string, change: ItemChange<T>): Promise<T> {
+  return changeItem(
+    store,
+    itemId,
+    (tx, ref, item) => {
+      if (item.status !== 'inbox') throw new NotInInboxError();
+      return change(tx, ref, item);
+    },
+    () => new NotInInboxError(),
+  );
+}
+
+/**
+ * Changes fields of an item that is still in the Inbox. Writes back the topics as read, which
+ * drops a damaged topic id the rules would otherwise refuse.
  */
 function changeInboxItem(
   store: UserStore,
@@ -247,8 +273,7 @@ function changeInboxItem(
   fields: (item: Item) => Record<string, unknown>,
   now: Date,
 ): Promise<void> {
-  return changeItem(store, itemId, (tx, ref, item) => {
-    if (item.status !== 'inbox') throw new NotInInboxError();
+  return changeInInbox(store, itemId, (tx, ref, item) => {
     tx.update(ref, { topicIds: item.topicIds, ...fields(item), updatedAt: now });
   });
 }
@@ -410,14 +435,22 @@ async function syncCards(
 export interface Approval {
   approved: KindContent;
   level: Level;
+  /** The learner's own topics. */
   topicIds: readonly string[];
+  /**
+   * Topics by name that may not exist yet, such as the AI's suggestions or a name the learner
+   * typed. A name uses the known topic with the same name, ignoring case, or becomes a new
+   * topic in the approval's transaction, so a refused approval leaves no empty topic.
+   */
+  newTopics?: { names: readonly string[]; known: readonly Topic[] } | undefined;
   /** The `draft.revision` the learner saw, so an edit made meanwhile is not approved unseen. */
   revision: number;
 }
 
 /**
- * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
- * once as new cards. Fails if another device approved or discarded it first, and throws
+ * Approves an Inbox item: stores its content, level and topics, creates its new topics, and
+ * creates its cards, due at once as new cards, all in one transaction. Throws
+ * {@link NotInInboxError} if another device approved, discarded or deleted it first, and
  * {@link DraftChangedError} if its draft was restarted since the learner saw it.
  */
 export async function approveItem(
@@ -430,10 +463,11 @@ export async function approveItem(
 ): Promise<void> {
   const { kind } = approval.approved;
   const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
-  const topicIds = checkedTopics(approval.topicIds);
+  const own = checkedTopics(approval.topicIds);
+  // Names beyond the limit would only make topics the item does not get.
+  const names = approval.newTopics?.names.slice(0, LIMITS.topicsPerItem - own.length) ?? [];
   const target = retentionFor(approval.level, retention);
-  await changeItem(store, itemId, async (tx, ref, item) => {
-    if (item.status !== 'inbox') throw new NotInInboxError();
+  await changeInInbox(store, itemId, async (tx, ref, item) => {
     if (item.draft.revision !== approval.revision) throw new DraftChangedError();
     const approved: CardOwner = {
       id: item.id,
@@ -442,6 +476,9 @@ export async function approveItem(
       siblingKey: item.siblingKey,
     };
     const existing = await readCards(tx, store, approved);
+    // Writes from here: a transaction reads everything first.
+    const known = approval.newTopics?.known ?? [];
+    const topicIds = checkedTopics([...own, ...topicIdsIn(tx, store, known, names, now)]);
     const sync = { item: approved, topicIds, active: true, retention: target };
     await syncCards(tx, store, existing, sync, schedulers, now);
     tx.update(ref, {

@@ -7,6 +7,7 @@ import {
   orderBy,
   query,
   setDoc,
+  type Transaction,
   updateDoc,
   where,
 } from 'firebase/firestore';
@@ -29,6 +30,12 @@ function topicName(name: string): string {
   return clean;
 }
 
+/** The topic with this name, ignoring case. */
+function findTopic(topics: readonly Topic[], name: string): Topic | undefined {
+  const key = name.toLowerCase();
+  return topics.find((topic) => topic.name.toLowerCase() === key);
+}
+
 /**
  * Finds a topic by name, ignoring case, or creates it. The AI suggests names; this keeps
  * "LLMs" and "llms" from becoming two topics.
@@ -40,11 +47,36 @@ export async function ensureTopic(
   now: Date,
 ): Promise<string> {
   const clean = topicName(name);
-  const existing = topics.find((topic) => topic.name.toLowerCase() === clean.toLowerCase());
+  const existing = findTopic(topics, clean);
   if (existing) return existing.id;
   const ref = doc(topicsRef(store));
   await setDoc(ref, { name: clean, createdAt: now });
   return ref.id;
+}
+
+/**
+ * Topic ids for names, inside the caller's transaction: a known topic with the same name,
+ * ignoring case, as {@link ensureTopic} finds it, or a new topic with an id made on this
+ * device. The new topics are written only if the transaction commits. Call it after the
+ * transaction's reads. Fails for a blank name.
+ */
+export function topicIdsIn(
+  tx: Transaction,
+  store: UserStore,
+  known: readonly Topic[],
+  names: readonly string[],
+  now: Date,
+): string[] {
+  const topics = [...known];
+  return names.map((name) => {
+    const clean = topicName(name);
+    const existing = findTopic(topics, clean);
+    if (existing) return existing.id;
+    const ref = doc(topicsRef(store));
+    tx.set(ref, { name: clean, createdAt: now });
+    topics.push({ id: ref.id, name: clean, createdAt: now });
+    return ref.id;
+  });
 }
 
 export async function renameTopic(store: UserStore, topicId: string, name: string): Promise<void> {

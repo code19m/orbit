@@ -95,7 +95,11 @@ export function ToastRegion() {
           Kobalte's default name, "Notifications (alt+T)", offers a shortcut that Kobalte 2.0.0
           never sets up: ToastList adds its key listener only if its element is already set,
           and it is not yet. Working, it would take focus from a field as the learner types
-          (screens.md §1); Toast.test.tsx checks that it does not. */}
+          (screens.md §1); Toast.test.tsx checks that it does not.
+          Alt+T stays off only because of that quirk, so a Kobalte update may turn it on; the
+          test will tell. Do not turn it off with hotkey={[]}: Kobalte checks the keys with
+          `every`, so an empty list matches every key, and any key would move focus to the
+          toasts. */}
       <Toast.Region
         ref={region}
         regionId="app"

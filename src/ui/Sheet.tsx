@@ -23,6 +23,11 @@ export interface SheetProps {
   size?: 'default' | 'tall' | undefined;
   /** Element to focus on open; defaults to the first focusable element. */
   onOpenAutoFocus?: ((event: Event) => void) | undefined;
+  /**
+   * The body holds only text, nothing to focus. The body then takes focus itself, so the
+   * keyboard can scroll it when it is taller than the sheet.
+   */
+  textOnly?: boolean | undefined;
   children: JSX.Element;
 }
 
@@ -86,6 +91,10 @@ function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
  * inert and focus is already back on the control that opened it.
  */
 export function Sheet(props: SheetProps) {
+  // A body with only text takes focus so the keyboard can scroll it. As a region named by the
+  // title, a screen reader says what it is when Tab lands there.
+  const textBody = () =>
+    props.textOnly ? { tabindex: 0, role: 'region' as const, 'aria-label': props.title } : {};
   let content: HTMLElement | undefined;
   let overlay: HTMLElement | undefined;
   // Kobalte returns focus only to a Dialog.Trigger. A sheet is opened from anywhere, so it
@@ -195,7 +204,9 @@ export function Sheet(props: SheetProps) {
                   {props.description}
                 </Dialog.Description>
               </Show>
-              <div class={styles.body}>{props.children}</div>
+              <div class={styles.body} {...textBody()}>
+                {props.children}
+              </div>
               <Show when={props.footer}>
                 <footer class={styles.footer}>{props.footer}</footer>
               </Show>

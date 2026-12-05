@@ -84,7 +84,7 @@ function Keys(props: { keys: readonly Key[] }) {
 /** The list of keyboard shortcuts, opened with ? (screens.md §10). */
 export function ShortcutsSheet(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange} title="Keyboard shortcuts">
+    <Sheet open={props.open} onOpenChange={props.onOpenChange} title="Keyboard shortcuts" textOnly>
       <div class={styles.groups}>
         <For each={GROUPS}>
           {(group) => (

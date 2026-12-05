@@ -162,9 +162,11 @@ describe('Sheet', () => {
 
     await userEvent.tab();
 
-    const text = screen.getByText('Press C to capture.');
-    expect(document.activeElement?.contains(text)).toBe(true);
-    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    // A named region, so a screen reader says what took focus.
+    const body = screen.getByRole('region', { name: 'Shortcuts' });
+    expect(document.activeElement).toBe(body);
+    expect(body.contains(screen.getByText('Press C to capture.'))).toBe(true);
+    expect(screen.getByRole('dialog').contains(body)).toBe(true);
   });
 
   it('closes from its close button', async () => {

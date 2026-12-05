@@ -91,6 +91,10 @@ function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
  * inert and focus is already back on the control that opened it.
  */
 export function Sheet(props: SheetProps) {
+  // A body with only text takes focus so the keyboard can scroll it. As a region named by the
+  // title, a screen reader says what it is when Tab lands there.
+  const textBody = () =>
+    props.textOnly ? { tabindex: 0, role: 'region' as const, 'aria-label': props.title } : {};
   let content: HTMLElement | undefined;
   let overlay: HTMLElement | undefined;
   // Kobalte returns focus only to a Dialog.Trigger. A sheet is opened from anywhere, so it
@@ -200,7 +204,7 @@ export function Sheet(props: SheetProps) {
                   {props.description}
                 </Dialog.Description>
               </Show>
-              <div class={styles.body} tabindex={props.textOnly ? 0 : undefined}>
+              <div class={styles.body} {...textBody()}>
                 {props.children}
               </div>
               <Show when={props.footer}>

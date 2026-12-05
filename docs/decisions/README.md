@@ -6,7 +6,7 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 
 - **One decision per file:** `NNNN-short-title.md`, numbered in order and never renumbered.
 - **Statuses:** `Proposed` → `Accepted` → (`Superseded by NNNN` | `Deprecated`).
-- **Accepted ADRs are not rewritten.** To change a decision, write a new ADR and mark the old one `Superseded by NNNN`. Typos and broken links may be fixed in place.
+- **Accepted ADRs are not rewritten.** To change a decision, write a new ADR and mark the old one `Superseded by NNNN`; when the new one changes only part of it, mark the old one `Amended by NNNN`. Typos and broken links may be fixed in place.
 - **Write an ADR when a change:**
   - adds or replaces a runtime dependency or service,
   - changes the data model or security rules,
@@ -25,13 +25,14 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0005](0005-gemini-via-firebase-ai-logic.md) | Gemini through Firebase AI Logic on the Spark plan | Accepted |
 | [0006](0006-fsrs-two-button-grading.md) | FSRS scheduling with two-button grading | Accepted |
 | [0007](0007-items-cards-levels.md) | Items, cards and two learning levels | Accepted |
-| [0008](0008-online-only.md) | Assume a connection, and draft in the open app | Accepted |
+| [0008](0008-online-only.md) | Assume a connection, and draft in the open app | Accepted, amended by 0015 |
 | [0009](0009-allowlist-access.md) | Access through an allowlist | Accepted |
 | [0010](0010-css-tokens-kobalte.md) | CSS design tokens and unstyled Kobalte primitives | Accepted |
 | [0011](0011-pin-agent-skills.md) | Pin third-party agent skills instead of vendoring them | Accepted |
 | [0012](0012-voice-input-and-pronunciation.md) | Voice input through Gemini, pronunciation through device voices | Accepted |
 | [0013](0013-valibot-runtime-validation.md) | Validate untrusted data with Valibot | Accepted |
 | [0014](0014-native-select.md) | Use the browser's own select for long lists (amends 0010) | Accepted |
+| [0015](0015-library-search-follows-every-item.md) | Library search follows every item of a state while it needs it (amends 0008) | Accepted |
 
 ## Template
 

@@ -10,3 +10,14 @@ export function cutText(text: string, max: number): string {
   const halfCharacter = last >= 0xd800 && last <= 0xdbff;
   return halfCharacter ? cut.slice(0, -1) : cut;
 }
+
+/**
+ * The apostrophes keyboards and phones type: ‘ ’ ʻ ʼ ` ´, and the fullwidth ＇ of East Asian
+ * keyboards. Uzbek writes "O‘zbek" with ‘ or ʻ, and many keyboards give ' or ’ instead.
+ */
+const APOSTROPHES = /[‘’ʻʼ`´＇]/g;
+
+/** Text with every apostrophe as ', so "O‘zbek" and "O'zbek" compare as the same word. */
+export function foldApostrophes(text: string): string {
+  return text.replace(APOSTROPHES, "'");
+}

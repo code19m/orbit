@@ -23,6 +23,14 @@ export const routes = defineRoutes([
     component: lazy(() => import('~/features/inbox'), { export: 'InboxItem' }),
   },
   {
+    path: '/library',
+    component: lazy(() => import('~/features/library'), { export: 'Library' }),
+  },
+  {
+    path: '/library/:id',
+    component: lazy(() => import('~/features/library'), { export: 'LibraryItem' }),
+  },
+  {
     path: '/settings',
     component: lazy(() => import('~/features/settings'), { export: 'Settings' }),
   },

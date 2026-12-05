@@ -45,6 +45,22 @@ import styles from './Icon.module.css';
 
 /** Line icons on a 24 px grid, 1.9 px stroke. */
 const ICONS = {
+  archive: () => (
+    <>
+      <rect width="20" height="5" x="2" y="3" rx="1" />
+      <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+      <path d="M10 12h4" />
+    </>
+  ),
+  'archive-arrow-up': () => (
+    <>
+      <rect width="20" height="5" x="2" y="3" rx="1" />
+      <path d="M4 8v11a2 2 0 0 0 2 2h2" />
+      <path d="M20 8v11a2 2 0 0 1-2 2h-2" />
+      <path d="m9 16 3-3 3 3" />
+      <path d="M12 13v8" />
+    </>
+  ),
   'arrow-left': () => (
     <>
       <path d="m12 19-7-7 7-7" />

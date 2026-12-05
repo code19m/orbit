@@ -1,0 +1,461 @@
+import { useLocation, useSearchParams } from '@solidjs/router';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Errored,
+  For,
+  Loading,
+  Match,
+  onCleanup,
+  onSettled,
+  Repeat,
+  Show,
+  Switch,
+  untrack,
+} from 'solid-js';
+import type { Card, Item } from '~/data/schemas';
+import { ITEM_KINDS, LEVELS } from '~/domain/model';
+import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
+import { ownsKeys } from '~/features/common';
+import { useApp } from '~/features/context';
+import { VoiceTextField } from '~/features/voice';
+import { Button, ButtonLink, Chip, ChipRow, EmptyState, Icon, Skeleton, Surface } from '~/ui';
+import { type Filters, filtersKey, isFiltered, matcher, readFilters } from './filters';
+import styles from './Library.module.css';
+import { LoadFailed } from './LoadFailed';
+import { PAGE_SIZE, useLibrary } from './session';
+import { kindOf, nextDue, titleOf } from './words';
+
+const NOTHING_MATCHES = 'Nothing matches.';
+const EMPTY = 'Your Library is empty.';
+
+/**
+ * How long typing pauses before the address follows the search field. Safari allows 100
+ * history changes (pushState and replaceState together) per 10 seconds, then throws a
+ * SecurityError (WebKit, Source/WebCore/page/History.cpp, updateAndCheckStateObjectQuota), so
+ * the address must not change on every keystroke.
+ */
+const ADDRESS_PAUSE_MS = 300;
+
+type FilterName = 'kind' | 'level' | 'topic' | 'state';
+
+/**
+ * Library (screens.md §8, list): every approved item, newest first, with search and filters
+ * that live in the address. One page at a time; Show more adds the next.
+ */
+export function Library() {
+  const app = useApp();
+  const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const address = createMemo(() => readFilters(params));
+  /** This screen's path; once the address has another, the learner has left. */
+  const path = untrack(() => location.pathname);
+
+  // The field owns what is typed, and the address follows it after a pause in typing. Bound to
+  // the address instead, a keystroke could be undone by an address change that lands later.
+  // Plain variables: a signal shows a new value only after the next flush.
+  /** The search in the address, as this screen last wrote or read it. */
+  let written = untrack(() => address().q);
+  /** The search in the field. */
+  let typed = written;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const [query, setQuery] = createSignal(written, { ownedWrite: true });
+  const filters = createMemo((): Filters => {
+    const current = address();
+    // A topic deleted meanwhile filters nothing out.
+    const topic = app.topics().some((known) => known.id === current.topic)
+      ? current.topic
+      : undefined;
+    return { ...current, topic, q: query() };
+  });
+  // Only another state is another list. A memo: each search is a new `filters` object.
+  const state = createMemo(() => filters().state);
+
+  // Every change replaces the address entry, so Back leaves the Library instead of stepping
+  // through filters. A search on its way goes with any change.
+  const write = (change: Partial<Record<FilterName, string | null | undefined>>) => {
+    clearTimeout(timer);
+    timer = undefined;
+    written = typed;
+    setParams({ q: typed, ...change }, { replace: true });
+  };
+  const writeSearch = () => {
+    // Chrome moves focus out of the field when the next screen takes its place, after the
+    // address changed: written then, the search would land in that screen's address.
+    if (typed === written || untrack(() => location.pathname) !== path) return;
+    write({});
+  };
+  const search = (q: string, now = false) => {
+    typed = q;
+    setQuery(q);
+    clearTimeout(timer);
+    if (now) writeSearch();
+    else timer = setTimeout(writeSearch, ADDRESS_PAUSE_MS);
+  };
+  const choose = (name: FilterName, value: string | undefined) => write({ [name]: value });
+  const clear = () => {
+    typed = '';
+    setQuery('');
+    write({ kind: null, level: null, topic: null, state: null });
+  };
+  // An address this screen did not write (a link to the Library, Back) brings its own search.
+  createEffect(
+    () => address().q,
+    (q) => {
+      if (q === written) return;
+      clearTimeout(timer);
+      timer = undefined;
+      written = q;
+      typed = q;
+      setQuery(q);
+    },
+  );
+  // A link or a key that leaves the screen may leave focus in the field, so the search on its
+  // way is dropped with the screen.
+  onCleanup(() => clearTimeout(timer));
+
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  // "/" moves to the search field (screens.md §10), unless the learner is typing or in a sheet.
+  onSettled(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.defaultPrevented || event.repeat) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || ownsKeys(event)) return;
+      event.preventDefault();
+      field?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
+  return (
+    <div class={styles.page}>
+      <search class={styles.search}>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            // On a phone, the keyboard's Search key hides the keyboard to show the results.
+            field?.blur();
+          }}
+        >
+          <VoiceTextField
+            label="Search the Library"
+            hideLabel
+            placeholder="Search your cards"
+            value={query()}
+            onChange={(q) => search(q)}
+            ref={(node) => {
+              field = node;
+              node.addEventListener('blur', writeSearch);
+            }}
+            enterKeyHint="search"
+            onKeyDown={(event) => {
+              // In an empty field, Escape is left to what is around it.
+              if (event.key === 'Escape' && query() !== '') {
+                event.preventDefault();
+                search('', true);
+              }
+            }}
+          />
+        </form>
+      </search>
+      <FilterChips filters={filters()} onChoose={choose} />
+      <Errored
+        fallback={(error, reset) => (
+          <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
+        )}
+      >
+        {/* A new state is another list: its skeleton shows, not the other state's rows. */}
+        <Loading fallback={<ListSkeleton />} on={state()}>
+          <Results filters={filters()} onClear={clear} />
+        </Loading>
+      </Errored>
+    </div>
+  );
+}
+
+function FilterChips(props: {
+  filters: Filters;
+  onChoose: (name: FilterName, value: string | undefined) => void;
+}) {
+  const app = useApp();
+  return (
+    <div class={styles.filters}>
+      <ChipRow label="Kind" scroll>
+        <Chip
+          pressed={props.filters.kind === undefined}
+          onClick={() => props.onChoose('kind', undefined)}
+        >
+          All kinds
+        </Chip>
+        <For each={ITEM_KINDS}>
+          {(kind) => (
+            <Chip
+              pressed={props.filters.kind === kind}
+              onClick={() => props.onChoose('kind', kind)}
+            >
+              {KIND_LABELS[kind]}
+            </Chip>
+          )}
+        </For>
+      </ChipRow>
+      <ChipRow label="Level" scroll>
+        <Chip
+          pressed={props.filters.level === undefined}
+          onClick={() => props.onChoose('level', undefined)}
+        >
+          All levels
+        </Chip>
+        <For each={LEVELS}>
+          {(level) => (
+            <Chip
+              pressed={props.filters.level === level}
+              onClick={() => props.onChoose('level', level)}
+            >
+              {LEVEL_LABELS[level]}
+            </Chip>
+          )}
+        </For>
+      </ChipRow>
+      <Show when={app.topics().length > 0}>
+        <ChipRow label="Topic" scroll>
+          <Chip
+            pressed={props.filters.topic === undefined}
+            onClick={() => props.onChoose('topic', undefined)}
+          >
+            All topics
+          </Chip>
+          <For each={app.topics()} keyed={(topic) => topic.id}>
+            {(topic) => (
+              <Chip
+                pressed={props.filters.topic === topic().id}
+                onClick={() => props.onChoose('topic', topic().id)}
+              >
+                {topic().name}
+              </Chip>
+            )}
+          </For>
+        </ChipRow>
+      </Show>
+      <ChipRow label="State" scroll>
+        <Chip
+          pressed={props.filters.state === 'active'}
+          onClick={() => props.onChoose('state', undefined)}
+        >
+          Active
+        </Chip>
+        <Chip
+          pressed={props.filters.state === 'archived'}
+          onClick={() => props.onChoose('state', 'archived')}
+        >
+          Archived
+        </Chip>
+      </ChipRow>
+    </div>
+  );
+}
+
+function Results(props: { filters: Filters; onClear: () => void }) {
+  const app = useApp();
+  const library = useLibrary();
+  const page = () => library.page(props.filters.state);
+  const matches = createMemo(() => page().items.filter(matcher(props.filters)));
+
+  // The rows shown, kept for the session per set of filters, so Back shows the same rows.
+  const key = createMemo(() => filtersKey(props.filters));
+  const shown = () => {
+    const rows = library.rows();
+    return rows.key === key() ? rows.count : PAGE_SIZE;
+  };
+  const visible = createMemo(() => matches().slice(0, shown()));
+  // Fewer rows than to show, and older items to look through. Without a search or filter, the
+  // page's documents count: one that could not be read is left out of the rows, but a page
+  // grown for it would come up short again.
+  const short = createMemo(
+    () => (isFiltered(props.filters) ? matches().length : page().read) < shown() && page().more,
+  );
+  // Without a search or filter, the page grows (Show more).
+  createEffect(
+    () =>
+      short() && !isFiltered(props.filters) ? { status: props.filters.state, seen: page() } : null,
+    (wanted) => {
+      if (wanted) library.grow(wanted.status, wanted.seen);
+    },
+  );
+  // With one, every item of the state is followed instead, until the search and filters are
+  // cleared or the learner leaves the Library: looking through ever longer pages would read the
+  // newest items again each time. While they are followed, every search looks through them.
+  const whole = createMemo(() =>
+    isFiltered(props.filters) && (short() || library.followsAll(props.filters.state))
+      ? props.filters.state
+      : null,
+  );
+  createEffect(whole, (status) => (status ? library.holdAll(status) : undefined));
+  const more = () => matches().length > shown() || page().more;
+
+  // Each row says when its item is next due; archived items have nothing due.
+  const cards = createMemo(() =>
+    library.cards(visible().flatMap((item) => (item.status === 'active' ? [item.id] : []))),
+  );
+
+  let list: HTMLUListElement | undefined;
+  // After Show more, focus moves to the first new row, where reading goes on, or to the last
+  // row when there was nothing more. Only while focus is still on the button, or was dropped
+  // with it: the learner may have moved on meanwhile.
+  let moving: { row: number; from: Element } | null = null;
+  createEffect(
+    () => ({ count: visible().length, loading: short() }),
+    ({ count, loading }) => {
+      if (moving === null || (count <= moving.row && loading)) return;
+      const { row, from } = moving;
+      moving = null;
+      const focused = document.activeElement;
+      if (focused !== from && focused !== document.body && focused !== null) return;
+      list?.querySelectorAll('a')[Math.min(row, count - 1)]?.focus();
+    },
+  );
+  const showMore = (from: Element) => {
+    moving = { row: shown(), from };
+    library.setRows({ key: key(), count: shown() + PAGE_SIZE });
+  };
+
+  const filtered = () => isFiltered(props.filters) || props.filters.state === 'archived';
+
+  return (
+    <>
+      <p class="visually-hidden" role="status">
+        {visible().length === 0 && !short() && filtered() ? NOTHING_MATCHES : ''}
+      </p>
+      <Switch>
+        <Match when={visible().length === 0 && !short()}>
+          <Show when={filtered()} fallback={<EmptyLibrary />}>
+            <EmptyState
+              title={NOTHING_MATCHES}
+              action={
+                <Button variant="secondary" onClick={() => props.onClear()}>
+                  Clear filters
+                </Button>
+              }
+            />
+          </Show>
+        </Match>
+        <Match when={true}>
+          <div class={styles.results} aria-busy={short() ? 'true' : undefined}>
+            <Surface padding="none">
+              <Show when={visible().length > 0}>
+                <ul ref={list} class={styles.list} aria-label="Library items">
+                  {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
+                  <For each={visible()} keyed={(item) => item.id}>
+                    {(item) => <Row item={item()} cards={cards()} now={app.clock()} />}
+                  </For>
+                </ul>
+              </Show>
+              <Show when={short()}>
+                <SkeletonRows count={3} />
+              </Show>
+            </Surface>
+            <Show when={more() && visible().length > 0}>
+              <Button
+                variant="secondary"
+                block
+                busy={short()}
+                onClick={(event) => showMore(event.currentTarget)}
+              >
+                Show more
+              </Button>
+            </Show>
+          </div>
+        </Match>
+      </Switch>
+    </>
+  );
+}
+
+function Row(props: { item: Item; cards: (itemId: string) => Card[]; now: Date }) {
+  const kind = createMemo(() => kindOf(props.item));
+  const unreadable = () => props.item.approvedAt !== null && props.item.content === null;
+  return (
+    <li class={styles.row}>
+      <a class={styles.link} href={`/library/${encodeURIComponent(props.item.id)}`}>
+        <span class={styles.body}>
+          <span class={styles.title}>{titleOf(props.item)}</span>
+          <span class={styles.meta}>
+            <Show when={kind()}>{(known) => <span>{KIND_LABELS[known()]}</span>}</Show>
+            <Show when={props.item.level}>{(level) => <span>{LEVEL_LABELS[level()]}</span>}</Show>
+            <Switch>
+              <Match when={props.item.approvedAt === null}>
+                <span>Discarded from the Inbox</span>
+              </Match>
+              <Match when={unreadable()}>
+                <span>Could not be read</span>
+              </Match>
+              <Match when={props.item.status === 'active'}>
+                <Loading fallback={<Skeleton width="6em" />}>
+                  <Due cards={props.cards(props.item.id)} now={props.now} />
+                </Loading>
+              </Match>
+            </Switch>
+          </span>
+        </span>
+        <Icon name="chevron-right" class={styles.chevron} />
+      </a>
+    </li>
+  );
+}
+
+function Due(props: { cards: Card[]; now: Date }) {
+  return (
+    <Show when={nextDue(props.cards, props.now)}>
+      {(words) => <span class={styles.due}>{words()}</span>}
+    </Show>
+  );
+}
+
+/** Nothing approved yet: say where cards come from, and lead to the Inbox when it has some. */
+function EmptyLibrary() {
+  const app = useApp();
+  const text = 'Approved cards appear here.';
+  return (
+    <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
+      <EmptyState
+        title={EMPTY}
+        action={
+          <ButtonLink href="/inbox" variant="secondary" icon="inbox">
+            Open Inbox
+          </ButtonLink>
+        }
+      >
+        {text}
+      </EmptyState>
+    </Show>
+  );
+}
+
+function SkeletonRows(props: { count: number }) {
+  return (
+    <div aria-hidden="true">
+      <Repeat count={props.count}>
+        {() => (
+          <div class={[styles.row, styles.skeletonRow]}>
+            <Skeleton width="55%" />
+            <Skeleton width="35%" height="var(--text-meta)" />
+          </div>
+        )}
+      </Repeat>
+    </div>
+  );
+}
+
+/** The list on its way, in its shape. */
+function ListSkeleton() {
+  return (
+    <div aria-busy="true">
+      <span class="visually-hidden" role="status">
+        Loading
+      </span>
+      <Surface padding="none">
+        <SkeletonRows count={5} />
+      </Surface>
+    </div>
+  );
+}

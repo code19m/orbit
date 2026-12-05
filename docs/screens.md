@@ -111,7 +111,7 @@ The item is processed on one screen, top to bottom:
    - A failed request shows the reason (§11) and **Try again**. Nothing starts while the card is approved: the composer and Try again wait. A new draft stops a change that is still running. Screen readers hear each answer, or what happened, also when it is the same as the last one.
 4. **Decide**, below the draft:
    - **Level**: Recognize · Master (segmented), with the AI's suggestion preselected and a one-line explanation of the chosen level.
-   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved, in the same write. A draft that changes while the item is open brings its own suggestions: the level and topics follow it again, except the topics the learner typed, which stay pressed.
+   - **Topics**: chips for the suggested topics (pressed) and the learner's other topics, plus **New topic** (a sheet with one field). A suggested or new name that the learner already has, even with other capital letters or another apostrophe, picks that topic (architecture.md §3, Topic). Up to 10 topics: "An item can have up to 10 topics." A new topic is created when the item is approved, in the same write. A draft that changes while the item is open brings its own suggestions: the level and topics follow it again, except the topics the learner typed, which stay pressed.
 5. **A sticky footer** with the menu and **Approve**. Level and topics stay in the page, not in the footer: together they would cover half of a phone screen and hide the card being checked.
    - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens (the one below it in the list, else the first one left), or the list when none is left. The item that was approved or discarded leaves the browser history, so Back does not return to it. The controls wait while a write runs; when it fails, focus goes back to the one in use, such as the field the learner approved from, unless the learner has moved it meanwhile.
    - In a menu: **Change kind to …** (one entry for each other kind), **Draft again**, **Discard** (red, last). Discard opens the next item like Approve and shows "Item discarded." with **Undo**, which returns the item to the Inbox.
@@ -160,6 +160,11 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - Each row: the term or title, kind, level, and when it is next due ("in 5 days"). Archived items are shown only with the archived filter.
 - One page at a time (ADR 0008); **Show more** loads the next page.
 - Empty library: "Approved cards appear here." Empty search: "Nothing matches." with **Clear filters**.
+- The search and the filters live in the address (`?q=&kind=&level=&topic=&state=archived`), so Back and reload keep them. Each change replaces the address entry, so Back leaves the Library instead of stepping through filters. The search is written after a pause in typing, or when focus leaves the field. A link to the Library without a search clears the field. A value that means nothing, such as a deleted topic, is ignored.
+- Search compares without case or accents ("cafe" finds "Café") and treats every apostrophe alike. Every word must be found in the item: the term, title or question, the captured text, meanings and translations, or a question's summary. It looks through the items of the chosen state: when the page shown has fewer matches than rows, every item of the state is read and followed while a search or filter needs them, and the matches already found stay on screen meanwhile. Clearing them, or leaving the Library, lets go of the items after 30 seconds (architecture.md §3, reads).
+- Rows show the due time in words: "Due in 5 days", "Due tomorrow", "Due now", or "New" while no card was practised. Archived items have nothing due. An archived row from the Inbox says "Discarded from the Inbox"; an item whose content cannot be read says "Could not be read".
+- After **Show more**, focus moves to the first new row, or to the last row when nothing new was found. It does not move when the learner moved it meanwhile. Coming back from an item shows the same rows, and reads nothing again for a list of up to 120 rows (architecture.md §3, reads).
+- An empty Library with items in the Inbox offers **Open Inbox**. A list that cannot be read: "Could not load the Library." with **Try again**.
 
 ### Item (`/library/:id`)
 
@@ -167,6 +172,14 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - Its cards: each template with its state in words ("Next review in 12 days", "Learning").
 - Actions: **Edit**, **Level** (Recognize · Master; changing it adds or suspends the recall card), **Topics**, **Archive** / **Restore**.
 - An item whose stored content can no longer be read: "This card could not be read." with **Archive**.
+- **Edit** comes with the editable card view that the Inbox will share; until then the card is read-only.
+- Card states: "Next review in 12 days", "Due now", "Learning" (also relearning), "New, not practised yet", "Paused while archived", and "Paused at the Recognize level" for a Recall card the level no longer needs.
+- **Level** and **Archive** / **Restore** show the change at once and save it; a failed save shows the stored state again with "Could not save. Try again." Quick level changes end with the last one saved.
+- **Topics** opens a sheet: the learner's topics as chips, a field for a new topic (created when the change is saved, and a name they already have picks that topic, even with other capital letters or another apostrophe), and **Save**. At most 10 topics; the sheet says so when the item has them. After a save that creates a topic, **Change topics** shows it is busy until the new topic is stored, so a second save cannot create it again.
+- **Archive** shows "Item archived." and **Restore** shows "Item restored.", each with **Undo**. An archived item says its cards are paused.
+- An item discarded from the Inbox shows its last draft (or the captured text) and **Move back to the Inbox**, with **Undo**.
+- An item that is no longer in the Library: "This item is not in the Library." with **Back to Library**. An item back in the Inbox: "This item is in the Inbox." with **Open in Inbox**. An item that cannot be read from the server: "Could not load this item." with **Try again**.
+- Offline, reading works and every change waits: "No connection. Changing this item needs the internet."
 
 ## 9. Settings (`/settings`)
 
@@ -205,6 +218,7 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | ⌘/Ctrl+Enter | Inbox item | Approve |
 | ⌘/Ctrl+Enter, Escape | Inbox item, editing the capture | Save, Cancel |
 | ⌘/Ctrl+Enter | Inbox item, in the Ask the AI composer | Ask |
+| / | Library | Search (Escape in the field clears it) |
 | ? | Anywhere | Show these shortcuts |
 
 - The second key of G then T, I, L or S counts for 1.5 s after G.
@@ -250,3 +264,14 @@ Grouped on one page, each change saved at once (no Save button). The group whose
 | Item discarded | "Item discarded." with **Undo** |
 | Undo of a discard failed | "Could not undo. You can restore the item in the Library." |
 | Pronunciation failed | "Could not play the word. Try again." |
+| Library cannot be read | "Could not load the Library." with **Try again** |
+| Library item cannot be read | "Could not load this item." with **Try again** |
+| Not in the Library | "This item is not in the Library." |
+| Library item in the Inbox | "This item is in the Inbox." |
+| Stored content unreadable | "This card could not be read." |
+| Item archived | "Item archived." with **Undo** |
+| Item restored | "Item restored." with **Undo** |
+| Discarded item moved back | "Item moved back to the Inbox." with **Undo** |
+| Undo of an archive failed | "Could not undo. You can restore the item in the Library." |
+| Undo of a restore failed | "Could not undo. You can archive the item in the Library." |
+| Undo of a move back failed | "Could not undo. You can discard the item in the Inbox." |

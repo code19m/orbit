@@ -25,9 +25,10 @@ import {
   setKind,
   splitItem,
 } from '~/data/items';
-import type { Item } from '~/data/schemas';
+import type { Item, Topic } from '~/data/schemas';
 import { type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
+import { tidyTopicName, topicKey } from '~/domain/topics';
 import { type FamilyMember, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -72,9 +73,22 @@ export function InboxItem() {
   );
 }
 
-/** A topic name with spaces tidied, as the topics repository stores it. */
-const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
-const keyOf = (name: string) => tidy(name).toLowerCase();
+/** A word family member's term as a key, so the same word marked twice counts once. */
+const termKey = (term: string) => term.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The learner's topics by {@link topicKey}. Two can share a key, such as "O‘zbek" and "O'zbek"
+ * made before apostrophes matched: the first counts, as the topics repository picks it
+ * (data/topics.ts).
+ */
+function topicsByKey(topics: readonly Topic[]): Map<string, Topic> {
+  const byKey = new Map<string, Topic>();
+  for (const topic of topics) {
+    const key = topicKey(topic.name);
+    if (!byKey.has(key)) byKey.set(key, topic);
+  }
+  return byKey;
+}
 
 /**
  * Where to go after this item: the item below it in the list as it was when the learner
@@ -178,7 +192,7 @@ function ItemScreen(props: { id: string }) {
     ownedWrite: true,
   });
   const toggleRelated = (member: FamilyMember) => {
-    const key = keyOf(member.term);
+    const key = termKey(member.term);
     const next = new Set(related());
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -189,7 +203,7 @@ function ItemScreen(props: { id: string }) {
     if (approved.kind !== 'vocab') return [];
     const terms = new Map<string, string>();
     for (const member of approved.content.family) {
-      const key = keyOf(member.term);
+      const key = termKey(member.term);
       if (related().has(key) && !terms.has(key)) terms.set(key, member.term);
     }
     return [...terms.values()];
@@ -198,7 +212,7 @@ function ItemScreen(props: { id: string }) {
   // family's rows again, and focus must not sit on one when it lands.
   const familyAction = (member: FamilyMember) => (
     <Chip
-      pressed={related().has(keyOf(member.term))}
+      pressed={related().has(termKey(member.term))}
       aria-label={`Learn this too: ${member.term}`}
       disabled={working() !== null || changing()}
       onClick={() => toggleRelated(member)}
@@ -276,13 +290,14 @@ function ItemScreen(props: { id: string }) {
   const topicChoices = createMemo((): TopicChoice[] => {
     const byKey = new Map<string, TopicChoice>();
     const add = (name: string) => {
-      const key = keyOf(name);
-      if (!byKey.has(key)) byKey.set(key, { key, name: tidy(name) });
+      const key = topicKey(name);
+      if (!byKey.has(key)) byKey.set(key, { key, name: tidyTopicName(name) });
     };
-    // Suggested and new ones first: they start pressed. Then the learner's other topics.
-    const theirs = new Map(app.topics().map((topic) => [keyOf(topic.name), topic.name]));
+    // Suggested and new ones first: they start pressed. Then the learner's other topics. A
+    // name that matches one of theirs (domain/topics.ts) shows as theirs.
+    const theirs = topicsByKey(app.topics());
     for (const name of [...(proposal()?.topics ?? []), ...newTopics()]) {
-      add(theirs.get(keyOf(name)) ?? name);
+      add(theirs.get(topicKey(name))?.name ?? name);
     }
     for (const topic of app.topics()) add(topic.name);
     return [...byKey.values()];
@@ -291,7 +306,7 @@ function ItemScreen(props: { id: string }) {
     const names = new Map(app.topics().map((topic) => [topic.id, topic.name]));
     const kept = (shown()?.topicIds ?? []).flatMap((id) => names.get(id) ?? []);
     const chosen =
-      topicChoice() ?? [...(proposal()?.topics ?? []), ...kept, ...newTopics()].map(keyOf);
+      topicChoice() ?? [...(proposal()?.topics ?? []), ...kept, ...newTopics()].map(topicKey);
     // Only topics on screen count: one deleted on another device is neither shown nor saved.
     const shownKeys = new Set(topicChoices().map((topic) => topic.key));
     return new Set([...chosen].filter((key) => shownKeys.has(key)));
@@ -303,10 +318,10 @@ function ItemScreen(props: { id: string }) {
     setTopicChoice(next);
   };
   const addTopic = (name: string) => {
-    const key = keyOf(name);
+    const key = topicKey(name);
     if (key === '') return;
     if (!topicChoices().some((topic) => topic.key === key)) {
-      setNewTopics((names) => [...names, tidy(name)]);
+      setNewTopics((names) => [...names, tidyTopicName(name)]);
     }
     setTopicChoice(new Set([...selected(), key]));
   };
@@ -317,12 +332,12 @@ function ItemScreen(props: { id: string }) {
    */
   const chosenTopics = (): Pick<Approval, 'topicIds' | 'newTopics'> => {
     const known = app.topics();
-    const ids = new Map(known.map((topic) => [keyOf(topic.name), topic.id]));
+    const theirs = topicsByKey(known);
     const topicIds: string[] = [];
     const names: string[] = [];
     for (const topic of topicChoices()) {
       if (!selected().has(topic.key)) continue;
-      const id = ids.get(topic.key);
+      const id = theirs.get(topic.key)?.id;
       if (id === undefined) names.push(topic.name);
       else topicIds.push(id);
     }

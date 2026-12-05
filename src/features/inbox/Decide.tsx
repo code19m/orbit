@@ -1,38 +1,16 @@
 import { createSignal, createUniqueId, For, Show } from 'solid-js';
-import { type ItemKind, LEVELS, type Level, LIMITS } from '~/domain/model';
+import { type ItemKind, type Level, LIMITS } from '~/domain/model';
+import { LEVEL_OPTIONS, levelNote } from '~/features/card';
 import { VoiceTextField } from '~/features/voice';
-import {
-  Button,
-  Chip,
-  ChipRow,
-  Menu,
-  type MenuItem,
-  SegmentedControl,
-  type SegmentOption,
-  Sheet,
-} from '~/ui';
+import { Button, Chip, ChipRow, Menu, type MenuItem, SegmentedControl, Sheet } from '~/ui';
 import styles from './Decide.module.css';
-
-const LEVEL_OPTIONS: readonly SegmentOption<Level>[] = LEVELS.map((level) => ({
-  value: level,
-  label: level === 'recognize' ? 'Recognize' : 'Master',
-}));
-
-/** One line on what the chosen level means for this kind (learning-model.md §4). */
-const LEVEL_NOTES: Readonly<Record<'vocab' | 'other', Readonly<Record<Level, string>>>> = {
-  vocab: {
-    recognize: 'Understand it when you meet it. You practise from the word to its meaning.',
-    master: 'Use it yourself. You also practise recalling the word from its meaning.',
-  },
-  other: {
-    recognize: 'Understand it when you meet it. Reviews come less often.',
-    master: 'Explain or use it yourself. Reviews come more often.',
-  },
-};
 
 /** A topic the learner can give the item: one of theirs, or a new name to create on approval. */
 export interface TopicChoice {
-  /** The name in lower case; it names the topic across devices and suggestions. */
+  /**
+   * The name's `topicKey` (domain/topics.ts): the same for names that differ only in case,
+   * spaces, Unicode form or apostrophe, across devices and suggestions.
+   */
   key: string;
   name: string;
 }
@@ -63,7 +41,7 @@ export function DecideChoices(props: DecideChoicesProps) {
         options={LEVEL_OPTIONS}
         value={props.level}
         onChange={(level) => props.onLevel(level)}
-        description={LEVEL_NOTES[props.kind === 'vocab' ? 'vocab' : 'other'][props.level]}
+        description={levelNote(props.kind, props.level)}
       />
       <div class={styles.topics}>
         <p class={styles.label} aria-hidden="true">

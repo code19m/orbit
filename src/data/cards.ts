@@ -138,3 +138,21 @@ export async function cardsAhead(
 export function itemCardsStream(store: UserStore, itemId: string): Source<Card[]> {
   return queryStream(query(cardsRef(store), where('itemId', '==', itemId)), parseCard);
 }
+
+/**
+ * How many items one card query may name: Firestore combines at most 30 values in an `in`
+ * filter.
+ */
+export const ITEMS_PER_CARD_QUERY = 30;
+
+/**
+ * The cards of some items, followed live: the Library shows when each item is next due. At
+ * most {@link ITEMS_PER_CARD_QUERY} items; the Library follows its rows in groups that size,
+ * so one listener serves a page of rows.
+ */
+export function itemsCardsStream(store: UserStore, itemIds: readonly string[]): Source<Card[]> {
+  if (itemIds.length === 0 || itemIds.length > ITEMS_PER_CARD_QUERY) {
+    throw new RangeError(`Name 1 to ${ITEMS_PER_CARD_QUERY} items, not ${itemIds.length}.`);
+  }
+  return queryStream(query(cardsRef(store), where('itemId', 'in', [...itemIds])), parseCard);
+}

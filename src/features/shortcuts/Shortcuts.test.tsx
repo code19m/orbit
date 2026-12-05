@@ -180,6 +180,7 @@ describe('Shortcuts', () => {
       'Today',
       'Practice',
       'Inbox item',
+      'Library',
     ]);
     const settings = within(sheet).getByText('Go to Settings').closest('div');
     expect(settings?.querySelector('dd')?.textContent).toBe('G then S');

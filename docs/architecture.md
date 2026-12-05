@@ -2,7 +2,7 @@
 
 How Orbit is built. This is a living document: change it in the same pull request as the code it describes. Decisions that are hard to reverse get an [ADR](decisions/).
 
-- Status: accepted for v1. Not yet implemented.
+- Status: accepted for v1, and implemented.
 - Related: [PRODUCT.md](../PRODUCT.md), [learning-model.md](learning-model.md)
 
 ## 1. Constraints that shape everything

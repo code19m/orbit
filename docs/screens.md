@@ -15,7 +15,7 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 
 **Writes.** Saving is quick and quiet. A write that can be undone shows a toast with **Undo** (capture, discard, archive). A write that fails shows a toast with the reason and leaves the screen as it was.
 
-**AI.** While the AI works, the place where its answer will appear shows a shimmer line that says what is happening ("Writing the card"). A failed AI action shows its reason (§9) and **Try again**.
+**AI.** While the AI works, the place where its answer will appear shows a shimmer line that says what is happening ("Writing the card"). A failed AI action shows its reason (§11) and **Try again**.
 
 **Voice.** Every text field has a microphone in its trailing slot. Tap: recording starts and the button shows the recording state with the elapsed time. Tap again (or reach 60 s): recording stops, a shimmer line says "Writing down what you said", then the transcript is inserted at the cursor for the learner to check. Nothing is saved or graded until the learner confirms. The microphone is hidden where recording is not supported.
 
@@ -68,7 +68,7 @@ No streaks, no history chart, no "you studied N days".
 - **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
 - **Kind** (optional, segmented: Let the AI decide · Word or phrase · Grammar · Question). Default: Let the AI decide. A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
 - **Save** (primary, in the sheet's footer). The sheet closes, focus returns to where it was, and a toast says "Saved. The AI is drafting the card." with **Undo** (6 s). If Undo fails: "Could not undo. You can discard the item in the Inbox."
-- Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet, under the field the learner is working in. If the sheet was closed before the save ended, a toast says it instead.
+- Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet, below the Kind choice, as an alert that screen readers announce. If the sheet was closed before the save ended, a toast says it instead.
 - Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet opens on one item, or on Paste many when only Paste many holds text (the lines a save left, for example).
 - **Paste many** (a link at the bottom): a large text field, "One item per line." The count updates as the learner types ("12 items"), at most 200 at once; past that: "200 items, the most at once. The rest stay here for the next save." **Save 12 items**; then the sheet closes with "Saved 12 items. The AI is drafting the cards." (no Undo). Lines past 200 stay in the field: "Saved 200 items. Save again for the rest." A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps only the unsaved lines in the field, so saving again never makes an item twice. These messages show under the count, in one status line that screen readers announce; if the sheet was closed before the save ended, a toast says them instead. **Add one item** goes back.
 

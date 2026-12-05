@@ -46,8 +46,13 @@ export type LibraryStatus = Exclude<Item['status'], 'inbox'>;
 
 /** A page of the Library: its newest items, and whether older ones follow. */
 export interface LibraryPage {
-  /** Newest first, at most the number asked for. */
+  /** Newest first, at most the number asked for. A damaged document is left out. */
   items: Item[];
+  /**
+   * How many documents the page read, damaged ones too. A page with fewer items than asked
+   * for is still full when it read as many documents.
+   */
+  read: number;
   /** True when the status has older items than these. */
   more: boolean;
 }
@@ -55,25 +60,30 @@ export interface LibraryPage {
 /**
  * The newest `count` items in a Library status, newest first, followed live (ADR 0008: one
  * page of the library). One item more than asked is read to know whether older ones follow.
- * Show more asks for a longer page: a new listener, which reads its whole result once.
+ * Show more asks for a longer page: a new listener, which reads its whole result once. `all`
+ * follows every item of the status, for a search that looks through all of them.
  */
 export function libraryStream(
   store: UserStore,
   status: LibraryStatus,
-  count: number,
+  count: number | 'all',
 ): Source<LibraryPage> {
-  return snapshotStream(
-    query(
-      itemsRef(store),
-      where('status', '==', status),
-      orderBy('createdAt', 'desc'),
-      limit(count + 1),
-    ),
-    (snapshot) => ({
-      items: parseDocs(snapshot.docs.slice(0, count), parseItem),
-      more: snapshot.size > count,
-    }),
+  const newest = query(
+    itemsRef(store),
+    where('status', '==', status),
+    orderBy('createdAt', 'desc'),
   );
+  if (count === 'all') {
+    return snapshotStream(newest, (snapshot) => ({
+      items: parseDocs(snapshot.docs, parseItem),
+      read: snapshot.size,
+      more: false,
+    }));
+  }
+  return snapshotStream(query(newest, limit(count + 1)), (snapshot) => {
+    const docs = snapshot.docs.slice(0, count);
+    return { items: parseDocs(docs, parseItem), read: docs.length, more: snapshot.size > count };
+  });
 }
 
 /**

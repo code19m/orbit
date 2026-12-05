@@ -160,10 +160,10 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - Each row: the term or title, kind, level, and when it is next due ("in 5 days"). Archived items are shown only with the archived filter.
 - One page at a time (ADR 0008); **Show more** loads the next page.
 - Empty library: "Approved cards appear here." Empty search: "Nothing matches." with **Clear filters**.
-- The search and the filters live in the address (`?q=&kind=&level=&topic=&state=archived`), so Back and reload keep them. Each change replaces the address entry, so Back leaves the Library instead of stepping through filters. A value that means nothing, such as a deleted topic, is ignored.
-- Search compares without case or accents ("cafe" finds "Café") and treats every apostrophe alike. Every word must be found in the item: the term, title or question, the captured text, meanings and translations, or a question's summary. It looks through the items of the chosen state, reading older pages until it has a page of matches or there are none left.
+- The search and the filters live in the address (`?q=&kind=&level=&topic=&state=archived`), so Back and reload keep them. Each change replaces the address entry, so Back leaves the Library instead of stepping through filters. The search is written after a pause in typing, or when focus leaves the field. A link to the Library without a search clears the field. A value that means nothing, such as a deleted topic, is ignored.
+- Search compares without case or accents ("cafe" finds "Café") and treats every apostrophe alike. Every word must be found in the item: the term, title or question, the captured text, meanings and translations, or a question's summary. It looks through the items of the chosen state: when the page shown has fewer matches than rows, the rest of the state is read once, and the matches already found stay on screen meanwhile.
 - Rows show the due time in words: "Due in 5 days", "Due tomorrow", "Due now", or "New" while no card was practised. Archived items have nothing due. An archived row from the Inbox says "Discarded from the Inbox"; an item whose content cannot be read says "Could not be read".
-- After **Show more**, focus moves to the first new row. Coming back from an item shows the same rows and reads nothing again.
+- After **Show more**, focus moves to the first new row, or to the last row when nothing new was found. It does not move when the learner moved it meanwhile. Coming back from an item shows the same rows and reads nothing again.
 - An empty Library with items in the Inbox offers **Open Inbox**. A list that cannot be read: "Could not load the Library." with **Try again**.
 
 ### Item (`/library/:id`)
@@ -175,7 +175,7 @@ A focus screen: the route line on top (DESIGN.md, the signature element), the ca
 - **Edit** comes with the editable card view that the Inbox will share; until then the card is read-only.
 - Card states: "Next review in 12 days", "Due now", "Learning" (also relearning), "New, not practised yet", "Paused while archived", and "Paused at the Recognize level" for a Recall card the level no longer needs.
 - **Level** and **Archive** / **Restore** show the change at once and save it; a failed save shows the stored state again with "Could not save. Try again." Quick level changes end with the last one saved.
-- **Topics** opens a sheet: the learner's topics as chips, a field for a new topic (created when the change is saved, and a name they already have picks that topic), and **Save**. At most 10 topics; the sheet says so when the item has them.
+- **Topics** opens a sheet: the learner's topics as chips, a field for a new topic (created when the change is saved, and a name they already have picks that topic, even with other capital letters), and **Save**. At most 10 topics; the sheet says so when the item has them.
 - **Archive** shows "Item archived." and **Restore** shows "Item restored.", each with **Undo**. An archived item says its cards are paused.
 - An item discarded from the Inbox shows its last draft (or the captured text) and **Move back to the Inbox**, with **Undo**.
 - An item that is no longer in the Library: "This item is not in the Library." with **Back to Library**. An item back in the Inbox: "This item is in the Inbox." with **Open in Inbox**. An item that cannot be read from the server: "Could not load this item." with **Try again**.

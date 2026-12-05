@@ -23,16 +23,20 @@ export interface ChoiceOptions<T> {
 }
 
 /**
- * A setting of a Library item that saves at once (level, archived). Writes go one at a time;
- * a choice made while one runs is saved next, and choices in between are skipped, so quick
- * changes end with the last one stored. The choice shows until the item's listener reports
- * a snapshot taken after the last write: the item changes in a transaction, which updates the
- * listener only when the server reports the change, after the write has returned.
+ * A setting of a Library item that saves at once (level, topics, archived). Writes go one at a
+ * time; a choice made while one runs is saved next, and choices in between are skipped, so
+ * quick changes end with the last one stored.
+ *
+ * The item changes in a transaction, which updates the item's listener only once the server
+ * has the change, and Firestore does not order that update against the write's promise: either
+ * may come first. So the choice shows while the writes run, and after that until the listener
+ * reports a snapshot other than the one on screen when they ended. When the update came first,
+ * the snapshot on screen already holds the write, and the next one is a later change.
  */
 export function createChoice<T>(options: ChoiceOptions<T>): Choice<T> {
   const [chosen, setChosen] = createSignal<{ value: T } | null>(null);
   const [saving, setSaving] = createSignal(false);
-  // The snapshot on screen when the last write returned; the stored value is newer after it.
+  // The snapshot on screen when the last writes ended; any other one holds them, or newer.
   const [before, setBefore] = createSignal<object | null>(null);
   // Read by the loop: a signal shows a new value only after the next flush.
   let next: { value: T } | null = null;

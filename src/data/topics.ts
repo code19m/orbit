@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { LIMITS } from '~/domain/model';
 import { cutText } from '~/domain/text';
+import { tidyTopicName, topicKey } from '~/domain/topics';
 import { writeInBatches } from './batch';
 import { queryStream, type Source } from './live';
 import { parseTopic, type Topic } from './schemas';
@@ -23,22 +24,22 @@ export function topicsStream(store: UserStore): Source<Topic[]> {
   return queryStream(query(topicsRef(store), orderBy('name')), parseTopic);
 }
 
-/** A topic name with spaces tidied, cut to the limit. Fails for a blank name. */
+/** A topic name tidied (domain/topics.ts), cut to the limit. Fails for a blank name. */
 function topicName(name: string): string {
-  const clean = cutText(name.trim().replace(/\s+/g, ' '), LIMITS.topicName).trim();
+  const clean = cutText(tidyTopicName(name), LIMITS.topicName).trim();
   if (clean === '') throw new Error('A topic needs a name.');
   return clean;
 }
 
-/** The topic with this name, ignoring case. */
+/** The topic with this name, ignoring case and Unicode form. */
 function findTopic(topics: readonly Topic[], name: string): Topic | undefined {
-  const key = name.toLowerCase();
-  return topics.find((topic) => topic.name.toLowerCase() === key);
+  const key = topicKey(name);
+  return topics.find((topic) => topicKey(topic.name) === key);
 }
 
 /**
- * Finds a topic by name, ignoring case, or creates it. The AI suggests names; this keeps
- * "LLMs" and "llms" from becoming two topics.
+ * Finds a topic by name, ignoring case and Unicode form, or creates it. The AI suggests names;
+ * this keeps "LLMs" and "llms" from becoming two topics.
  */
 export async function ensureTopic(
   store: UserStore,
@@ -55,10 +56,10 @@ export async function ensureTopic(
 }
 
 /**
- * Topic ids for names, inside the caller's transaction: a known topic with the same name,
- * ignoring case, as {@link ensureTopic} finds it, or a new topic with an id made on this
- * device. The new topics are written only if the transaction commits. Call it after the
- * transaction's reads. Fails for a blank name.
+ * Topic ids for names, inside the caller's transaction: a known topic with the same name, as
+ * {@link ensureTopic} finds it, or a new topic with an id made on this device. The new topics
+ * are written only if the transaction commits. Call it after the transaction's reads. Fails
+ * for a blank name.
  */
 export function topicIdsIn(
   tx: Transaction,

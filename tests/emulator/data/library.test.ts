@@ -71,16 +71,31 @@ describe('Library pages', () => {
     );
 
     const page = await nextValue(libraryStream(store(), 'active', 2));
+    expect(page).toMatchObject({ read: 2, more: true });
     expect(ids(page.items)).toEqual(['a3', 'a2']);
-    expect(page.more).toBe(true);
 
     const whole = await nextValue(libraryStream(store(), 'active', 3));
     expect(ids(whole.items)).toEqual(['a3', 'a2', 'a1']);
     // Exactly as many as asked: nothing older follows.
     expect(whole.more).toBe(false);
 
+    const all = await nextValue(libraryStream(store(), 'active', 'all'));
+    expect(all).toMatchObject({ read: 3, more: false });
+    expect(ids(all.items)).toEqual(['a3', 'a2', 'a1']);
+
     const archived = await nextValue(libraryStream(store(), 'archived', 30));
     expect(ids(archived.items)).toEqual(['x1']);
+  });
+
+  it('counts a damaged document as read, so a page without it is still full', async () => {
+    // Left out, and reported (convert.ts).
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await seedItems(3);
+    await seed({ 'items/a2': { ...activeItem({ createdAt: later(2) }), level: 'expert' } });
+
+    const page = await nextValue(libraryStream(store(), 'active', 2));
+    expect(page).toMatchObject({ read: 2, more: true });
+    expect(ids(page.items)).toEqual(['a3']);
   });
 
   it('follows changes: an archived item leaves the active page and the next one moves up', async () => {
@@ -147,14 +162,19 @@ describe('topics of a Library item', () => {
     await setDoc(topicRef(store(), 'work'), { name: 'Work', createdAt: NOW });
     const known = [{ id: 'work', name: 'Work', createdAt: NOW }];
     await setTopics(store(), id, [], retention, schedulers, later(1), {
-      names: ['Phrasal  verbs', 'WORK'],
+      // "Café" twice: with "e" plus a combining accent, as voice input may bring it, and as "é".
+      names: ['Phrasal  verbs', 'WORK', 'Café', 'café'],
       known,
     });
 
     const topics = await storedTopics(store());
-    expect(topics.map((topic) => topic.name)).toEqual(['Phrasal verbs', 'Work']);
-    const created = topics.find((topic) => topic.name === 'Phrasal verbs')?.id;
-    expect((await storedItem(store(), id))?.topicIds).toEqual([created, 'work']);
+    expect(topics.map((topic) => topic.name)).toEqual(['Café', 'Phrasal verbs', 'Work']);
+    const created = (name: string) => topics.find((topic) => topic.name === name)?.id;
+    expect((await storedItem(store(), id))?.topicIds).toEqual([
+      created('Phrasal verbs'),
+      'work',
+      created('Café'),
+    ]);
   });
 
   it('creates no topic beyond the limit', async () => {

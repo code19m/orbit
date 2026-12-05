@@ -130,9 +130,10 @@ function follow<T>(read: () => T, ready = db.ready): Source<T> {
 const newestFirst = (a: Item, b: Item) => b.createdAt.getTime() - a.createdAt.getTime();
 
 /** A page of a status as the server holds it. */
-function pageOf(status: Item['status'], count: number) {
+function pageOf(status: Item['status'], count: number | 'all') {
   const all = db.items.filter((item) => item.status === status).sort(newestFirst);
-  return { items: all.slice(0, count), more: all.length > count };
+  const items = count === 'all' ? all : all.slice(0, count);
+  return { items, read: items.length, more: items.length < all.length };
 }
 
 /** A promise the test settles itself, to look at the screen while something waits. */
@@ -151,6 +152,7 @@ interface Start {
   items?: Item[];
   cards?: Card[];
   inbox?: Item[];
+  topics?: Topic[];
 }
 
 function setup(start: Start = {}) {
@@ -181,7 +183,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings: () => DEFAULT_SETTINGS,
       showTheme: () => {},
-      topics: () => TOPICS,
+      topics: () => start.topics ?? TOPICS,
       inbox: () => start.inbox ?? [],
       practice: {
         due: () => [],
@@ -195,7 +197,16 @@ function setup(start: Start = {}) {
     return (
       <AppContext value={app}>
         <LibraryProvider>
-          <Router>{(route) => <Loading>{route.children}</Loading>}</Router>
+          <Router>
+            {(route) => (
+              <>
+                <nav aria-label="Main">
+                  <a href="/library">Library</a>
+                </nav>
+                <Loading>{route.children}</Loading>
+              </>
+            )}
+          </Router>
         </LibraryProvider>
         <ToastRegion />
       </AppContext>
@@ -330,8 +341,6 @@ describe('Library list', () => {
 
     await userEvent.type(field, 'CAFE');
     expect(await rowTitles()).toEqual(['café']);
-    // The address follows, replacing its entry: Back leaves the Library.
-    expect(history.get()).toBe('/library?q=CAFE');
 
     await userEvent.clear(field);
     await userEvent.type(field, 'hisob');
@@ -342,10 +351,38 @@ describe('Library list', () => {
     await userEvent.type(field, 'server keeps');
     expect(await rowTitles()).toEqual([QUESTION.question]);
 
-    // Escape clears the search.
+    // Escape clears the search; in the empty field, it is left to what is around it.
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(3));
     expect(history.get()).toBe('/library');
+    expect(pressKey('Escape', {}, field)).toBe(true);
+  });
+
+  it('writes the search to the address once typing pauses, or at once when focus leaves', async () => {
+    const { history } = setup({ items: [approved('regard')] });
+    const field = await searchField();
+    const writes = vi.spyOn(history, 'set');
+
+    await userEvent.type(field, 'reg');
+    expect(history.get()).toBe('/library');
+    // One write for the whole word, replacing the entry: Back leaves the Library.
+    await vi.waitFor(() => expect(history.get()).toBe('/library?q=reg'));
+    expect(writes.mock.calls.map(([change]) => change.replace)).toEqual([true]);
+
+    await userEvent.type(field, 'a');
+    await userEvent.tab();
+    expect(history.get()).toBe('/library?q=rega');
+  });
+
+  it('takes the search from the address when another link leads to the Library', async () => {
+    setup({ path: '/library?q=w1&kind=vocab', items: many(12) });
+    expect(await rowTitles()).toEqual(['w1', 'w10', 'w11', 'w12']);
+
+    await userEvent.click(screen.getByRole('link', { name: 'Library' }));
+
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(12));
+    expect(((await searchField()) as HTMLInputElement).value).toBe('');
+    expect(pressed('All kinds')).toBe('true');
   });
 
   it('says when nothing matches, and Clear filters shows everything again', async () => {
@@ -453,48 +490,88 @@ describe('Library list', () => {
       ['active', PAGE_SIZE],
       ['active', PAGE_SIZE * 2],
     ]);
+
+    // Other filters start from one page; the rows shown are kept for each set of filters.
+    await userEvent.click(chip('Word or phrase'));
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+    await userEvent.click(chip('All kinds'));
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5);
   });
 
-  it('looks through older pages until a search fills its rows', async () => {
+  it('after Show more finds nothing new, keeps focus on the last row, and only there', async () => {
+    const vocab = many(PAGE_SIZE);
+    const grammar = Array.from({ length: PAGE_SIZE }, (_, n) =>
+      approved(`g${n}`, PAGE_SIZE + n, { kind: 'grammar', content: GRAMMAR }),
+    );
+    setup({ path: '/library?kind=vocab', items: [...vocab, ...grammar] });
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull());
+    const links = within(await list()).getAllByRole('link');
+    await vi.waitFor(() => expect(document.activeElement).toBe(links.at(-1)));
+
+    // A match that arrives later, from another device, leaves focus where the learner put it.
+    const field = await searchField();
+    field.focus();
+    change({ items: [approved('fresh', -1), ...db.items] });
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 1));
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('leaves focus alone when the learner moves it while Show more loads', async () => {
+    const longer = deferred();
+    vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
+      follow(() => pageOf(status, count), count === PAGE_SIZE ? db.ready : longer.promise),
+    );
+    setup({ items: many(PAGE_SIZE + 5) });
+    expect(await rowTitles()).toHaveLength(PAGE_SIZE);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    const field = await searchField();
+    field.focus();
+    longer.settle();
+
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5));
+    expect(document.activeElement).toBe(field);
+  });
+
+  it('reads the rest of the state once when a search finds too few in the page', async () => {
     const items = many(PAGE_SIZE * 3);
     setup({ path: '/library?q=w75', items });
 
     expect(await rowTitles()).toEqual(['w75']);
-    // Doubled twice, each time once, though new snapshots arrive meanwhile.
     expect(pageLimits()).toEqual([
       ['active', PAGE_SIZE],
-      ['active', PAGE_SIZE * 2],
-      ['active', PAGE_SIZE * 4],
+      ['active', 'all'],
     ]);
+    // Other searches and new snapshots read nothing more.
+    const field = await searchField();
+    await userEvent.clear(field);
+    await userEvent.type(field, 'w8');
+    expect(await rowTitles()).toEqual(['w8', ...Array.from({ length: 10 }, (_, n) => `w8${n}`)]);
     change({ items: [...items] });
-    expect(pageLimits()).toHaveLength(3);
+    expect(pageLimits()).toHaveLength(2);
   });
 
-  it('asks for a longer page once while it loads, however the search changes', async () => {
-    const longer = deferred();
+  it('keeps the rows on screen while the rest of the state loads, however the search changes', async () => {
+    const rest = deferred();
     vi.mocked(libraryStream).mockImplementation((_store, status, count) =>
-      follow(() => pageOf(status, count), count > PAGE_SIZE ? longer.promise : db.ready),
+      follow(() => pageOf(status, count), count === 'all' ? rest.promise : db.ready),
     );
-    setup({ path: '/library?q=w7', items: many(PAGE_SIZE * 3) });
+    setup({ items: many(PAGE_SIZE * 3) });
     const field = await searchField();
-    expect(await rowTitles()).toEqual(['w7']);
-    expect(pageLimits()).toEqual([
-      ['active', PAGE_SIZE],
-      ['active', PAGE_SIZE * 2],
-    ]);
+    await userEvent.type(field, 'w2');
+    // w2 and w20 to w29 are in the page; the rest of the state is on its way.
+    expect(await rowTitles()).toHaveLength(11);
 
-    // The first page fills the rows again, then falls short again while the longer one loads.
-    await userEvent.clear(field);
-    await userEvent.type(field, 'w75');
-    expect(pageLimits()).toHaveLength(2);
+    await userEvent.type(field, '5');
+    await vi.waitFor(async () => expect(await rowTitles()).toEqual(['w25']));
+    expect(screen.queryByText('Loading')).toBeNull();
 
-    longer.settle();
-    expect(await rowTitles()).toEqual(['w75']);
-    expect(pageLimits()).toEqual([
-      ['active', PAGE_SIZE],
-      ['active', PAGE_SIZE * 2],
-      ['active', PAGE_SIZE * 4],
-    ]);
+    rest.settle();
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+    expect(await rowTitles()).toEqual(['w25']);
   });
 
   it('reads nothing again when the learner comes back, and shows the same rows', async () => {
@@ -532,6 +609,10 @@ describe('Library list', () => {
     expect(pressKey('/', {}, field)).toBe(true);
     (field as HTMLInputElement).blur();
     expect(pressKey('/', { ctrlKey: true })).toBe(true);
+    // A held key repeats nothing, and a key something else took stays with it.
+    expect(pressKey('/', { repeat: true })).toBe(true);
+    document.body.addEventListener('keydown', (event) => event.preventDefault(), { once: true });
+    pressKey('/');
     expect(document.activeElement).not.toBe(field);
   });
 
@@ -581,7 +662,7 @@ describe('Library item', () => {
     expect(screen.getByRole('list', { name: 'Pronunciation' })).toBeTruthy();
   });
 
-  it('changes the level at once and saves it; a failed save shows the stored level', async () => {
+  it('changes the level at once and saves the last choice; later changes elsewhere show', async () => {
     const write = deferred();
     vi.mocked(changeLevel).mockReturnValueOnce(write.promise);
     setup({ path: '/library/regard', items: [regard()], cards: regardCards });
@@ -611,10 +692,25 @@ describe('Library item', () => {
     change({ items: [{ ...regard(), level: 'recognize' }] });
     expect(radio('Recognize').checked).toBe(true);
 
-    vi.mocked(changeLevel).mockRejectedValueOnce(new Error('offline'));
+    // Another device changes it back.
+    change({ items: [{ ...regard(), level: 'master' }] });
+    await vi.waitFor(() => expect(radio('Master').checked).toBe(true));
+  });
+
+  it('shows the stored level when a save fails, and drops the choices made meanwhile', async () => {
+    const write = deferred();
+    vi.mocked(changeLevel).mockReturnValueOnce(write.promise);
+    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
+    await screen.findByRole('heading', { name: 'regard' });
+
+    await userEvent.click(radio('Recognize'));
     await userEvent.click(radio('Master'));
+    await userEvent.click(radio('Recognize'));
+    write.fail(new Error('offline'));
+
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    await vi.waitFor(() => expect(radio('Recognize').checked).toBe(true));
+    await vi.waitFor(() => expect(radio('Master').checked).toBe(true));
+    expect(vi.mocked(changeLevel)).toHaveBeenCalledTimes(1);
   });
 
   it('changes topics in a sheet, with a new topic created on save', async () => {
@@ -631,29 +727,42 @@ describe('Library item', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Work' }));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Travel' }));
     const field = within(sheet).getByRole('textbox', { name: 'New topic' });
-    await userEvent.type(field, '  Phrasal   verbs {Enter}');
-    // A name the learner already has picks that topic.
+    // "é" as "e" plus a combining accent, as voice input may bring it.
+    await userEvent.type(field, '  Café   talk {Enter}');
+    // A name the learner already has picks that topic, whatever its case or Unicode form.
+    await userEvent.type(field, 'CAFÉ TALK{Enter}');
     await userEvent.type(field, 'work{Enter}');
-    expect(within(sheet).getByRole('button', { name: 'Phrasal verbs' })).toBeTruthy();
+    expect(within(sheet).getAllByRole('button', { name: 'Café talk' })).toHaveLength(1);
 
     vi.mocked(setTopics).mockRejectedValueOnce(new Error('offline'));
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Topics' })).toBeTruthy();
 
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
+    const saved = [
       STORE,
       'regard',
       ['t-travel', 't-work'],
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,
-      { names: ['Phrasal verbs'], known: TOPICS },
-    );
+      { names: ['Café talk'], known: TOPICS },
+    ];
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(...saved);
     // Shown at once, before the listener reports it.
-    expect(screen.getByText('Travel, Work, Phrasal verbs')).toBeTruthy();
+    expect(screen.getByText('Travel, Work, Café talk')).toBeTruthy();
+
+    // Opened again before the listener reports it, the sheet keeps the new topic.
+    await userEvent.click(screen.getByRole('button', { name: 'Change topics' }));
+    const again = await screen.findByRole('dialog', { name: 'Topics' });
+    expect(
+      within(again).getByRole('button', { name: 'Café talk' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    await userEvent.click(within(again).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(...saved);
   });
 
   it('allows up to 10 topics', async () => {
@@ -676,6 +785,27 @@ describe('Library item', () => {
     expect(
       (within(sheet).getByRole('button', { name: 'Add topic' }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it('opens the sheet on the first topic that can be pressed when the item is full', async () => {
+    const own = Array.from({ length: 10 }, (_, n) => ({
+      id: `t${n}`,
+      name: `Topic ${n}`,
+      createdAt: NOW,
+    }));
+    setup({
+      path: '/library/regard',
+      topics: [...TOPICS, ...own],
+      items: [{ ...regard(), topicIds: own.map((topic) => topic.id) }],
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+
+    const travel = within(sheet).getByRole('button', { name: 'Travel' }) as HTMLButtonElement;
+    expect(travel.disabled).toBe(true);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Topic 0' })),
+    );
   });
 
   it('archives with Undo, and shows the item as archived at once', async () => {
@@ -790,8 +920,11 @@ describe('Library item', () => {
 
     expect(await screen.findByText('Discarded from the Inbox. It has no cards.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: VOCAB.term })).toBeTruthy();
-    await userEvent.click(button('Move back to the Inbox'));
+    // A second press before the screen shows the first one moves nothing again.
+    button('Move back to the Inbox').click();
+    button('Move back to the Inbox').click();
 
+    await vi.waitFor(() => expect(vi.mocked(restoreItem)).toHaveBeenCalledTimes(1));
     expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
       STORE,
       'dropped',

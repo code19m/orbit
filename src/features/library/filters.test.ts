@@ -83,8 +83,10 @@ describe('matcher', () => {
     const rule = item({ kind: 'grammar', content: GRAMMAR, text: 'Café rules' });
     expect(matches({ q: 'cafe' }, rule)).toBe(true);
     expect(matches({ q: 'CAFÉ' }, item({ text: 'cafe culture' }))).toBe(true);
-    expect(matches({ q: "o'tgan" }, rule)).toBe(true);
     expect(matches({ q: 'o’tgan zamon' }, rule)).toBe(true);
+    for (const apostrophe of ["'", '‘', '’', 'ʻ', 'ʼ', '`', '´']) {
+      expect(matches({ q: "o'zbek" }, item({ text: `O${apostrophe}zbek tili` }))).toBe(true);
+    }
   });
 
   it('finds a question by its summary, and an unreadable item by its capture', () => {

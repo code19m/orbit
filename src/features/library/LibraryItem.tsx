@@ -246,7 +246,7 @@ function Approved(props: { item: Item }) {
   const archiveButton = () => (
     <Button
       variant="secondary"
-      icon={active.value() ? 'archive' : 'archive-restore'}
+      icon={active.value() ? 'archive' : 'archive-arrow-up'}
       busy={active.saving()}
       disabled={!app.online() && !active.saving()}
       aria-describedby={app.online() ? undefined : hintId}
@@ -321,7 +321,7 @@ function Approved(props: { item: Item }) {
             <TopicsSheet
               open={editingTopics()}
               onOpenChange={setEditingTopics}
-              topicIds={topics.value().topicIds}
+              topics={topics.value()}
               saving={topics.saving()}
               onSave={(change) => void saveTopics(change)}
             />
@@ -446,7 +446,7 @@ function Discarded(props: { item: Item }) {
       <div class={styles.actions}>
         <Button
           variant="secondary"
-          icon="archive-restore"
+          icon="archive-arrow-up"
           busy={moving()}
           disabled={!app.online() && !moving()}
           aria-describedby={app.online() ? undefined : hintId}

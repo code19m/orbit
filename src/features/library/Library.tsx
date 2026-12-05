@@ -7,6 +7,7 @@ import {
   For,
   Loading,
   Match,
+  onCleanup,
   onSettled,
   Repeat,
   Show,
@@ -29,6 +30,14 @@ import { kindOf, nextDue, titleOf } from './words';
 const NOTHING_MATCHES = 'Nothing matches.';
 const EMPTY = 'Your Library is empty.';
 
+/**
+ * How long typing pauses before the address follows the search field. Safari allows 100
+ * history changes (pushState and replaceState together) per 10 seconds, then throws a
+ * SecurityError (WebKit, Source/WebCore/page/History.cpp, updateAndCheckStateObjectQuota), so
+ * the address must not change on every keystroke.
+ */
+const ADDRESS_PAUSE_MS = 300;
+
 type FilterName = 'kind' | 'level' | 'topic' | 'state';
 
 /**
@@ -39,9 +48,16 @@ export function Library() {
   const app = useApp();
   const [params, setParams] = useSearchParams();
   const address = createMemo(() => readFilters(params));
-  // The field owns what is typed; the address follows it. Bound to the address instead, a
-  // keystroke could be undone by an address change that lands later.
-  const [query, setQuery] = createSignal(untrack(() => address().q));
+
+  // The field owns what is typed, and the address follows it after a pause in typing. Bound to
+  // the address instead, a keystroke could be undone by an address change that lands later.
+  // Plain variables: a signal shows a new value only after the next flush.
+  /** The search in the address, as this screen last wrote or read it. */
+  let written = untrack(() => address().q);
+  /** The search in the field. */
+  let typed = written;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const [query, setQuery] = createSignal(written, { ownedWrite: true });
   const filters = createMemo((): Filters => {
     const current = address();
     // A topic deleted meanwhile filters nothing out.
@@ -50,20 +66,50 @@ export function Library() {
       : undefined;
     return { ...current, topic, q: query() };
   });
+  // Only another state is another list. A memo: each search is a new `filters` object.
+  const state = createMemo(() => filters().state);
+
+  // Every change replaces the address entry, so Back leaves the Library instead of stepping
+  // through filters. A search on its way goes with any change.
+  const write = (change: Partial<Record<FilterName, string | null | undefined>>) => {
+    clearTimeout(timer);
+    timer = undefined;
+    written = typed;
+    setParams({ q: typed, ...change }, { replace: true });
+  };
+  const writeSearch = () => {
+    if (typed !== written) write({});
+  };
+  const search = (q: string, now = false) => {
+    typed = q;
+    setQuery(q);
+    clearTimeout(timer);
+    if (now) writeSearch();
+    else timer = setTimeout(writeSearch, ADDRESS_PAUSE_MS);
+  };
+  const choose = (name: FilterName, value: string | undefined) => write({ [name]: value });
+  const clear = () => {
+    typed = '';
+    setQuery('');
+    write({ kind: null, level: null, topic: null, state: null });
+  };
+  // An address this screen did not write (a link to the Library, Back) brings its own search.
+  createEffect(
+    () => address().q,
+    (q) => {
+      if (q === written) return;
+      clearTimeout(timer);
+      timer = undefined;
+      written = q;
+      typed = q;
+      setQuery(q);
+    },
+  );
+  // Leaving the screen first moves focus out of the field, which writes the search. A write
+  // here would change the next screen's address, so one still waiting is dropped.
+  onCleanup(() => clearTimeout(timer));
 
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
-  const search = (q: string) => {
-    setQuery(q);
-    setParams({ q }, { replace: true });
-  };
-  // Replaces the address entry: Back leaves the Library instead of stepping through filters.
-  const choose = (name: FilterName, value: string | undefined) =>
-    setParams({ [name]: value }, { replace: true });
-  const clear = () => {
-    setQuery('');
-    setParams({ q: null, kind: null, level: null, topic: null, state: null }, { replace: true });
-  };
-
   // "/" moves to the search field (screens.md §10), unless the learner is typing or in a sheet.
   onSettled(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -91,15 +137,17 @@ export function Library() {
             hideLabel
             placeholder="Search your cards"
             value={query()}
-            onChange={search}
+            onChange={(q) => search(q)}
             ref={(node) => {
               field = node;
+              node.addEventListener('blur', writeSearch);
             }}
             enterKeyHint="search"
             onKeyDown={(event) => {
+              // In an empty field, Escape is left to what is around it.
               if (event.key === 'Escape' && query() !== '') {
                 event.preventDefault();
-                search('');
+                search('', true);
               }
             }}
           />
@@ -112,7 +160,7 @@ export function Library() {
         )}
       >
         {/* A new state is another list: its skeleton shows, not the other state's rows. */}
-        <Loading fallback={<ListSkeleton />} on={filters().state}>
+        <Loading fallback={<ListSkeleton />} on={state()}>
           <Results filters={filters()} onClear={clear} />
         </Loading>
       </Errored>
@@ -214,13 +262,18 @@ function Results(props: { filters: Filters; onClear: () => void }) {
     return rows.key === key() ? rows.count : PAGE_SIZE;
   };
   const visible = createMemo(() => matches().slice(0, shown()));
-  // Fewer matches than rows to show, and older items to look through: the page grows. A
-  // search or a filter may look through several pages before it fills its rows.
+  // Fewer matches than rows to show, and older items to look through. Without a search or
+  // filter, the page grows (Show more). With one, the rest of the state is read once: looking
+  // through ever longer pages would read the newest items again each time.
   const short = createMemo(() => matches().length < shown() && page().more);
   createEffect(
-    () => (short() ? { status: props.filters.state, seen: page() } : null),
+    () =>
+      short()
+        ? { status: props.filters.state, seen: page(), all: isFiltered(props.filters) }
+        : null,
     (wanted) => {
-      if (wanted) library.grow(wanted.status, wanted.seen);
+      if (wanted?.all) library.growAll(wanted.status);
+      else if (wanted) library.grow(wanted.status, wanted.seen);
     },
   );
   const more = () => matches().length > shown() || page().more;
@@ -231,18 +284,23 @@ function Results(props: { filters: Filters; onClear: () => void }) {
   );
 
   let list: HTMLUListElement | undefined;
-  // After Show more, focus moves to the first new row, where reading goes on.
-  let focusRow: number | null = null;
+  // After Show more, focus moves to the first new row, where reading goes on, or to the last
+  // row when there was nothing more. Only while focus is still on the button, or was dropped
+  // with it: the learner may have moved on meanwhile.
+  let moving: { row: number; from: Element } | null = null;
   createEffect(
-    () => visible().length,
-    (count) => {
-      if (focusRow === null || count <= focusRow) return;
-      list?.querySelectorAll('a')[focusRow]?.focus();
-      focusRow = null;
+    () => ({ count: visible().length, loading: short() }),
+    ({ count, loading }) => {
+      if (moving === null || (count <= moving.row && loading)) return;
+      const { row, from } = moving;
+      moving = null;
+      const focused = document.activeElement;
+      if (focused !== from && focused !== document.body && focused !== null) return;
+      list?.querySelectorAll('a')[Math.min(row, count - 1)]?.focus();
     },
   );
-  const showMore = () => {
-    focusRow = shown();
+  const showMore = (from: Element) => {
+    moving = { row: shown(), from };
     library.setRows({ key: key(), count: shown() + PAGE_SIZE });
   };
 
@@ -282,7 +340,12 @@ function Results(props: { filters: Filters; onClear: () => void }) {
               </Show>
             </Surface>
             <Show when={more() && visible().length > 0}>
-              <Button variant="secondary" block busy={short()} onClick={showMore}>
+              <Button
+                variant="secondary"
+                block
+                busy={short()}
+                onClick={(event) => showMore(event.currentTarget)}
+              >
                 Show more
               </Button>
             </Show>

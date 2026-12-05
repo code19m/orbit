@@ -8,6 +8,7 @@ import {
   untrack,
 } from 'solid-js';
 import { LIMITS } from '~/domain/model';
+import { tidyTopicName, topicKey } from '~/domain/topics';
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
@@ -27,15 +28,13 @@ interface TopicChoice {
   name: string;
 }
 
-/** A topic name with spaces tidied, as the topics repository stores it. */
-const tidy = (name: string) => name.trim().replace(/\s+/g, ' ');
-const newKey = (name: string) => `new:${name.toLowerCase()}`;
+const newKey = (name: string) => `new:${topicKey(name)}`;
 
 export interface TopicsSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The item's topics when the sheet opens. */
-  topicIds: readonly string[];
+  /** The item's topics as the screen shows them, new ones just saved by name included. */
+  topics: TopicsChange;
   saving: boolean;
   /** Saves the change; the sheet closes once it is saved. */
   onSave: (change: TopicsChange) => void;
@@ -54,14 +53,25 @@ export function TopicsSheet(props: TopicsSheetProps) {
   let body: HTMLDivElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
 
-  // Each opening starts from the item's topics as stored.
+  // Each opening starts from the item's topics as the screen shows them. Right after a save,
+  // that can include new topics by name that the item's listener has not reported yet.
   createEffect(
     () => props.open,
     (open) => {
       if (!open) return;
       // Read once: a change from another device while the sheet is open keeps the choices.
-      setPicked(new Set(untrack(() => props.topicIds)));
-      setAdded([]);
+      const { topicIds, names } = untrack(() => props.topics);
+      const known = untrack(() => app.topics());
+      const ids = new Set(topicIds);
+      const fresh: string[] = [];
+      for (const each of names) {
+        // A new topic the topics listener already reported is picked as itself.
+        const same = known.find((topic) => topicKey(topic.name) === topicKey(each));
+        if (same) ids.add(same.id);
+        else fresh.push(each);
+      }
+      setPicked(new Set([...ids, ...fresh.map(newKey)]));
+      setAdded(fresh);
       setName('');
     },
   );
@@ -73,7 +83,7 @@ export function TopicsSheet(props: TopicsSheetProps) {
   // Only topics on screen count: one deleted on another device is neither shown nor saved.
   const chosen = createMemo(() => choices().filter((topic) => picked().has(topic.key)));
   const full = () => chosen().length >= LIMITS.topicsPerItem;
-  const blank = () => tidy(name()) === '';
+  const blank = () => tidyTopicName(name()) === '';
 
   const toggle = (topic: TopicChoice) => {
     const next = new Set(picked());
@@ -84,10 +94,10 @@ export function TopicsSheet(props: TopicsSheetProps) {
 
   const add = (event?: Event) => {
     event?.preventDefault();
-    const clean = tidy(name());
+    const clean = tidyTopicName(name());
     if (clean === '' || full()) return;
     // A name the learner already has picks that topic instead of making a second one.
-    const same = choices().find((topic) => topic.name.toLowerCase() === clean.toLowerCase());
+    const same = choices().find((topic) => topicKey(topic.name) === topicKey(clean));
     if (!same) setAdded([...added(), clean]);
     setPicked(new Set([...picked(), same?.key ?? newKey(clean)]));
     setName('');
@@ -106,10 +116,11 @@ export function TopicsSheet(props: TopicsSheetProps) {
       open={props.open}
       onOpenChange={props.onOpenChange}
       title="Topics"
-      // Start on the first topic, or in the field when there is none, not on Close.
+      // Start on the first topic that can be pressed, or in the field when there is none, not
+      // on Close. With 10 topics, only the item's own can be pressed.
       onOpenAutoFocus={(event) => {
         event.preventDefault();
-        (body?.querySelector<HTMLElement>('button[aria-pressed]') ?? field)?.focus();
+        (body?.querySelector<HTMLElement>('button[aria-pressed]:not(:disabled)') ?? field)?.focus();
       }}
       footer={
         <div class={styles.footer}>

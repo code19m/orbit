@@ -45,12 +45,15 @@ export function isFiltered(filters: Filters): boolean {
   );
 }
 
-/** Text compared without case or accents, so "cafe" finds "Café" and "o'zbek" finds "O‘zbek". */
+/**
+ * Text compared without case or accents, so "cafe" finds "Café" and "o'zbek" finds "O‘zbek".
+ * Apostrophes first: NFKD turns "´" into a space and a combining accent.
+ */
 function fold(text: string): string {
   return text
+    .replace(/[‘’ʻʼ`´]/g, "'")
     .normalize('NFKD')
     .replace(/\p{M}/gu, '')
-    .replace(/[‘’ʻʼ`´]/g, "'")
     .toLowerCase();
 }
 

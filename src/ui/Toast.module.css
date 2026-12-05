@@ -80,8 +80,10 @@
   transition: background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.action:hover {
-  background: var(--color-shell-hover);
+@media (hover: hover) {
+  .action:hover {
+    background: var(--color-shell-hover);
+  }
 }
 
 .action:focus-visible {

@@ -60,10 +60,12 @@ export function ScreenFailed(props: { error: unknown; onRetry: () => void }) {
   );
 }
 
+/** An address with no screen. Its title is the page's heading; the frame shows only "Orbit". */
 export function NotFound() {
   return (
     <EmptyState
       title="This page does not exist."
+      heading
       action={
         <ButtonLink href="/" variant="secondary" icon="home">
           Go to Today

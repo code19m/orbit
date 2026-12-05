@@ -79,8 +79,11 @@
   transition: background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.back:hover {
-  background: var(--color-shell-hover);
+/* Hover styles only where a pointer hovers: on a touch screen a tapped control would keep them. */
+@media (hover: hover) {
+  .back:hover {
+    background: var(--color-shell-hover);
+  }
 }
 
 .back:focus-visible {
@@ -141,9 +144,14 @@
   transition: color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.tab:hover,
 .tab[data-active] {
   color: var(--color-on-shell);
+}
+
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--color-on-shell);
+  }
 }
 
 .tab:focus-visible {
@@ -237,8 +245,10 @@
     letter-spacing: var(--tracking-display);
   }
 
-  .back:hover {
-    background: var(--color-surface-2);
+  @media (hover: hover) {
+    .back:hover {
+      background: var(--color-surface-2);
+    }
   }
 
   .back:focus-visible {
@@ -254,6 +264,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2-5);
+  min-height: var(--size-touch);
   margin-bottom: var(--space-5);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-lg);
@@ -284,8 +295,10 @@
   transition: background-color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.sideCapture:hover {
-  background: var(--color-shell-hover);
+@media (hover: hover) {
+  .sideCapture:hover {
+    background: var(--color-shell-hover);
+  }
 }
 
 .sideCapture:active {
@@ -324,9 +337,11 @@
     color var(--duration-quick) var(--ease-smooth-out);
 }
 
-.sideLink:hover {
-  background: var(--color-shell-fill);
-  color: var(--color-on-shell);
+@media (hover: hover) {
+  .sideLink:hover {
+    background: var(--color-shell-fill);
+    color: var(--color-on-shell);
+  }
 }
 
 .sideLink[data-active] {

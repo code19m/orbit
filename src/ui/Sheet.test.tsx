@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { renderTest } from '~/test/render';
 import { failOnStrictReads } from '~/test/strict-reads';
 import { Sheet } from './Sheet';
@@ -217,12 +217,25 @@ describe('Sheet', () => {
   });
 
   describe('while its exit animation runs', () => {
+    /** Sets the longest motion token, which caps the wait for exit animations. */
+    const setLongestMotion = (value: string) =>
+      document.documentElement.style.setProperty('--duration-very-slow', value);
+
+    beforeEach(() => {
+      // jsdom loads no tokens. Long enough that the cap never ends a wait during a test.
+      setLongestMotion('60s');
+    });
+
     afterEach(() => {
+      document.documentElement.style.removeProperty('--duration-very-slow');
       vi.restoreAllMocks();
     });
 
-    /** Makes the dialog report one exit animation that ends when `finish` is called. */
-    function stubExitAnimation(endTime = 350) {
+    /**
+     * Makes the dialog report one exit animation that ends when `finish` is called. Its length
+     * is long enough that the wait never ends by its end time during a test, unless one is given.
+     */
+    function stubExitAnimation(endTime = 60_000) {
       let finish = () => {};
       const finished = new Promise<void>((resolve) => {
         finish = resolve;
@@ -246,6 +259,8 @@ describe('Sheet', () => {
       await userEvent.keyboard('{Escape}');
 
       await waitFor(() => expect(document.activeElement).toBe(opener));
+      // Still there a moment later: the sheet waits for its animation, up to the 60 s token.
+      await new Promise((resolve) => setTimeout(resolve, 100));
       expect(dialog.isConnected).toBe(true);
       expect(dialog.closest('[inert]')).not.toBeNull();
       finish();
@@ -313,7 +328,43 @@ describe('Sheet', () => {
 
       await userEvent.keyboard('{Escape}');
 
-      // Well under the 600 ms cap that applies when animations never report an end.
+      await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 300 });
+    });
+
+    it('is removed once its exit animation would have ended, though a hidden tab paused it', async () => {
+      // A paused animation never reports that it finished.
+      stubExitAnimation(50);
+      renderTest(() => <Harness />);
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+      const dialog = await screen.findByRole('dialog');
+
+      await userEvent.keyboard('{Escape}');
+
+      await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 500 });
+    });
+
+    it('waits no longer than the longest motion token for a longer exit animation', async () => {
+      // An exit that would run for a minute and never report that it finished.
+      stubExitAnimation();
+      setLongestMotion('50ms');
+      renderTest(() => <Harness />);
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+      const dialog = await screen.findByRole('dialog');
+
+      await userEvent.keyboard('{Escape}');
+
+      await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 500 });
+    });
+
+    it('does not wait when the motion tokens cannot be read, as the exit has no motion then', async () => {
+      stubExitAnimation();
+      setLongestMotion('none');
+      renderTest(() => <Harness />);
+      await userEvent.click(screen.getByRole('button', { name: 'Open' }));
+      const dialog = await screen.findByRole('dialog');
+
+      await userEvent.keyboard('{Escape}');
+
       await waitFor(() => expect(dialog.isConnected).toBe(false), { timeout: 300 });
     });
 
@@ -322,7 +373,7 @@ describe('Sheet', () => {
       vi.spyOn(Element.prototype, 'getAnimations').mockImplementation(function (this: Element) {
         if (this.getAttribute('role') !== 'dialog') return [];
         const finished = new Promise<void>((resolve) => exits.push(resolve));
-        return [{ effect: { getComputedTiming: () => ({ endTime: 350 }) }, finished }] as never;
+        return [{ effect: { getComputedTiming: () => ({ endTime: 60_000 }) }, finished }] as never;
       });
       renderTest(() => <Harness />);
       const opener = screen.getByRole('button', { name: 'Open' });

@@ -5,9 +5,6 @@ import { Icon } from './Icon';
 import iconButtonStyles from './IconButton.module.css';
 import styles from './Sheet.module.css';
 
-/** Longest exit animation (panel close, 350 ms) plus slack. */
-const EXIT_TIMEOUT_MS = 600;
-
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export interface SheetProps {
@@ -75,12 +72,41 @@ function inertOutside(own: readonly Element[]): () => void {
   };
 }
 
-/** Exit animations still running. Looping ones (shimmer, skeleton) never finish; skip them. */
-function finishingAnimations(element: HTMLElement): Promise<unknown>[] {
-  return element
+/**
+ * The longest motion token, `--duration-very-slow`, in milliseconds: no exit animation should
+ * run longer. Unreadable, as without the tokens, it is 0: the exit animations take their
+ * durations from the tokens, so there is no motion to wait for.
+ */
+function longestMotionMs(): number {
+  const value = getComputedStyle(document.documentElement)
+    .getPropertyValue('--duration-very-slow')
+    .trim();
+  const match = /^(\d*\.?\d+)(ms|s)$/.exec(value);
+  if (!match) return 0;
+  return Number(match[1]) * (match[2] === 's' ? 1000 : 1);
+}
+
+/**
+ * Waits for the exit animations still running. Looping ones (shimmer, skeleton) never finish;
+ * they are skipped. Hidden tabs pause animations, so the wait also ends once the longest of
+ * them would have finished, and never later than the longest motion token: a longer animation
+ * must not keep a closed sheet, and Kobalte's scroll lock, on the page. Durations come from
+ * the motion tokens, so nothing here repeats one.
+ */
+function exitAnimationsEnd(element: HTMLElement): Promise<unknown> {
+  const exits = element
     .getAnimations({ subtree: true })
-    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity)
-    .map((animation) => animation.finished.catch(() => undefined));
+    .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+  if (exits.length === 0) return Promise.resolve();
+  const left = (animation: Animation) => {
+    const end = animation.effect?.getComputedTiming().endTime;
+    const now = animation.currentTime;
+    return (typeof end === 'number' ? end : 0) - (typeof now === 'number' ? now : 0);
+  };
+  return Promise.race([
+    Promise.all(exits.map((animation) => animation.finished.catch(() => undefined))),
+    wait(Math.min(longestMotionMs(), Math.max(0, ...exits.map(left)))),
+  ]);
 }
 
 /**
@@ -131,13 +157,9 @@ export function Sheet(props: SheetProps) {
         if (returnFocus?.isConnected) returnFocus.focus();
       });
       let cancelled = false;
-      // Wait for the exit animations once the closed state is styled. Hidden tabs pause
-      // animations, so a timeout caps the wait.
+      // Wait for the exit animations once the closed state is styled.
       const start = setTimeout(() => {
-        Promise.race([
-          Promise.all(content ? finishingAnimations(content) : []),
-          wait(EXIT_TIMEOUT_MS),
-        ]).then(() => {
+        (content ? exitAnimationsEnd(content) : Promise.resolve()).then(() => {
           if (cancelled) return;
           setMounted(false);
           setShown(undefined);

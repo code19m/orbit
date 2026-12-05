@@ -2,7 +2,8 @@ import styles from './Logo.module.css';
 
 /**
  * Orbit's mark: a planet with one moon on a tilted orbit, as in the app icon. Decorative;
- * the app name always appears next to it.
+ * the app name always appears next to it. Its shapes, the orbit's stroke included, are drawn in
+ * the 512-unit grid of public/favicon.svg and scale with the mark; only the colours are tokens.
  */
 export function Logo(props: { class?: string | undefined }) {
   return (
@@ -14,6 +15,7 @@ export function Logo(props: { class?: string | undefined }) {
         cy="256"
         rx="176"
         ry="78"
+        stroke-width="22"
         transform="rotate(-24 256 256)"
       />
       <circle class={styles.body} cx="256" cy="256" r="58" />

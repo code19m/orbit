@@ -3,7 +3,9 @@ import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { Frame } from './Frame';
+import { routes } from './routes';
 
 // jsdom does not lay out pages; the router scrolls to a same-page link's target.
 beforeAll(() => {
@@ -20,11 +22,16 @@ function renderFrame(path: string) {
       { path: '/inbox', component: screenOf('Inbox') },
       { path: '/inbox/:id', component: screenOf('Inbox item') },
       { path: '/practice', component: screenOf('Practice') },
-      { path: '*404', component: screenOf('Missing') },
     ],
   });
   renderTest(() => <Router>{(route) => <Frame>{route.children}</Frame>}</Router>);
   return history;
+}
+
+/** The frame with the app's own routes, for an address that no screen has. */
+function renderMissing(path: string) {
+  const Router = createRouter({ history: memoryHistory(path), routes });
+  renderTest(() => <Router>{(route) => <Frame>{route.children}</Frame>}</Router>);
 }
 
 const main = () => screen.getByRole('main');
@@ -37,11 +44,24 @@ describe('Frame', () => {
     expect(screen.getByRole('link', { name: 'Back to Inbox' }).getAttribute('href')).toBe('/inbox');
   });
 
-  it('titles an unknown address Orbit, with no way back', async () => {
-    renderFrame('/nowhere');
-    await screen.findByText('Missing screen');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Orbit');
-    expect(screen.queryByRole('link', { name: /^Back/ })).toBeNull();
+  describe('at an address with no screen', () => {
+    failOnStrictReads();
+
+    it('makes "This page does not exist." the only h1, under a header that says Orbit', async () => {
+      renderMissing('/nowhere');
+      const heading = await screen.findByRole('heading', { level: 1 });
+      expect(heading.textContent).toBe('This page does not exist.');
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(screen.getByRole('banner').textContent).toContain('Orbit');
+    });
+
+    it('does not name a section or lead back to it when the address only starts like one', async () => {
+      renderMissing('/settings/nowhere');
+      const heading = await screen.findByRole('heading', { level: 1 });
+      expect(heading.textContent).toBe('This page does not exist.');
+      expect(screen.getByRole('banner').textContent).not.toContain('Settings');
+      expect(screen.queryByRole('link', { name: /^Back/ })).toBeNull();
+    });
   });
 
   it('moves focus to the content with the skip link', async () => {

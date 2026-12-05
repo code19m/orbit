@@ -38,7 +38,9 @@ What each screen shows, how it behaves, and what it says. The rules come from [P
 
 Sign in and the no-access message show no banners. A new version found there waits, and its banner shows once you are signed in.
 
-**Sign-in gate.** Until the account is known, the shell shows its frame with skeleton content. Signed out → Sign in. Signed in without access → the no-access message. Then the app.
+**Sign-in gate.** Until the account is known, the shell shows its frame with skeleton content. Signed out → Sign in. Signed in without access → the no-access message. Then the app. Sign in and the no-access message replace the frame at once, with no fade, so no empty page shows between them.
+
+**Unknown address.** An address with no screen shows "This page does not exist." as the page's heading, "The address may be old or mistyped." and **Go to Today**. The header shows only "Orbit", with no way back.
 
 ## 3. Sign in
 

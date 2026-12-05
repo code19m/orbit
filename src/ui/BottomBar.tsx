@@ -5,11 +5,14 @@ import styles from './BottomBar.module.css';
 /*
  * Toasts stand above the bottom bars on screen (ToastRegion), so they never cover a bar's
  * controls. This module knows the bars that are mounted and how high the highest one reaches.
+ * A bar that ends above the toasts' usual place, such as the actions under a short practice
+ * card on a laptop, does not count: the toasts cover nothing there, and lifted above it they
+ * would cover the card.
  *
  * A sticky bar is not always in the same place. It rises off its sticky edge when the page is
  * short or scrolled to its end, and it grows when it shows a hint. So it is measured again
- * whenever one of those can happen: the bar or the page changes size, a scroller scrolls, or
- * the window resizes.
+ * whenever one of those can happen: the bar, the page or the toasts change size, a scroller
+ * scrolls, or the window resizes.
  */
 
 /** Where the highest bottom bar on screen reaches, and how the toasts get there. */
@@ -40,6 +43,8 @@ let observer: ResizeObserver | undefined;
  * offset counts from, also while a phone's toolbar slides in or out and the viewport grows.
  */
 let edge: HTMLElement | undefined;
+/** The toasts' region (ToastRegion), whose usual place decides which bars count. */
+let toasts: HTMLElement | undefined;
 
 /**
  * Where the highest bottom bar on screen reaches. With two bars at once, as while one screen
@@ -47,15 +52,30 @@ let edge: HTMLElement | undefined;
  */
 export const bottomBarPlace = place;
 
+/**
+ * How far above the viewport's bottom edge the toasts reach at their usual place: their offset
+ * from it and their height, neither of which counts their lift (a `translate`). Unknown, before
+ * the region is there or when its offset cannot be read, it is endless: every bar counts, so
+ * toasts never cover one.
+ */
+function toastsReach(): number {
+  const offset = toasts ? Number.parseFloat(getComputedStyle(toasts).bottom) : Number.NaN;
+  if (!toasts || !Number.isFinite(offset)) return Number.POSITIVE_INFINITY;
+  return offset + toasts.offsetHeight;
+}
+
 /** `barChanged`: a bar came, went or changed height, rather than being moved. */
 function measure(barChanged: boolean) {
   if (!edge) return;
   const bottom = edge.getBoundingClientRect().top;
+  const reach = toastsReach();
   let inset = Number.NEGATIVE_INFINITY;
   for (const bar of bars) {
     const box = bar.getBoundingClientRect();
     // A bar that is not displayed has an empty box at the top of the page; it covers nothing.
     if (box.height === 0) continue;
+    // A bar that ends above the toasts leaves them where they are.
+    if (bottom - box.bottom >= reach) continue;
     inset = Math.max(inset, bottom - box.top);
   }
   const glide = barChanged && inset < last;
@@ -75,11 +95,13 @@ function watch(bar: HTMLElement): () => void {
     edge.setAttribute('aria-hidden', 'true');
     document.body.append(edge);
     observer = new ResizeObserver((entries) => {
-      // A bar changed height, or a page that changed size only moved the bars.
+      // A bar or the toasts changed height, or a page that changed size only moved the bars.
       measure(entries.some((entry) => entry.target !== document.documentElement));
     });
     // A page that becomes shorter than the screen lets a sticky bar rise off its edge.
     observer.observe(document.documentElement);
+    // A toast that comes can reach down to a bar that sits above the others.
+    if (toasts) observer.observe(toasts);
     window.addEventListener('scroll', follow, CAPTURE);
     window.addEventListener('resize', follow);
   }
@@ -98,6 +120,21 @@ function watch(bar: HTMLElement): () => void {
       edge?.remove();
       edge = undefined;
     }
+  };
+}
+
+/**
+ * Follows the toasts' region (ToastRegion calls it once it is mounted), so that a bar above
+ * the toasts' usual place leaves them there. Returns the function that stops following it.
+ */
+export function watchToasts(region: HTMLElement): () => void {
+  toasts = region;
+  observer?.observe(region);
+  measure(true);
+  return () => {
+    observer?.unobserve(region);
+    if (toasts === region) toasts = undefined;
+    measure(true);
   };
 }
 

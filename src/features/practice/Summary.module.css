@@ -1,6 +1,6 @@
 /*
- * The session summary (screens.md §7): the facts on a card, the actions at the bottom, where
- * the card's actions were.
+ * The session summary (screens.md §7): the facts on a card, the actions where the card's
+ * actions were: at the bottom on phones, below the card on laptops.
  */
 
 .summary {
@@ -95,4 +95,10 @@
   gap: var(--space-3);
   margin-top: auto;
   padding-block: var(--space-3);
+}
+
+@media (min-width: 64rem) {
+  .actions {
+    margin-top: 0;
+  }
 }

@@ -257,7 +257,7 @@ export default function Gallery() {
               </div>
             </div>
           </Surface>
-          <Disclosure title="Practice sentences 8">
+          <Disclosure title="Practice sentences (8)">
             <p>She went out regardless of the rain.</p>
           </Disclosure>
           <Surface>

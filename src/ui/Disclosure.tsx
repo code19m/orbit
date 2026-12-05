@@ -4,7 +4,7 @@ import styles from './Disclosure.module.css';
 import { Icon } from './Icon';
 
 export interface DisclosureProps {
-  /** The always-visible heading, for example "Practice sentences 8". */
+  /** The always-visible heading, for example "Practice sentences (8)". */
   title: JSX.Element;
   open?: boolean | undefined;
   defaultOpen?: boolean | undefined;

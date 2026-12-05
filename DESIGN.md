@@ -208,7 +208,7 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 
 ### Buttons
 
-- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area).
+- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area). A large button has 20 px of side padding, and 12 px on the narrowest phones (below 22 rem), so two side by side on a 320 px screen, such as **Forgot** and **Remembered**, keep their whole labels.
 - **Primary:** navy fill, white label. One per screen.
 - **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
 - **Hover / press:** colour shift on hover (150 ms); press scales to 0.98.
@@ -270,11 +270,11 @@ A dropdown of actions from an icon button. Destructive items are red; put them l
 
 One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
 
-A toast never covers a screen's bottom bar: when the screen has one, toasts sit 12 px above it, on phones and laptops. They move up at once when a bar comes or grows, so they never pass over it, and glide down (250 ms, `--ease-smooth-out`) when a bar goes or gets shorter. When scrolling or the page's layout moves the bar, as when it rises off its edge at the end of the page, they follow it at once. With reduced motion they always move at once. The lift is a `translate` above the usual place, so the move needs no layout.
+A toast never covers a screen's bottom bar: when the screen has one that reaches the toasts' usual place, toasts sit 12 px above it, on phones and laptops. A bar that ends above that place, such as Practice's actions under a short card on a laptop, leaves the toasts there: lifted above it, they would cover the card. They move up at once when a bar comes or grows, so they never pass over it, and glide down (250 ms, `--ease-smooth-out`) when a bar goes or gets shorter. When scrolling or the page's layout moves the bar, as when it rises off its edge at the end of the page, they follow it at once. With reduced motion they always move at once. The lift is a `translate` above the usual place, so the move needs no layout.
 
 ### Bottom bar
 
-The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. It tells the toasts how high it reaches, so they show above it (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
+The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge; on laptops Practice puts it right under the card instead. It tells the toasts how high it reaches, so they show above it when it reaches their place (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
 
 ### Banner and empty state
 

@@ -647,6 +647,8 @@ describe('Practice: saving and stopping', () => {
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(shown('candid')).toBeTruthy();
     await vi.waitFor(() => expect(button('Remembered').getAttribute('aria-busy')).toBeNull());
+    // Online, a failed save is not expected: it is reported.
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', expect.any(Error));
 
     // The first save did land; only its answer was lost. Saved again, now with the other
     // button, the stored grade stands, and the session goes on with it.
@@ -689,6 +691,23 @@ describe('Practice: saving and stopping', () => {
     expect(readItems).toHaveBeenCalledOnce();
     press('2');
     expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+  });
+
+  it('does not report a grade that fails because the connection dropped', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { setOnline } = setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
+    const write = deferred<never>();
+    vi.mocked(recordReview).mockReturnValueOnce(write.promise);
+
+    await recognize('candid', '2');
+    setOnline(false);
+    flush();
+    write.fail(new Error('unavailable'));
+
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(shown('No connection. Saving needs the internet.')).toBeTruthy();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
   it('does not check a sentence without a connection', async () => {
@@ -742,7 +761,7 @@ describe('Practice: saving and stopping', () => {
 
     press('Escape');
     expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
-    expect(shown('No cards were graded.')).toBeTruthy();
+    expect(shown('No cards were counted.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
     expect(recordReview).toHaveBeenCalledOnce();
   });
@@ -786,7 +805,7 @@ describe('Practice: saving and stopping', () => {
     write.fail(new Error('unavailable'));
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(shown('No cards were graded.')).toBeTruthy();
+    expect(shown('No cards were counted.')).toBeTruthy();
     expect(refreshEstimate).not.toHaveBeenCalled();
     // The card is due still, so Practise more offers it again.
     await userEvent.click(await screen.findByRole('button', { name: 'Practise more' }));
@@ -1083,7 +1102,7 @@ describe('Practice: states', () => {
       });
       vi.mocked(readItems).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
       expect(await findShown(NOT_STARTED)).toBeTruthy();
-      await waitFor(() => expect(consoleError).toHaveBeenCalledOnce());
+      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
       started.setOnline(true);
       await waitFor(() => expect(readItems).toHaveBeenCalledTimes(2));
       return { ...started, consoleError };
@@ -1097,12 +1116,12 @@ describe('Practice: states', () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(await findShown('candid')).toBeTruthy();
       expect(readItems).toHaveBeenCalledTimes(3);
-      // Only a start that gave up is reported.
-      expect(consoleError).toHaveBeenCalledOnce();
+      // The start that failed offline is expected, and the screen said so: it is not reported.
+      expect(consoleError).not.toHaveBeenCalled();
     });
 
     it('says it could not start when the tries of the next 15 seconds fail', async () => {
-      await reconnect();
+      const { consoleError } = await reconnect();
       vi.mocked(readItems).mockRejectedValue(unavailable);
 
       await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
@@ -1111,6 +1130,8 @@ describe('Practice: states', () => {
       expect(await findShown(NOT_STARTED)).toBeTruthy();
       expect(button('Try again')).toBeTruthy();
       expect(readItems).toHaveBeenCalledTimes(1 + 5);
+      // Online, a start that gave up is reported, once.
+      expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', unavailable);
     });
 
     it('tries again too when the start was still waiting for the lists', async () => {
@@ -1202,10 +1223,13 @@ describe('Practice: states', () => {
   it('says when the session could not start, and Try again starts it', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
-    vi.mocked(readItems).mockRejectedValueOnce(new Error('unavailable'));
+    const failure = new Error('unavailable');
+    vi.mocked(readItems).mockRejectedValueOnce(failure);
 
     expect(await findShown(NOT_STARTED)).toBeTruthy();
     expect(shown('Check your connection and try again.')).toBeTruthy();
+    // Online, the failure is not expected: it is reported.
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure);
     await userEvent.click(button('Try again'));
 
     expect(await findShown('candid')).toBeTruthy();

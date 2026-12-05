@@ -49,6 +49,19 @@ export async function reachable(button: Locator): Promise<boolean> {
   });
 }
 
+/**
+ * Whether the button shows its whole label. A label wider than its box ends in an ellipsis
+ * (src/ui/Button.module.css): then it scrolls wider than it shows.
+ */
+export async function wholeLabel(button: Locator): Promise<boolean> {
+  return button.evaluate(async (element) => {
+    // The label's width is the width it has in the app's font.
+    await document.fonts.ready;
+    const label = element.lastElementChild;
+    return label instanceof HTMLElement && label.scrollWidth <= label.clientWidth;
+  });
+}
+
 /** The banner shown while the browser reports no connection (screens.md §2). */
 export const noConnection = (page: Page): Locator =>
   page.getByRole('status').filter({

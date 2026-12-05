@@ -1,7 +1,7 @@
 import { Toast, toaster } from '@kobalte/core/toast';
 import { Portal } from '@solidjs/web';
-import { onCleanup, Show } from 'solid-js';
-import { bottomBarPlace } from './BottomBar';
+import { onCleanup, onSettled, Show } from 'solid-js';
+import { bottomBarPlace, watchToasts } from './BottomBar';
 import styles from './Toast.module.css';
 
 export interface ToastOptions {
@@ -70,11 +70,16 @@ export function ToastRegion() {
   // so do they, so a later region never shows an old toast or its Undo.
   onCleanup(() => toaster.clear());
   const inset = () => bottomBarPlace().inset;
+  // Set by the ref before the component settles.
+  let region!: HTMLDivElement;
+  // A bar above the toasts' usual place leaves them there (BottomBar).
+  onSettled(() => watchToasts(region));
   return (
     <Portal>
       {/* Kobalte sets an inline pointer-events: auto on the region while toasts show; the
           region spans the screen width, so this keeps clicks beside a toast working. */}
       <Toast.Region
+        ref={region}
         regionId="app"
         class={styles.region}
         style={{

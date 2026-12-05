@@ -126,6 +126,11 @@ export function Practice() {
     clearTimeout(retry);
   });
   const current = (start: number) => start === starts && !gone;
+  // A read or write that fails offline is expected, and the screen already says so; only a
+  // failure while online is reported, for whoever reads the console.
+  const report = (error: unknown) => {
+    if (app.online()) console.error('Orbit:', error);
+  };
   // A newer start and leaving the screen clear the wait, so a start that wakes is current.
   const pause = (ms: number) =>
     new Promise<void>((done) => {
@@ -232,7 +237,7 @@ export function Practice() {
         if (!current(mine)) return;
         const delay = retries[tries];
         if (delay === undefined) {
-          console.error('Orbit:', error);
+          report(error);
           setPhase('failed');
           return;
         }
@@ -336,7 +341,7 @@ export function Practice() {
         if (!run.stopped) moveOn(run, queue().slice(1));
       } else {
         // The card stays on screen to grade again; after Stop it stays due.
-        console.error('Orbit:', error);
+        report(error);
         showToast({ message: SAVE_FAILED });
       }
     } finally {

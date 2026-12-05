@@ -209,6 +209,55 @@ describe('BottomBar', () => {
     expect(inset()).toBe('100px');
   });
 
+  // The app mounts its toasts after the screens, so a bar can come first.
+  it.each([
+    ['the toasts', 'toasts'],
+    ['the bar', 'bar'],
+  ] as const)(
+    'leaves toasts in their place below a bar that ends above them, until one reaches it (%s mounted first)',
+    (_, first) => {
+      // A bar under a short card on a laptop: it ends 300 px above the bottom of the viewport.
+      boxes.set('bar', { top: 424, height: 76 });
+      const [both, setBoth] = createSignal(false);
+      renderTest(() => (
+        <>
+          <Show when={first === 'toasts' || both()}>
+            <ToastRegion />
+          </Show>
+          <Show when={first === 'bar' || both()}>
+            <BottomBar class="bar">Show answer</BottomBar>
+          </Show>
+        </>
+      ));
+      flush();
+      setBoth(true);
+      flush();
+      // The toasts' usual place: 24 px above the bottom, as tall as the toasts shown.
+      let toasts = 0;
+      region().style.bottom = '24px';
+      Object.defineProperty(region(), 'offsetHeight', { get: () => toasts });
+      fire('resize');
+      expect(inset()).toBe('');
+
+      // A longer card brings the bar down to 50 px above the bottom: still clear of the place.
+      boxes.set('bar', { top: 674, height: 76 });
+      fire('scroll');
+      expect(inset()).toBe('');
+
+      // A toast comes and reaches 76 px up, over the bar: the toasts move above it at once.
+      toasts = 52;
+      resize(region());
+      expect(inset()).toBe('126px');
+      expect(glides()).toBe(false);
+
+      // It goes, and they glide back down.
+      toasts = 0;
+      resize(region());
+      expect(inset()).toBe('');
+      expect(glides()).toBe(true);
+    },
+  );
+
   it('lets toasts stay low while the bar is not displayed', () => {
     // A bar with `display: none` has an empty box at the top of the page.
     boxes.set('bar', { top: 0, height: 0 });

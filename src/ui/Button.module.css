@@ -38,6 +38,16 @@
   font-size: var(--text-body);
 }
 
+/*
+ * On the narrowest phones (320 px), two large buttons side by side, such as Forgot and
+ * Remembered, keep their whole labels.
+ */
+@media (max-width: 22rem) {
+  .large {
+    padding-inline: var(--space-3);
+  }
+}
+
 .medium {
   min-height: var(--size-touch);
   padding: 0 var(--space-4);

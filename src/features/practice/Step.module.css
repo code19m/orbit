@@ -1,7 +1,8 @@
 /*
  * One practice card (screens.md §7): what to do, the exercise, then the answer, with the
- * actions in a bar at the bottom, within thumb reach on phones. The step fills the height the
- * page leaves, so the bar sits at the bottom even when the card is short.
+ * actions in a bar below. On phones the step fills the height the page leaves, so the bar sits
+ * at the bottom, within thumb reach, even when the card is short. On laptops it follows the
+ * card.
  */
 
 .step {
@@ -184,6 +185,17 @@
   border-top: var(--border-width) solid var(--color-border);
   background: var(--color-bg);
   box-shadow: 0 var(--safe-bottom) 0 var(--color-bg);
+}
+
+/*
+ * Laptops: the actions follow the card, so a short card does not leave them far below it, at
+ * the bottom of a tall window. Under a card taller than the window, the bar still sticks to the
+ * bottom.
+ */
+@media (min-width: 64rem) {
+  .bar {
+    margin-top: 0;
+  }
 }
 
 .grades {

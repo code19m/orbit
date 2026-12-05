@@ -24,8 +24,9 @@ Do the steps in order. Some steps need a value from an earlier step.
 8. [Build, deploy and give yourself access](#8-build-deploy-and-give-yourself-access)
 9. [Check the AI once](#9-check-the-ai-once)
 10. [Check the headers and the content security policy](#10-check-the-headers-and-the-content-security-policy)
-11. [Day-to-day tasks](#11-day-to-day-tasks)
-12. [Troubleshooting](#12-troubleshooting)
+11. [Check once on a real device](#11-check-once-on-a-real-device)
+12. [Day-to-day tasks](#12-day-to-day-tasks)
+13. [Troubleshooting](#13-troubleshooting)
 
 ## 1. Before you start
 
@@ -427,7 +428,25 @@ If there are messages, add the address each one names to the directive it names,
 
 The policy allows the short script in `index.html`, which applies the saved theme before the first paint, by its **hash** (a fingerprint of its exact text). If you change that script, a unit test fails until you put its new hash into `firebase.json`. Another test fails if a policy that limits scripts or connections reaches the `/__/` pages.
 
-## 11. Day-to-day tasks
+## 11. Check once on a real device
+
+Some things only a real phone shows. Do this once after your first deploy.
+
+### Sharing on Android
+
+When you share to Orbit from another app, Orbit saves at once only if the page has no **referrer** (the address of the page that opened it). This keeps links on websites from adding to your Inbox by themselves ([architecture.md §6](architecture.md#6-security)). Chrome on Android may give a share the sharing app as its referrer, as an `android-app://` address. Then Orbit asks **Save this to your Inbox?** for every share from that app. That is safe, but one tap more. Only a real share shows which apps do this.
+
+1. On an Android phone, open Orbit in Chrome, sign in, and install it: Chrome's menu > **Add to home screen** > **Install**.
+2. Turn on **USB debugging** on the phone (**Settings** > **Developer options**), and connect it to your computer with a cable.
+3. On the computer, open `chrome://inspect/#devices` in Chrome.
+4. On the phone, open a page in Chrome, tap **Share**, and choose **Orbit**.
+5. On the computer, find the Orbit page under your phone and click **inspect**. In the **Console** tab, type `document.referrer` and press Enter. Note what it prints, and whether Orbit saved at once or asked first.
+6. Do steps 4 and 5 again, sharing text from one other app, such as Google Keep or Messages.
+7. Remove the test items from your Inbox.
+
+If both shares saved at once and `document.referrer` printed `''` (an empty string), all is as expected. If a share asked first and the referrer starts with `android-app://`, [open an issue](https://github.com/code19m/orbit/issues) with the app's name and the referrer.
+
+## 12. Day-to-day tasks
 
 ### Update your copy
 
@@ -471,7 +490,7 @@ The command asks you to confirm. Each deleted document counts toward the 20,000 
 
 In Orbit, open **Settings** > **Your data** > **Export all data**. Orbit downloads `orbit-export-YYYY-MM-DD.json`, with your settings, topics, items, cards and reviews. Each person exports their own data. An export reads each of your documents once, which counts toward the 50,000 reads a day.
 
-## 12. Troubleshooting
+## 13. Troubleshooting
 
 When something fails, open the browser's developer tools and read the console. Orbit writes the error that stopped a screen there, after `Orbit:`.
 

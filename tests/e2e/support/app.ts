@@ -6,6 +6,33 @@ import { expect, settle } from './fixtures';
  * so they read like the product; a new screen adds its own here.
  */
 
+/**
+ * Opens the next pages as the installed app on Android, as a share opens it, or on a laptop:
+ * they match `(display-mode: standalone)`, and `navigator.userAgentData.platform` names the
+ * platform, whatever the project's device. Playwright cannot install the app, and Chromium's
+ * media emulation does not cover the display mode, so the page's media query answers it here.
+ */
+export async function openAsInstalledApp(page: Page, on: 'android' | 'laptop'): Promise<void> {
+  await page.addInitScript(
+    (platform) => {
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) =>
+        matchMedia(query === '(display-mode: standalone)' ? 'all' : query);
+      // Each read of userAgentData makes a new object, so the read itself is replaced.
+      const read = Object.getOwnPropertyDescriptor(Navigator.prototype, 'userAgentData')?.get;
+      Object.defineProperty(navigator, 'userAgentData', {
+        get: () => {
+          const hints: object | undefined = read?.call(navigator);
+          return hints
+            ? Object.defineProperty(hints, 'platform', { value: platform })
+            : { platform };
+        },
+      });
+    },
+    on === 'android' ? 'Android' : 'macOS',
+  );
+}
+
 /** The main navigation: the sidebar on laptops, the tab bar on phones. */
 export const navigation = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
 

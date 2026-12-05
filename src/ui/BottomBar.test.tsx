@@ -2,22 +2,25 @@ import { screen } from '@testing-library/dom';
 import { createSignal, flush, Show } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { BottomBar } from './BottomBar';
 import { ToastRegion } from './Toast';
 
 /*
  * jsdom lays nothing out, so each bar gets a box by its class, and every other element (the
- * viewport's bottom edge among them) sits at the bottom of an 800 px viewport. The toast region
- * is where the result shows: it carries the inset that its CSS adds to its offset.
+ * viewport's bottom edge among them) sits at the bottom of the viewport. The toast region is
+ * where the result shows: it carries the inset that its CSS lifts it by, and data-glide when it
+ * should glide there rather than move at once.
  */
-const VIEWPORT = 800;
+let viewport = 800;
 const boxes = new Map<string, { top: number; height: number }>();
 let observers: { callback: ResizeObserverCallback; targets: Set<Element> }[] = [];
 
 beforeEach(() => {
+  viewport = 800;
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const box = [...this.classList].map((name) => boxes.get(name)).find(Boolean) ?? {
-      top: VIEWPORT,
+      top: viewport,
       height: 0,
     };
     return DOMRect.fromRect({ x: 0, y: box.top, width: 400, height: box.height });
@@ -49,18 +52,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** What a browser does when the bar with this class changes size. */
-function resize(name: string) {
+/** What a browser does when an observed element changes size. */
+function resize(target: Element) {
   for (const { callback, targets } of observers) {
-    const target = [...targets].find((element) => element.classList.contains(name));
-    if (target) callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+    if (targets.has(target)) callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
   }
+  flush();
+}
+
+/** What a browser does when the page scrolls or the window resizes. */
+function fire(type: 'scroll' | 'resize') {
+  window.dispatchEvent(new Event(type));
+  flush();
 }
 
 const region = () => screen.getByRole('region');
 const inset = () => region().style.getPropertyValue('--bottom-bar-inset');
+const glides = () => region().hasAttribute('data-glide');
+const bar = () => document.querySelector('.bar') as Element;
 
 describe('BottomBar', () => {
+  failOnStrictReads();
+
   it('keeps toasts above the bar while it is on screen, and leaves nothing behind', () => {
     boxes.set('bar', { top: 700, height: 76 });
     const [shown, setShown] = createSignal(false);
@@ -87,7 +100,45 @@ describe('BottomBar', () => {
     expect(document.body.childElementCount).toBe(page);
   });
 
-  it('glides when the bar changes height, and follows at once when the bar is moved', () => {
+  it('moves toasts up at once, so they never pass over the bar, and lets them glide down', () => {
+    boxes.set('bar', { top: 700, height: 76 });
+    const [shown, setShown] = createSignal(false);
+    renderTest(() => (
+      <>
+        <ToastRegion />
+        <Show when={shown()}>
+          <BottomBar class="bar">Approve</BottomBar>
+        </Show>
+      </>
+    ));
+    flush();
+
+    // The screen with the bar opens.
+    setShown(true);
+    flush();
+    expect(inset()).toBe('100px');
+    expect(glides()).toBe(false);
+
+    // A hint line makes the bar taller.
+    boxes.set('bar', { top: 674, height: 102 });
+    resize(bar());
+    expect(inset()).toBe('126px');
+    expect(glides()).toBe(false);
+
+    // The hint goes.
+    boxes.set('bar', { top: 700, height: 76 });
+    resize(bar());
+    expect(inset()).toBe('100px');
+    expect(glides()).toBe(true);
+
+    // The screen with the bar closes.
+    setShown(false);
+    flush();
+    expect(inset()).toBe('');
+    expect(glides()).toBe(true);
+  });
+
+  it('moves toasts at once with the bar when scrolling, the page or the window moves it', () => {
     boxes.set('bar', { top: 700, height: 76 });
     renderTest(() => (
       <>
@@ -97,25 +148,28 @@ describe('BottomBar', () => {
     ));
     flush();
 
-    // A hint line makes the bar taller.
-    boxes.set('bar', { top: 674, height: 102 });
-    resize('bar');
-    flush();
-    expect(inset()).toBe('126px');
-    expect(region().hasAttribute('data-follow')).toBe(false);
-
     // Scrolled to the end of the page, the bar rises off its sticky edge.
-    boxes.set('bar', { top: 642, height: 102 });
-    window.dispatchEvent(new Event('scroll'));
-    flush();
-    expect(inset()).toBe('158px');
-    expect(region().hasAttribute('data-follow')).toBe(true);
+    boxes.set('bar', { top: 668, height: 76 });
+    fire('scroll');
+    expect(inset()).toBe('132px');
 
-    // The window gets shorter, as when a phone shows its toolbar again.
-    boxes.set('bar', { top: 674, height: 102 });
-    window.dispatchEvent(new Event('resize'));
-    flush();
-    expect(inset()).toBe('126px');
+    // The page grows (an answer shows), and the bar drops back to its sticky edge.
+    boxes.set('bar', { top: 700, height: 76 });
+    resize(document.documentElement);
+    expect(inset()).toBe('100px');
+    expect(glides()).toBe(false);
+
+    // The page gets shorter at its end without a scroll, and the bar rises again.
+    boxes.set('bar', { top: 668, height: 76 });
+    resize(document.documentElement);
+    expect(inset()).toBe('132px');
+
+    // A phone shows its toolbar again: the viewport's bottom edge moves up past the bar,
+    // which stays where it was.
+    viewport = 760;
+    fire('resize');
+    expect(inset()).toBe('92px');
+    expect(glides()).toBe(false);
   });
 
   it('keeps toasts above the higher of two bars, as while one screen replaces another', () => {

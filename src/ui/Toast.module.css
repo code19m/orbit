@@ -1,28 +1,31 @@
 /*
- * Toasts sit above the tab bar on phones, or above the screen's bottom bar when it reaches
- * higher. `--bottom-bar-inset` is how far that bar's top edge is above the bottom of the
+ * Toasts sit above the tab bar on phones (`--base`). When the screen's bottom bar reaches
+ * higher, the region is lifted above it with `translate`, which the compositor moves without
+ * layout. `--bottom-bar-inset` is how far that bar's top edge is above the bottom of the
  * viewport (BottomBar.tsx; ToastRegion sets it on the region); without a bar it is unset.
- * The region glides to its new place when a bar comes, goes or changes height, and follows
- * the bar at once while scrolling moves it (data-follow). With reduced motion it never glides.
+ * The region glides down when a bar goes or gets shorter (data-glide); it moves up, or with a
+ * bar that scrolling moves, at once, so it never passes over a bar. With reduced motion it
+ * always moves at once.
  */
 .region {
+  --base: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3));
   --above-bar: calc(var(--bottom-bar-inset, 0px) + var(--space-3));
   position: fixed;
   inset-inline: 0;
-  bottom: max(calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3)), var(--above-bar));
+  bottom: var(--base);
   z-index: var(--layer-toast);
   display: flex;
   justify-content: center;
   padding: 0 var(--space-4);
-  transition: bottom var(--duration-fast) var(--ease-smooth-out);
+  translate: 0 min(0px, calc(var(--base) - var(--above-bar)));
 }
 
-.region[data-follow] {
-  transition: none;
+.region[data-glide] {
+  transition: translate var(--duration-fast) var(--ease-smooth-out);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .region {
+  .region[data-glide] {
     transition: none;
   }
 }
@@ -84,7 +87,7 @@
 /* Desktop: no tab bar, so toasts sit near the bottom edge, or above the screen's bottom bar. */
 @media (min-width: 64rem) {
   .region {
-    bottom: max(calc(var(--space-6) + var(--safe-bottom)), var(--above-bar));
+    --base: calc(var(--space-6) + var(--safe-bottom));
   }
 }
 

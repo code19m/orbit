@@ -12,21 +12,28 @@ import styles from './BottomBar.module.css';
  * the window resizes.
  */
 
-/** Where the highest bottom bar on screen reaches. */
+/** Where the highest bottom bar on screen reaches, and how the toasts get there. */
 export interface BottomBarPlace {
-  /** How far its top edge is above the bottom edge of the viewport, in pixels. */
-  inset: number;
   /**
-   * True when the bar came, went or changed height: the toasts move to their new place with
-   * motion. False when scrolling or layout moved the bar: they follow it at once, as if attached.
+   * How far its top edge is above the bottom edge of the viewport, in pixels; undefined when
+   * no bar is on screen.
+   */
+  inset: number | undefined;
+  /**
+   * True when a bar went or got shorter: the toasts glide down to their new place. Otherwise
+   * they move at once: up, when a bar comes or grows, so they never pass over it; and with the
+   * bar, when scrolling or layout moves it, as if attached.
    */
   glide: boolean;
 }
 
 const bars = new Set<HTMLElement>();
-const [place, setPlace] = createSignal<BottomBarPlace | undefined>(undefined, {
-  equals: (a, b) => a?.inset === b?.inset && a?.glide === b?.glide,
-});
+const [place, setPlace] = createSignal<BottomBarPlace>(
+  { inset: undefined, glide: false },
+  { equals: (a, b) => a.inset === b.inset && a.glide === b.glide },
+);
+/** The inset last measured; none (no bar) is lower than any. */
+let last = Number.NEGATIVE_INFINITY;
 let observer: ResizeObserver | undefined;
 /**
  * An empty box fixed to the bottom of the viewport, as the toasts are. Its top is the edge their
@@ -35,27 +42,31 @@ let observer: ResizeObserver | undefined;
 let edge: HTMLElement | undefined;
 
 /**
- * The highest bottom bar on screen, or undefined when there is none. With two bars at once, as
- * while one screen replaces another, the higher one counts, so a toast clears both.
+ * Where the highest bottom bar on screen reaches. With two bars at once, as while one screen
+ * replaces another, the higher one counts, so a toast clears both.
  */
 export const bottomBarPlace = place;
 
-function measure(glide: boolean) {
+/** `barChanged`: a bar came, went or changed height, rather than being moved. */
+function measure(barChanged: boolean) {
   if (!edge) return;
   const bottom = edge.getBoundingClientRect().top;
-  let inset: number | undefined;
+  let inset = Number.NEGATIVE_INFINITY;
   for (const bar of bars) {
     const box = bar.getBoundingClientRect();
     // A bar that is not displayed has an empty box at the top of the page; it covers nothing.
     if (box.height === 0) continue;
-    inset = Math.max(inset ?? Number.NEGATIVE_INFINITY, bottom - box.top);
+    inset = Math.max(inset, bottom - box.top);
   }
-  setPlace(inset === undefined ? undefined : { inset, glide });
+  const glide = barChanged && inset < last;
+  last = inset;
+  setPlace({ inset: inset === Number.NEGATIVE_INFINITY ? undefined : inset, glide });
 }
 
 const follow = () => measure(false);
 
-const LISTEN = { capture: true, passive: true } as const;
+// Capture: a scroll inside any scroller can move a bar that sticks to it.
+const CAPTURE = { capture: true } as const;
 
 function watch(bar: HTMLElement): () => void {
   if (bars.size === 0) {
@@ -64,13 +75,12 @@ function watch(bar: HTMLElement): () => void {
     edge.setAttribute('aria-hidden', 'true');
     document.body.append(edge);
     observer = new ResizeObserver((entries) => {
-      // A bar that changed height glides; a page that changed size only moved the bars.
+      // A bar changed height, or a page that changed size only moved the bars.
       measure(entries.some((entry) => entry.target !== document.documentElement));
     });
     // A page that becomes shorter than the screen lets a sticky bar rise off its edge.
     observer.observe(document.documentElement);
-    // Capture: a scroll inside any scroller can move a bar that sticks to it.
-    window.addEventListener('scroll', follow, LISTEN);
+    window.addEventListener('scroll', follow, CAPTURE);
     window.addEventListener('resize', follow);
   }
   bars.add(bar);
@@ -83,7 +93,7 @@ function watch(bar: HTMLElement): () => void {
     if (bars.size === 0) {
       observer?.disconnect();
       observer = undefined;
-      window.removeEventListener('scroll', follow, LISTEN);
+      window.removeEventListener('scroll', follow, CAPTURE);
       window.removeEventListener('resize', follow);
       edge?.remove();
       edge = undefined;

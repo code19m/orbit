@@ -69,6 +69,7 @@ export function ToastRegion() {
   // Kobalte keeps toasts in one store for the page. They belong to this region: when it goes,
   // so do they, so a later region never shows an old toast or its Undo.
   onCleanup(() => toaster.clear());
+  const inset = () => bottomBarPlace().inset;
   return (
     <Portal>
       {/* Kobalte sets an inline pointer-events: auto on the region while toasts show; the
@@ -78,9 +79,9 @@ export function ToastRegion() {
         class={styles.region}
         style={{
           'pointer-events': 'none',
-          '--bottom-bar-inset': bottomBarPlace() ? `${bottomBarPlace()?.inset}px` : undefined,
+          '--bottom-bar-inset': inset() === undefined ? undefined : `${inset()}px`,
         }}
-        data-follow={bottomBarPlace()?.glide === false ? '' : undefined}
+        data-glide={bottomBarPlace().glide ? '' : undefined}
         limit={2}
         swipeDirection="down"
       >

@@ -20,8 +20,15 @@ if (!Element.prototype.getAnimations) {
   Element.prototype.getAnimations = () => [];
 }
 
-// jsdom has no pointer capture (Kobalte toasts use it for swipe). Nothing is laid out, so
-// no-ops suffice.
+// jsdom has no ResizeObserver (BottomBar measures the screen's bar with it) and no pointer
+// capture (Kobalte toasts use it for swipe). Nothing is laid out, so no-ops suffice.
+if (!globalThis.ResizeObserver) {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 if (!Element.prototype.hasPointerCapture) {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => {};

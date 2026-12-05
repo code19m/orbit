@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   Errored,
   For,
   Loading,
@@ -20,8 +21,25 @@ import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
-import { Button, ButtonLink, Chip, ChipRow, EmptyState, Icon, Skeleton, Surface } from '~/ui';
-import { type Filters, filtersKey, isFiltered, matcher, readFilters } from './filters';
+import {
+  Badge,
+  Button,
+  ButtonLink,
+  Chip,
+  ChipRow,
+  EmptyState,
+  Icon,
+  Skeleton,
+  Surface,
+} from '~/ui';
+import {
+  chosenFilters,
+  type Filters,
+  filtersKey,
+  isFiltered,
+  matcher,
+  readFilters,
+} from './filters';
 import styles from './Library.module.css';
 import { LoadFailed } from './LoadFailed';
 import { PAGE_SIZE, useLibrary } from './session';
@@ -29,6 +47,7 @@ import { kindOf, nextDue, titleOf } from './words';
 
 const NOTHING_MATCHES = 'Nothing matches.';
 const EMPTY = 'Your Library is empty.';
+const NO_ACTIVE = 'No active items.';
 
 /**
  * How long typing pauses before the address follows the search field. Safari allows 100
@@ -94,11 +113,33 @@ export function Library() {
     else timer = setTimeout(writeSearch, ADDRESS_PAUSE_MS);
   };
   const choose = (name: FilterName, value: string | undefined) => write({ [name]: value });
+
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  let toggle: HTMLButtonElement | undefined;
+  /**
+   * For a button that leaves with the list it belongs to: the search field, or Filters where it
+   * shows (phones), since focusing the field there would open the keyboard over the list.
+   */
+  const focusTop = () => {
+    const target = toggle && toggle.getClientRects().length > 0 ? toggle : field;
+    target?.focus();
+  };
   const clear = () => {
     typed = '';
     setQuery('');
     write({ kind: null, level: null, topic: null, state: null });
+    focusTop();
   };
+  const showArchived = () => {
+    write({ state: 'archived' });
+    focusTop();
+  };
+
+  const chosen = createMemo(() => chosenFilters(filters()));
+  // Phones show the filters behind Filters (screens.md §8), open at first when the address
+  // chooses one. The address alone: the topics may still be loading.
+  const [filtersOpen, setFiltersOpen] = createSignal(untrack(() => chosenFilters(address()) > 0));
+  const filtersId = createUniqueId();
   // An address this screen did not write (a link to the Library, Back) brings its own search.
   createEffect(
     () => address().q,
@@ -115,7 +156,6 @@ export function Library() {
   // way is dropped with the screen.
   onCleanup(() => clearTimeout(timer));
 
-  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   // "/" moves to the search field (screens.md §10), unless the learner is typing or in a sheet.
   onSettled(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -130,36 +170,51 @@ export function Library() {
 
   return (
     <div class={styles.page}>
-      <search class={styles.search}>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            // On a phone, the keyboard's Search key hides the keyboard to show the results.
-            field?.blur();
+      <div class={styles.tools}>
+        <search class={styles.search}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              // On a phone, the keyboard's Search key hides the keyboard to show the results.
+              field?.blur();
+            }}
+          >
+            <VoiceTextField
+              label="Search the Library"
+              hideLabel
+              placeholder="Search your cards"
+              value={query()}
+              onChange={(q) => search(q)}
+              ref={(node) => {
+                field = node;
+                node.addEventListener('blur', writeSearch);
+              }}
+              enterKeyHint="search"
+              onKeyDown={(event) => {
+                // In an empty field, Escape is left to what is around it.
+                if (event.key === 'Escape' && query() !== '') {
+                  event.preventDefault();
+                  search('', true);
+                }
+              }}
+            />
+          </form>
+        </search>
+        <Button
+          ref={(node: HTMLButtonElement) => {
+            toggle = node;
           }}
+          variant="secondary"
+          icon="filter"
+          class={styles.toggle}
+          aria-expanded={filtersOpen() ? 'true' : 'false'}
+          aria-controls={filtersId}
+          onClick={() => setFiltersOpen((open) => !open)}
         >
-          <VoiceTextField
-            label="Search the Library"
-            hideLabel
-            placeholder="Search your cards"
-            value={query()}
-            onChange={(q) => search(q)}
-            ref={(node) => {
-              field = node;
-              node.addEventListener('blur', writeSearch);
-            }}
-            enterKeyHint="search"
-            onKeyDown={(event) => {
-              // In an empty field, Escape is left to what is around it.
-              if (event.key === 'Escape' && query() !== '') {
-                event.preventDefault();
-                search('', true);
-              }
-            }}
-          />
-        </form>
-      </search>
-      <FilterChips filters={filters()} onChoose={choose} />
+          Filters <Badge count={chosen()} label={`${chosen()} chosen`} />
+        </Button>
+      </div>
+      <FilterChips id={filtersId} open={filtersOpen()} filters={filters()} onChoose={choose} />
       <Errored
         fallback={(error, reset) => (
           <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
@@ -167,7 +222,7 @@ export function Library() {
       >
         {/* A new state is another list: its skeleton shows, not the other state's rows. */}
         <Loading fallback={<ListSkeleton />} on={state()}>
-          <Results filters={filters()} onClear={clear} />
+          <Results filters={filters()} onClear={clear} onShowArchived={showArchived} />
         </Loading>
       </Errored>
     </div>
@@ -175,12 +230,15 @@ export function Library() {
 }
 
 function FilterChips(props: {
+  id: string;
+  /** Shown on phones too; wider screens always show them. */
+  open: boolean;
   filters: Filters;
   onChoose: (name: FilterName, value: string | undefined) => void;
 }) {
   const app = useApp();
   return (
-    <div class={styles.filters}>
+    <div id={props.id} class={styles.filters} data-open={props.open ? '' : undefined}>
       <ChipRow label="Kind" scroll>
         <Chip
           pressed={props.filters.kind === undefined}
@@ -255,7 +313,7 @@ function FilterChips(props: {
   );
 }
 
-function Results(props: { filters: Filters; onClear: () => void }) {
+function Results(props: { filters: Filters; onClear: () => void; onShowArchived: () => void }) {
   const app = useApp();
   const library = useLibrary();
   const page = () => library.page(props.filters.state);
@@ -328,7 +386,10 @@ function Results(props: { filters: Filters; onClear: () => void }) {
       </p>
       <Switch>
         <Match when={visible().length === 0 && !short()}>
-          <Show when={filtered()} fallback={<EmptyLibrary />}>
+          <Show
+            when={filtered()}
+            fallback={<EmptyLibrary onShowArchived={() => props.onShowArchived()} />}
+          >
             <EmptyState
               title={NOTHING_MATCHES}
               action={
@@ -411,23 +472,49 @@ function Due(props: { cards: Card[]; now: Date }) {
   );
 }
 
-/** Nothing approved yet: say where cards come from, and lead to the Inbox when it has some. */
-function EmptyLibrary() {
+/**
+ * No active item, and no search or filter. With archived items, lead to them. Without, the
+ * Library is empty: say where cards come from, lead to the Inbox when it has some, and hide the
+ * search's filters, which have nothing to choose from (Library.module.css).
+ */
+function EmptyLibrary(props: { onShowArchived: () => void }) {
   const app = useApp();
+  const library = useLibrary();
+  // Read only here: one archived document, even one that could not be read, is an item.
+  const archived = () => library.page('archived').read > 0;
   const text = 'Approved cards appear here.';
   return (
-    <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
-      <EmptyState
-        title={EMPTY}
-        action={
-          <ButtonLink href="/inbox" variant="secondary" icon="inbox">
-            Open Inbox
-          </ButtonLink>
-        }
-      >
-        {text}
-      </EmptyState>
-    </Show>
+    <Switch>
+      <Match when={archived()}>
+        <EmptyState
+          title={NO_ACTIVE}
+          action={
+            <Button variant="secondary" onClick={() => props.onShowArchived()}>
+              Show archived
+            </Button>
+          }
+        />
+      </Match>
+      <Match when={true}>
+        <div class={styles.empty}>
+          <Show
+            when={app.inbox().length > 0}
+            fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}
+          >
+            <EmptyState
+              title={EMPTY}
+              action={
+                <ButtonLink href="/inbox" variant="secondary" icon="inbox">
+                  Open Inbox
+                </ButtonLink>
+              }
+            >
+              {text}
+            </EmptyState>
+          </Show>
+        </div>
+      </Match>
+    </Switch>
   );
 }
 

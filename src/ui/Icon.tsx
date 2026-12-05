@@ -96,6 +96,13 @@ const ICONS = {
       <path d="m7 10 5 5 5-5" />
     </>
   ),
+  filter: () => (
+    <>
+      <path d="M3 6h18" />
+      <path d="M7 12h10" />
+      <path d="M10 18h4" />
+    </>
+  ),
   home: () => (
     <>
       <path d="M3 10.5 12 3l9 7.5" />

@@ -1,7 +1,7 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
 import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal, flush, Loading } from 'solid-js';
+import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { itemsCardsStream } from '~/data/cards';
@@ -31,6 +31,7 @@ import { renderTest } from '~/test/render';
 import { failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
+import styles from './Library.module.css';
 import { LibraryItem } from './LibraryItem';
 import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from './session';
 
@@ -157,6 +158,8 @@ interface Start {
   cards?: Card[];
   inbox?: Item[];
   topics?: Topic[];
+  /** Settles when the topics listener first reports; until then, reading the topics waits. */
+  topicsReady?: Promise<void>;
 }
 
 function setup(start: Start = {}) {
@@ -175,6 +178,14 @@ function setup(start: Start = {}) {
     ],
   });
   const view = renderTest(() => {
+    const ready = start.topicsReady;
+    const listed = ready
+      ? createMemo(async () => {
+          const list = topics();
+          await ready;
+          return list;
+        })
+      : topics;
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
@@ -188,7 +199,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings: () => DEFAULT_SETTINGS,
       showTheme: () => {},
-      topics,
+      topics: listed,
       inbox: () => start.inbox ?? [],
       practice: {
         due: () => [],
@@ -748,6 +759,115 @@ describe('Library list', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await rowTitles()).toEqual(['regard']);
+  });
+});
+
+describe('Library list: Filters, and an empty Library', () => {
+  failOnStrictReads();
+
+  const toggle = () => screen.getByRole('button', { name: /^Filters/ });
+  /** The filters as Filters controls them: phones hide them while it is closed (CSS). */
+  const filtersOpen = () =>
+    document
+      .getElementById(toggle().getAttribute('aria-controls') ?? '')
+      ?.hasAttribute('data-open');
+  /** The control the page's CSS hides in an empty Library (Library.module.css). */
+  const inEmptyLibrary = (text: string) => screen.getByText(text).closest(`.${styles.empty}`);
+
+  it('opens and closes the filters, and says how many are chosen', async () => {
+    const { history } = setup({ items: [approved('regard')] });
+    await list();
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(filtersOpen()).toBe(false);
+
+    await userEvent.click(toggle());
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(filtersOpen()).toBe(true);
+    await userEvent.click(chip('Grammar'));
+    await userEvent.click(chip('Archived'));
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters 2 chosen' }));
+    expect(history.get()).toBe('/library?kind=grammar&state=archived');
+
+    await userEvent.click(toggle());
+    expect(filtersOpen()).toBe(false);
+  });
+
+  it('starts with the filters open when the address chooses one, not for a search', async () => {
+    const { unmount } = setup({ path: '/library?q=regard', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(false);
+    unmount();
+
+    setup({ path: '/library?level=master', items: [approved('regard')] });
+    await list();
+    expect(filtersOpen()).toBe(true);
+    expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters 1 chosen' }));
+  });
+
+  it('opens the filters the address chooses while the topics still load', async () => {
+    const topics = deferred();
+    setup({
+      path: '/library?topic=t-work',
+      items: [approved('regard', 0, { topicIds: ['t-work'] }), approved('put off', 1)],
+      topicsReady: topics.promise,
+    });
+    topics.settle();
+
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(filtersOpen()).toBe(true);
+    expect(pressed('Work')).toBe('true');
+  });
+
+  it('after Clear filters, focus goes to the search field, or to Filters where it shows', async () => {
+    setup({ path: '/library?q=zebra', items: [approved('regard')] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(document.activeElement).toBe(await searchField());
+
+    // On a phone the field would open the keyboard; Filters is beside it.
+    (await searchField()).blur();
+    const shown = Object.assign([new DOMRect()], { item: () => new DOMRect() });
+    vi.spyOn(toggle(), 'getClientRects').mockReturnValue(shown as unknown as DOMRectList);
+    await userEvent.type(await searchField(), 'zebra');
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  it('hides the filters in an empty Library, and leads to archived items when only they are left', async () => {
+    const { unmount } = setup();
+    expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
+    expect(inEmptyLibrary('Your Library is empty.')).not.toBeNull();
+    unmount();
+
+    const { history } = setup({ items: [approved('old word', 0, { status: 'archived' })] });
+    expect(await screen.findByText('No active items.')).toBeTruthy();
+    expect(inEmptyLibrary('No active items.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show archived' }));
+
+    expect(await rowTitles()).toEqual(['old word']);
+    expect(history.get()).toBe('/library?state=archived');
+    expect(document.activeElement).toBe(await searchField());
+  });
+});
+
+describe('Library item: Archive and Restore toasts', () => {
+  failOnStrictReads();
+
+  it('takes away the toast of the last Archive or Restore, whose Undo is stale', async () => {
+    setup({ path: '/library/regard', items: [approved('regard')] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Item archived.')).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    expect(await screen.findByText('Item restored.')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByText('Item archived.')).toBeNull());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Archive' }));
+    expect(await screen.findByText('Item archived.')).toBeTruthy();
+    await vi.waitFor(() => expect(screen.queryByText('Item restored.')).toBeNull());
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
   });
 });
 

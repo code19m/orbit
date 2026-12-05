@@ -33,6 +33,7 @@ import { useApp } from '~/features/context';
 import {
   Button,
   ButtonLink,
+  dismissToast,
   EmptyState,
   Icon,
   type IconName,
@@ -245,12 +246,16 @@ function Approved(props: { item: Item }) {
       })
       .catch(() => showToast({ message: archived ? UNDO_ARCHIVE_FAILED : UNDO_RESTORE_FAILED }));
   };
+  /** The toast of the last Archive or Restore, whose Undo the next one makes stale. */
+  let toastId: number | undefined;
   const toggleArchive = async () => {
     if (!app.online()) return;
     const archiving = active.value();
     const itemId = props.item.id;
+    if (toastId !== undefined) dismissToast(toastId);
+    toastId = undefined;
     if (!(await active.choose(!archiving))) return;
-    showToast({
+    toastId = showToast({
       message: archiving ? ARCHIVED : RESTORED,
       action: { label: 'Undo', onAction: () => undoArchive(itemId, archiving) },
     });

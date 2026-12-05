@@ -1,4 +1,4 @@
-import { runTransaction } from 'firebase/firestore';
+import { runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import type { Proposal } from '~/domain/content';
 import { canClaim, claim, complete, type Draft, fail, holdsClaim } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
@@ -36,13 +36,21 @@ async function changeDraft(
  * Claims an item for drafting on this device. Returns the item as the claim transaction read
  * it, with the new claim, so the worker drafts from exactly what it claimed. Returns null when
  * it is not claimable now (another device holds it, it waits for a retry, or it is done).
+ *
+ * It first waits until this device's own writes reach the server. The worker finds a new
+ * capture in the Inbox listener before its write is saved, and the transaction reads the
+ * server: it would find no item and refuse the claim, then fail its commit (409, already
+ * exists) once the capture lands, and run again. The worker claims only while online, so the
+ * wait is short; if the connection drops meanwhile, the claim's lease starts at `now` and so
+ * ends early, which is safe.
  */
-export function claimDraft(
+export async function claimDraft(
   store: UserStore,
   itemId: string,
   claimId: string,
   now: Date,
 ): Promise<Item | null> {
+  await waitForPendingWrites(store.db);
   return changeDraft(
     store,
     itemId,

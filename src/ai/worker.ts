@@ -71,8 +71,9 @@ export interface DraftWorker {
 /**
  * Pauses before an item whose stored state has not changed is tried again: after a refused
  * claim, a finished attempt or a storage error. Each repeat with the same state waits longer.
- * A refused claim usually means the local copy is ahead of the server (a capture or an edit
- * still on its way), so the first pause is short.
+ * A claim waits for this device's own writes (data/drafts.ts), so a refused claim usually
+ * means another device changed the item and the listener has not shown it yet: the first
+ * pause is short.
  */
 export const RETRY_AFTER_MS = [2_000, 10_000, 60_000, 300_000] as const;
 const LONGEST_PAUSE_MS = RETRY_AFTER_MS[RETRY_AFTER_MS.length - 1] ?? 300_000;

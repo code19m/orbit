@@ -1,6 +1,8 @@
+import { disableNetwork, enableNetwork, getDocsFromCache } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
 import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
 import { approveItem, captureItem } from '~/data/items';
+import { itemsRef } from '~/data/store';
 import type { Proposal, VocabContent } from '~/domain/content';
 import { LEASE_MS } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
@@ -49,6 +51,26 @@ describe('draft storage', () => {
       model: 'gemini-test',
       proposal: { kind: 'vocab', level: 'master' },
     });
+  });
+
+  it('claims a new capture once its write is saved, not before', async () => {
+    // As the worker meets it: the listener shows a capture before the server has it. The
+    // network is off, so the write waits on this device until the claim has started.
+    const { db } = store();
+    await disableNetwork(db);
+    try {
+      const saving = capture();
+      const [shown] = (await getDocsFromCache(itemsRef(store()))).docs;
+      if (shown === undefined) throw new Error('The capture is not in the local cache');
+      const claiming = claimDraft(store(), shown.id, 'phone', NOW);
+      await enableNetwork(db);
+
+      expect(await claiming).toMatchObject({ draft: { state: 'generating', claimId: 'phone' } });
+      expect(await saving).toBe(shown.id);
+      expect(await draftOf(shown.id)).toMatchObject({ state: 'generating', claimId: 'phone' });
+    } finally {
+      await enableNetwork(db);
+    }
   });
 
   it('records a failure with the time of the next attempt', async () => {

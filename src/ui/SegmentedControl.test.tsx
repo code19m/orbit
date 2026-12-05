@@ -1,6 +1,6 @@
-import { screen } from '@testing-library/dom';
+import { fireEvent, screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { renderTest } from '~/test/render';
 import { SegmentedControl } from './SegmentedControl';
@@ -25,5 +25,69 @@ describe('SegmentedControl', () => {
     expect(accent()).toBe('uk');
     expect((screen.getByRole('radio', { name: 'UK' }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('radiogroup', { name: 'Accent' })).toBeTruthy();
+  });
+
+  it('slides the indicator only to an option the learner picked', async () => {
+    const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
+    renderTest(() => (
+      <SegmentedControl
+        label="Accent"
+        options={[
+          { value: 'us', label: 'US' },
+          { value: 'uk', label: 'UK' },
+        ]}
+        value={accent()}
+        onChange={setAccent}
+      />
+    ));
+    const group = screen.getByRole('radiogroup', { name: 'Accent' });
+    // The stylesheet animates the indicator only while the control is marked as moving.
+    const moving = () => group.hasAttribute('data-moving');
+
+    // Placed when the page opens, or changed from elsewhere: no slide.
+    expect(moving()).toBe(false);
+    setAccent('uk');
+    flush();
+    expect(moving()).toBe(false);
+
+    await userEvent.click(screen.getByRole('radio', { name: 'US' }));
+    expect(moving()).toBe(true);
+
+    const indicator = group.querySelector('[role="presentation"] > [role="presentation"]');
+    expect(indicator).not.toBeNull();
+    fireEvent.transitionEnd(indicator as Element);
+    flush();
+    expect(moving()).toBe(false);
+  });
+
+  it('does not mark the control as moving with reduced motion, where nothing would clear it', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) => ({
+      ...original(query),
+      matches: query.includes('reduce'),
+    });
+    try {
+      const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
+      renderTest(() => (
+        <SegmentedControl
+          label="Accent"
+          options={[
+            { value: 'us', label: 'US' },
+            { value: 'uk', label: 'UK' },
+          ]}
+          value={accent()}
+          onChange={setAccent}
+        />
+      ));
+
+      await userEvent.click(screen.getByRole('radio', { name: 'UK' }));
+
+      expect(accent()).toBe('uk');
+      expect(screen.getByRole('radiogroup', { name: 'Accent' }).hasAttribute('data-moving')).toBe(
+        false,
+      );
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

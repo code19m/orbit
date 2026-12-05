@@ -240,7 +240,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 ### Segmented control
 
-Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme).
+Two to four short options of equal width, each 44 px tall, with a white sliding indicator. Use it for small, visible choices (US or UK accent, theme). The indicator slides only to an option the learner picks. It is placed at once when the page opens, when the control resizes, or when the value changes from elsewhere. With reduced motion it moves at once.
 
 ### Select
 

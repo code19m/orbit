@@ -1,3 +1,4 @@
+export { type AndroidWindow, isAndroid } from './android';
 export { createOnline, type OnlineWindow } from './connectivity';
 export { type DeviceKind, type DeviceWindow, deviceKind } from './device';
 export { downloadFile } from './download';

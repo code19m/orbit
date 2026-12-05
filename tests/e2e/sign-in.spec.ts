@@ -14,8 +14,8 @@ test.describe('signed out', () => {
   });
 
   test('opens the address it was given once signed in', async ({ page, learner }) => {
-    // A share to the installed app while signed out: it still saves at once after sign-in.
-    await openAsInstalledApp(page);
+    // A share to the installed app on Android while signed out: it still saves at once after sign-in.
+    await openAsInstalledApp(page, 'android');
     await page.goto('/capture?text=serendipity');
     await signIn(page, learner);
     const status = page.getByRole('main').getByRole('status');

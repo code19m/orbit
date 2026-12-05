@@ -12,10 +12,10 @@ export interface LaunchWindow {
 const APP_DISPLAY_MODES = ['standalone', 'minimal-ui'] as const;
 
 /**
- * Whether the page runs as the installed app, opened with no page linking to it. An Android share
- * opens it so; a link on a website opens a browser tab, or tells its page as the referrer unless
- * the site hides it. It is a strong sign, not proof: a link can also open the installed app with
- * no referrer (architecture.md §6, Share target).
+ * Whether the page runs as the installed app, opened with no page named as its referrer, as a
+ * share opens it. A link can open it so too: on a laptop, Chrome opens links to an installed
+ * app in the app, and a site can send no referrer; on Android, a link tapped in another app can
+ * open the installed app. So this is a sign, not proof (architecture.md §6, Share target).
  */
 export function isDirectAppLaunch(win: LaunchWindow = window): boolean {
   return (

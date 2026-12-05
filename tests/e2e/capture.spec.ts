@@ -68,10 +68,10 @@ test.describe('the share target', () => {
     url: 'https://example.com/words',
   });
 
-  test('saves a share to the installed app at once, and once only; Undo removes it', async ({
+  test('saves a share to the installed app on Android at once, and once only; Undo removes it', async ({
     signedIn: page,
   }) => {
-    await openAsInstalledApp(page);
+    await openAsInstalledApp(page, 'android');
     await page.goto(`/capture?${shared}`);
 
     const status = page.getByRole('main').getByRole('status');
@@ -122,22 +122,38 @@ test.describe('the share target', () => {
 
     await page.goBack();
     await page.getByRole('button', { name: 'Save' }).click();
-    await expect(status).toContainText('Saved to your Inbox.');
+    // Save is gone: focus is on the line that says how the save went.
+    await expect(status.getByText('Saved to your Inbox.')).toBeFocused();
     await page.getByRole('link', { name: 'Open Inbox' }).click();
     await expect(inboxList(page).getByRole('link')).toHaveCount(1);
     await expect(inboxRow(page, 'serendipity')).toBeVisible();
   });
 
-  test('in the installed app too, waits for Save when another page linked here', async ({
+  test('in the installed app on Android too, waits for Save when another page linked here', async ({
     signedIn: page,
   }) => {
-    await openAsInstalledApp(page);
+    await openAsInstalledApp(page, 'android');
     await page.goto(`/capture?${shared}`, { referer: 'https://elsewhere.example/page' });
 
     await expect(page.getByRole('main').getByRole('status')).toContainText(
       'Save this to your Inbox?',
     );
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  test('on a laptop, the installed app waits for Save, as a link may have opened it', async ({
+    signedIn: page,
+  }) => {
+    // Chrome on a laptop opens a link to an installed app in the app, with no referrer when
+    // the site sends none, so it looks like a share.
+    await openAsInstalledApp(page, 'laptop');
+    await page.goto(`/capture?${shared}`);
+
+    await expect(page.getByRole('main').getByRole('status')).toContainText(
+      'Save this to your Inbox?',
+    );
+    await goTo(page, 'Inbox');
+    await expect(page.getByText('Your Inbox is empty.')).toBeVisible();
   });
 
   test('says when there was nothing to save', async ({ signedIn: page }) => {

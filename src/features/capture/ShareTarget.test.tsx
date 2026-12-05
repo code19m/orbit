@@ -74,20 +74,32 @@ function open(start: { online?: boolean } = {}) {
 }
 
 const MATCH_MEDIA = window.matchMedia.bind(window);
+const USER_AGENTS = {
+  android:
+    'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Mobile Safari/537.36',
+  laptop:
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36',
+};
 
 /**
- * How the page was opened: as the installed app (display-mode standalone), as an Android share
- * opens it, or in a browser tab; and from which page (`''` for none).
+ * How the page was opened: as the installed app (display-mode standalone) or in a browser tab,
+ * on Android or a laptop, and from which page (`''` for none). An Android share opens the
+ * installed app on Android with no referrer.
  */
-function launch(as: 'app' | 'tab', referrer = '') {
+function launch(
+  as: 'app' | 'tab',
+  { on = 'android', referrer = '' }: { on?: keyof typeof USER_AGENTS; referrer?: string } = {},
+) {
   const media = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
     ...MATCH_MEDIA(query),
     matches: as === 'app' && query === '(display-mode: standalone)',
   }));
   const from = vi.spyOn(document, 'referrer', 'get').mockReturnValue(referrer);
+  const agent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(USER_AGENTS[on]);
   onTestFinished(() => {
     media.mockRestore();
     from.mockRestore();
+    agent.mockRestore();
   });
 }
 
@@ -217,8 +229,32 @@ describe('ShareTarget', () => {
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
     expect(vi.mocked(removeItem)).toHaveBeenCalledWith(store, 'item-1');
-    expect(await screen.findByText('Removed from your Inbox.')).toBeTruthy();
+    // Undo is gone: focus is on the line that says what happened.
+    expect(document.activeElement).toBe(await screen.findByText('Removed from your Inbox.'));
     expect(screen.getByRole('link', { name: 'Go to Today' }).getAttribute('href')).toBe('/');
+  });
+
+  it('leaves focus where the learner moved it while Undo ran', async () => {
+    let finish = () => {};
+    vi.mocked(removeItem).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    arrive(SHARED);
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Undo' }));
+
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    onTestFinished(() => elsewhere.remove());
+    elsewhere.focus();
+    finish();
+
+    expect(await screen.findByText('Removed from your Inbox.')).toBeTruthy();
+    expect(document.activeElement).toBe(elsewhere);
   });
 
   it('when Undo fails, keeps the result and says what to do', async () => {
@@ -285,11 +321,12 @@ describe('ShareTarget', () => {
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
 
-    expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
+    // Try again is gone: focus is on the line that says how the save went.
+    expect(document.activeElement).toBe(await screen.findByText('Saved to your Inbox.'));
     expect(vi.mocked(captureOnce).mock.calls.map(([, id]) => id)).toEqual(['item-1', 'item-1']);
   });
 
-  describe('when the installed app was not opened directly, as by a link', () => {
+  describe('when it may have come from a link', () => {
     const WAITING = {
       status: 'review',
       id: 'item-1',
@@ -309,7 +346,7 @@ describe('ShareTarget', () => {
       expect(screen.getByText('regardless of the rain')).toBeTruthy();
       expect(screen.getByText('Source: https://ex.com/a')).toBeTruthy();
       expect(
-        screen.getByText('Orbit saves at once only what you share to it from another app.'),
+        screen.getByText('Orbit saves by itself only what you share from another app.'),
       ).toBeTruthy();
       // The share leaves the address for the history entry, which waits with its item id.
       await waitFor(() => expect(entryShare()).toEqual({ ...WAITING, uid: store.uid }));
@@ -319,13 +356,27 @@ describe('ShareTarget', () => {
 
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
-      expect(await screen.findByText('Saved to your Inbox.')).toBeTruthy();
+      // Save is gone: focus is on the line that says how the save goes.
+      expect(document.activeElement).toBe(status().querySelector('p'));
+      expect(await screen.findByText('Saved to your Inbox.')).toBe(document.activeElement);
       expect(vi.mocked(captureOnce)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(captureOnce)).toHaveBeenCalledWith(store, 'item-1', CAPTURE, NOW);
     });
 
-    it('in the installed app, waits for Save when a page linked here', async () => {
-      launch('app', 'https://elsewhere.example/page');
+    it('in the installed app on Android, waits for Save when a page linked here', async () => {
+      launch('app', { referrer: 'https://elsewhere.example/page' });
+      arrive(SHARED);
+      open();
+
+      expect(await screen.findByText('Save this to your Inbox?')).toBeTruthy();
+      await waitFor(() => expect(entryShare()).toMatchObject(WAITING));
+      expect(vi.mocked(captureOnce)).not.toHaveBeenCalled();
+    });
+
+    it('on a laptop, waits for Save also in the installed app opened with no referrer', async () => {
+      // Chrome on a laptop opens a link to an installed app in the app, so any site's link can
+      // open it so, with no referrer when the site sends none.
+      launch('app', { on: 'laptop' });
       arrive(SHARED);
       open();
 

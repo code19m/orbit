@@ -151,6 +151,22 @@ describe('Sheet', () => {
     await waitFor(() => expect(page.hasAttribute('inert')).toBe(false));
   });
 
+  it('lets Tab reach the body of a sheet with only text, so the keyboard can scroll it', async () => {
+    renderTest(() => (
+      <Sheet open onOpenChange={() => {}} title="Shortcuts" textOnly>
+        <p>Press C to capture.</p>
+      </Sheet>
+    ));
+    const close = await screen.findByRole('button', { name: 'Close' });
+    await waitFor(() => expect(document.activeElement).toBe(close));
+
+    await userEvent.tab();
+
+    const text = screen.getByText('Press C to capture.');
+    expect(document.activeElement?.contains(text)).toBe(true);
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+  });
+
   it('closes from its close button', async () => {
     renderTest(() => <Harness />);
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));

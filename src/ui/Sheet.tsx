@@ -23,6 +23,11 @@ export interface SheetProps {
   size?: 'default' | 'tall' | undefined;
   /** Element to focus on open; defaults to the first focusable element. */
   onOpenAutoFocus?: ((event: Event) => void) | undefined;
+  /**
+   * The body holds only text, nothing to focus. The body then takes focus itself, so the
+   * keyboard can scroll it when it is taller than the sheet.
+   */
+  textOnly?: boolean | undefined;
   children: JSX.Element;
 }
 
@@ -195,7 +200,9 @@ export function Sheet(props: SheetProps) {
                   {props.description}
                 </Dialog.Description>
               </Show>
-              <div class={styles.body}>{props.children}</div>
+              <div class={styles.body} tabindex={props.textOnly ? 0 : undefined}>
+                {props.children}
+              </div>
               <Show when={props.footer}>
                 <footer class={styles.footer}>{props.footer}</footer>
               </Show>

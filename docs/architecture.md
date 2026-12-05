@@ -231,7 +231,7 @@ Sign-in is not a route but a gate in front of every route: signed out, any addre
 - **Versioned prompts:** prompts live in `ai/prompts.ts` with a `PROMPT_VERSION`. Every proposal stores `model` and `promptVersion`. Text from the learner or a shared page is quoted as data, never as instructions.
 - **One interface:** features depend on `AiClient` (`ai/client.ts`) only. Tests and end-to-end runs use the deterministic fake in `ai/fake.ts` (`VITE_AI=fake`).
 - **Errors:** every failure is an `AiError` with a reason the UI can explain: `quota` (HTTP 429), `network` (the request never reached Google), `unavailable` (5xx or the 60 s timeout), `blocked` (safety filters, or a language the model does not support), `invalid-output`, or `failed` (including App Check failures). A request the app cancels stays an `AbortError` and shows nothing.
-- **Before the first deploy:** send one real `draft` with no kind and three translation languages. It uses the largest response schema, and Gemini may reject a schema it finds too complex.
+- **Right after the first deploy:** send one real `draft` with no kind and three translation languages ([deploy.md step 9](deploy.md#9-check-the-ai-once)). It uses the largest response schema, and Gemini may reject a schema it finds too complex.
 - **Audio:** clips are sent inline as base64 (at most 20 MB per request). The type is sent without parameters; MP4 clips are sent as `audio/m4a`, the name both the Firebase AI Logic and the Gemini API lists accept.
 
 **Operations:**

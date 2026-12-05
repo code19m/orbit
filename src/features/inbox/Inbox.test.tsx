@@ -1165,6 +1165,11 @@ describe('Inbox item: writing the card yourself', () => {
     expect(entries(await openMenu())).toEqual(['Discard']);
     await user.keyboard('{Escape}');
     await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    // The closed menu gives focus back to its button a frame later. Wait for it, so it cannot
+    // land after Cancel and take focus from the heading on a slow machine.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' })),
+    );
 
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(await screen.findByText('The AI could not write this card.')).toBeTruthy();

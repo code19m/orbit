@@ -75,6 +75,7 @@ export function AskSection(props: AskSectionProps) {
                 turn={turn()}
                 online={props.online}
                 busy={chat().running() !== null}
+                locked={props.disabled || chat().running() === 'change'}
                 onStop={() => {
                   chat().stop();
                   backToComposer();
@@ -137,6 +138,8 @@ function TurnView(props: {
   turn: Turn;
   online: boolean;
   busy: boolean;
+  /** The card cannot change now: it is being approved, or the AI is changing it. */
+  locked: boolean;
   onStop: () => void;
   onRetry: () => void;
   onAddToNotes: () => void;
@@ -160,7 +163,7 @@ function TurnView(props: {
           <Match when={props.turn.state === 'pending'}>
             <div class={styles.pending}>
               <ShimmerText>
-                {props.turn.mode === 'ask' ? 'Thinking' : 'Changing the card'}
+                {props.turn.mode === 'ask' ? 'Writing the answer' : 'Changing the card'}
               </ShimmerText>
               <Button variant="ghost" size="small" icon="stop" onClick={() => props.onStop()}>
                 Stop
@@ -179,6 +182,7 @@ function TurnView(props: {
                       variant="ghost"
                       size="small"
                       icon="plus"
+                      disabled={props.locked}
                       onClick={() => props.onAddToNotes()}
                     >
                       Add to notes

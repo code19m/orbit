@@ -122,10 +122,15 @@ function ItemScreen(props: { id: string }) {
   // AI's draft as it is. Edits stay on this screen and are saved with Approve.
   const [edits, setEdits] = createSignal<CardContent | null>(null, { ownedWrite: true });
   const [editingCard, setEditingCard] = createSignal(false, { ownedWrite: true });
-  const draftCard = createMemo(() => {
-    const ready = proposal();
-    return ready ? contentOf(ready) : undefined;
-  });
+  // Every Inbox update parses the items again: the same draft keeps its object, so the card's
+  // rows, and a control focused in them, are not rebuilt.
+  const draftCard = createMemo(
+    () => {
+      const ready = proposal();
+      return ready ? contentOf(ready) : undefined;
+    },
+    { equals: (a, b) => a === b || (a !== undefined && b !== undefined && sameContent(a, b)) },
+  );
   const card = () => edits() ?? draftCard();
   const cardCheck = createMemo(() => {
     const shownCard = card();

@@ -909,6 +909,34 @@ describe('Inbox item: Ask the AI', () => {
     expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
   });
 
+  it('adds an answer to the notes only while the AI is not changing the card', async () => {
+    setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    const changing = deferred();
+    AI.ask.mockResolvedValue('Because.');
+    AI.refine.mockImplementation(async () => {
+      await changing.promise;
+      return { ...PROPOSAL, content: { ...VOCAB, examples: ['A new one.'] } };
+    });
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const add = await screen.findByRole('button', { name: 'Add to notes' });
+    await user.type(composer(), 'Shorter');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+
+    // The change would replace the card as it was when it started, and the note with it.
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    changing.settle();
+    expect(await findShown(CHANGED_CARD)).toBeTruthy();
+    await user.click(add);
+    await user.click(await approveButton());
+    expect(vi.mocked(approveItem).mock.calls[0]?.[2].approved.content).toMatchObject({
+      examples: ['A new one.'],
+      notes: 'Because.',
+    });
+  });
+
   it('stops a request and gives its words back; a new draft stops a change', async () => {
     const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
     const user = userEvent.setup();
@@ -933,11 +961,15 @@ describe('Inbox item: Ask the AI', () => {
     const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
     snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
     waiting.settle();
+    // Let both stopped requests finish before looking.
+    await new Promise((done) => setTimeout(done, 0));
+    flush();
 
-    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'regard' })).toBeTruthy();
     expect((composer() as HTMLTextAreaElement).value).toBe('Why?');
     expect(screen.queryByText('Too late.')).toBeNull();
-    expect(screen.queryByRole('heading', { name: /late$/ })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'late' })).toBeNull();
+    expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
   });
 
   it('waits for a connection, and asks for changes only to a card that passes its checks', async () => {
@@ -1051,6 +1083,17 @@ describe('Inbox item: word family', () => {
       ['meticulousness'],
       ['meticulousness'],
     ]);
+  });
+
+  it('keeps focus on Learn this too when an Inbox update brings new objects', async () => {
+    const { snapshot } = setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
+    const chip = await screen.findByRole('button', { name: 'Learn this too: meticulously' });
+    chip.focus();
+
+    // The listener parses every item again: the same draft arrives as new objects.
+    snapshot([ready('a', {}, structuredClone(FAMILY))]);
+
+    expect(document.activeElement).toBe(chip);
   });
 
   it('forgets the marks when a new draft arrives', async () => {

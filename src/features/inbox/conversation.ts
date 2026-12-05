@@ -93,9 +93,11 @@ function proposalWith(base: Proposal, card: CardContent): Proposal {
  */
 export function createConversation(options: ConversationOptions): Conversation {
   const app = useApp();
-  const [turns, setTurns] = createSignal<readonly Turn[]>([]);
-  const [text, setText] = createSignal('');
-  const [running, setRunning] = createSignal<AskMode | null>(null);
+  // A new draft stops a running change from the screen's effect: `stop` writes these there.
+  const owned = { ownedWrite: true };
+  const [turns, setTurns] = createSignal<readonly Turn[]>([], owned);
+  const [text, setText] = createSignal('', owned);
+  const [running, setRunning] = createSignal<AskMode | null>(null, owned);
   const [news, setNews] = createSignal('');
   // Read by the handlers: the signal shows a new value only after the next flush.
   let current: { id: number; mode: AskMode; text: string; controller: AbortController } | undefined;
@@ -188,7 +190,8 @@ export function createConversation(options: ConversationOptions): Conversation {
 
   const addToNotes = (id: number) => {
     const turn = turns().find((each) => each.id === id);
-    if (turn?.state !== 'answered' || turn.added) return;
+    // A running change replaces the card as it was when it started: a note added now would go.
+    if (turn?.state !== 'answered' || turn.added || current?.mode === 'change') return;
     options.onAddToNotes(turn.answer);
     update(id, { ...turn, added: true });
     setNews(ADDED_TO_NOTES);

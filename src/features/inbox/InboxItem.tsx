@@ -9,6 +9,7 @@ import {
   resolve,
   Show,
   Switch,
+  untrack,
 } from 'solid-js';
 import {
   type Approval,
@@ -105,6 +106,25 @@ function nextPath(before: readonly Item[], after: readonly Item[], doneId: strin
   return next ? `/inbox/${encodeURIComponent(next.id)}` : '/inbox';
 }
 
+/**
+ * State that belongs to one draft, such as the learner's edits and choices: kept with the
+ * revision it was set for, and back to `initial` once the item shows another revision. So a
+ * new draft and its fresh state show in the same update, where an effect would clear the
+ * state one update late and the screen would show the new draft with the old choices.
+ */
+function createDraftState<T>(revision: () => number | undefined, initial: T) {
+  const [stored, setStored] = createSignal<{ revision: number | undefined; value: T } | null>(
+    null,
+    { ownedWrite: true },
+  );
+  const get = (): T => {
+    const current = stored();
+    return current !== null && current.revision === revision() ? current.value : initial;
+  };
+  const set = (value: T) => setStored({ revision: untrack(revision), value });
+  return [get, set] as const;
+}
+
 function ItemScreen(props: { id: string }) {
   const app = useApp();
   const navigate = useNavigate();
@@ -133,10 +153,14 @@ function ItemScreen(props: { id: string }) {
     return draft.state === 'ready' ? draft.proposal : undefined;
   };
 
+  // What the learner does to a draft belongs to that draft: a new one (after Draft again, an
+  // edit of the capture, or a change from another device) brings new suggestions, and the
+  // edits and choices made for the old one no longer apply.
+  const revision = () => shown()?.draft.revision;
   // The card as the learner edited it (screens.md §6, edit in place); null while it is the
   // AI's draft as it is. Edits stay on this screen and are saved with Approve.
-  const [edits, setEdits] = createSignal<CardContent | null>(null, { ownedWrite: true });
-  const [editingCard, setEditingCard] = createSignal(false, { ownedWrite: true });
+  const [edits, setEdits] = createDraftState<CardContent | null>(revision, null);
+  const [editingCard, setEditingCard] = createDraftState(revision, false);
   // Every Inbox update parses the items again: the same draft keeps its object, so the card's
   // rows, and a control focused in them, are not rebuilt.
   const draftCard = createMemo(
@@ -150,9 +174,9 @@ function ItemScreen(props: { id: string }) {
   // Write it yourself (screens.md §6): the card the learner writes when the AI could not. It
   // stays on this screen, like edits, and is saved with Approve. A draft the AI writes later
   // never replaces it: the learner chooses which card to keep, and the other one waits.
-  const [own, setOwn] = createSignal<OwnCard | null>(null, { ownedWrite: true });
+  const [own, setOwn] = createDraftState<OwnCard | null>(revision, null);
   // The learner chose the AI's card, which arrived after they started their own.
-  const [aiChosen, setAiChosen] = createSignal(false, { ownedWrite: true });
+  const [aiChosen, setAiChosen] = createDraftState(revision, false);
   const ownCard = () => {
     const mine = own();
     return mine?.kind ? mine.cards[mine.kind] : undefined;
@@ -181,9 +205,7 @@ function ItemScreen(props: { id: string }) {
     return mine !== null && theirs !== undefined && !sameContent(mine, theirs);
   };
   // Parts the AI just changed (Change the card), highlighted until the learner's next edit.
-  const [changed, setChanged] = createSignal<ReadonlySet<string>>(new Set(), {
-    ownedWrite: true,
-  });
+  const [changed, setChanged] = createDraftState<ReadonlySet<string>>(revision, new Set());
   /** Puts a changed card on screen: the learner's own, or the AI's with their edits. */
   const replaceCard = (next: CardContent) => {
     const mine = own();
@@ -269,9 +291,7 @@ function ItemScreen(props: { id: string }) {
 
   // Word family members to learn too (screens.md §6), by term. They are captured as their own
   // Inbox items once the card is approved.
-  const [related, setRelated] = createSignal<ReadonlySet<string>>(new Set(), {
-    ownedWrite: true,
-  });
+  const [related, setRelated] = createDraftState<ReadonlySet<string>>(revision, new Set());
   const toggleRelated = (member: FamilyMember) => {
     const key = termKey(member.term);
     const next = new Set(related());
@@ -319,11 +339,12 @@ function ItemScreen(props: { id: string }) {
   };
 
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
-  const [levelChoice, setLevelChoice] = createSignal<Level | null>(null, { ownedWrite: true });
+  const [levelChoice, setLevelChoice] = createDraftState<Level | null>(revision, null);
   const level = (): Level => levelChoice() ?? suggestion()?.level ?? 'recognize';
-  const [topicChoice, setTopicChoice] = createSignal<ReadonlySet<string> | null>(null, {
-    ownedWrite: true,
-  });
+  const [topicChoice, setTopicChoice] = createDraftState<ReadonlySet<string> | null>(
+    revision,
+    null,
+  );
   // Names the learner typed. They stay pressed when a new draft arrives.
   const [newTopics, setNewTopics] = createSignal<readonly string[]>([]);
 
@@ -343,16 +364,6 @@ function ItemScreen(props: { id: string }) {
     () => current()?.draft.revision,
     (revision, previous) => {
       if (revision === undefined || previous === undefined || revision === previous) return;
-      // A new draft brings new suggestions: choices and edits made for the old one no longer
-      // apply.
-      setLevelChoice(null);
-      setTopicChoice(null);
-      setEdits(null);
-      setOwn(null);
-      setAiChosen(false);
-      setEditingCard(false);
-      setChanged(new Set<string>());
-      setRelated(new Set<string>());
       // A change asked for the old draft would replace the new one.
       conversation.stopChange();
       if (ownRestart) ownRestart = false;

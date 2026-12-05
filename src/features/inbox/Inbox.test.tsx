@@ -28,7 +28,7 @@ import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
+import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
 import { Inbox } from './Inbox';
 import { InboxItem } from './InboxItem';
@@ -223,6 +223,10 @@ const backToInboxFocused = () =>
   vi.waitFor(() =>
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Inbox' })),
   );
+
+// The screen's own state never trails the Inbox a step (EFFECT_RELAY_TEAR), nor corrects
+// itself after the fact (EFFECT_WRITES_OWN_SOURCE).
+failOnEffectFeedback();
 
 beforeEach(() => {
   vi.resetAllMocks();

@@ -1,11 +1,14 @@
-import { screen } from '@testing-library/dom';
+import { fireEvent, screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
-import { createSignal } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { describe, expect, it } from 'vitest';
 import { renderTest } from '~/test/render';
+import { failOnStrictReads } from '~/test/strict-reads';
 import { TextField } from './TextField';
 
 describe('TextField', () => {
+  failOnStrictReads();
+
   it('reports typed text', async () => {
     const [value, setValue] = createSignal('');
     renderTest(() => <TextField label="Word" value={value()} onChange={setValue} />);
@@ -34,6 +37,33 @@ describe('TextField', () => {
       .join(' ');
     expect(describedBy).toContain('Write a word first.');
     expect(screen.queryByText('One word or a short phrase.')).toBeNull();
+  });
+
+  it('describes the field with its error while there is one, and with its hint after', async () => {
+    const [value, setValue] = createSignal('word');
+    renderTest(() => (
+      <TextField
+        label="Word"
+        value={value()}
+        onChange={setValue}
+        description="One word or a short phrase."
+        error={value() === '' ? 'Write a word first.' : undefined}
+        announceError={false}
+      />
+    ));
+    const field = screen.getByRole('textbox', { name: 'Word' });
+    const description = () =>
+      document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(description()).toBe('One word or a short phrase.');
+
+    for (const typed of ['', 'w', '', 'word']) {
+      fireEvent.input(field, { target: { value: typed } });
+      flush();
+      expect(field.getAttribute('aria-invalid')).toBe(typed === '' ? 'true' : null);
+      expect(description()).toBe(
+        typed === '' ? 'Write a word first.' : 'One word or a short phrase.',
+      );
+    }
   });
 
   it('turns off spelling marks and phone keyboard changes when asked, in both forms', () => {

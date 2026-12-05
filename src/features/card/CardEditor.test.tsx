@@ -9,7 +9,7 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
+import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { CardEditor, focusFirstIssue } from './CardEditor';
 
 interface Options {
@@ -53,6 +53,9 @@ const vocabOf = (card: CardContent) => card.content as VocabContent;
 const SENSE = VOCAB.senses[0] as VocabContent['senses'][number];
 
 describe('CardEditor', () => {
+  // A field's message is named on the field in the same update that shows it.
+  failOnEffectFeedback();
+
   it('shows every part of a word as a field, and passes on each edit as the whole card', async () => {
     const { card, field, term } = setup({ kind: 'vocab', content: VOCAB });
 
@@ -191,6 +194,7 @@ describe('CardEditor', () => {
 
 describe('CardEditor: a new card', () => {
   failOnStrictReads();
+  failOnEffectFeedback();
 
   it('says what a field needs only once the learner changed or left it', async () => {
     const { field, root } = setup(blankCard('question', 'Why?'), { issues: () => 'touched' });

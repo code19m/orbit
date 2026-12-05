@@ -1,6 +1,6 @@
 import { TextField as Kobalte } from '@kobalte/core/text-field';
 import type { JSX } from '@solidjs/web';
-import { Show } from 'solid-js';
+import { createUniqueId, Show } from 'solid-js';
 import styles from './TextField.module.css';
 
 export interface TextFieldProps {
@@ -49,6 +49,15 @@ export interface TextFieldProps {
 
 /** A labelled text input or text area with a description and an error message. */
 export function TextField(props: TextFieldProps) {
+  // The description and the error are plain elements that the field names itself. Kobalte's
+  // own parts register with the field in an effect, one update after they appear, so a new
+  // error would first show on a field that does not name it yet.
+  const descriptionId = createUniqueId();
+  const errorId = createUniqueId();
+  const describedBy = () => {
+    if (props.error) return errorId;
+    return props.description ? descriptionId : undefined;
+  };
   const shared = () => ({
     class: styles.control,
     placeholder: props.placeholder,
@@ -62,6 +71,7 @@ export function TextField(props: TextFieldProps) {
     inputmode: props.inputMode,
     enterkeyhint: props.enterKeyHint,
     onKeyDown: props.onKeyDown,
+    'aria-describedby': describedBy(),
   });
   return (
     <Kobalte
@@ -84,15 +94,19 @@ export function TextField(props: TextFieldProps) {
         </Show>
       </div>
       <Show when={props.description && !props.error}>
-        <Kobalte.Description class={styles.description}>{props.description}</Kobalte.Description>
+        <div id={descriptionId} class={styles.description}>
+          {props.description}
+        </div>
       </Show>
-      {/* Kobalte's message is an alert; a role passed here replaces it. */}
-      <Kobalte.ErrorMessage
-        class={styles.error}
-        {...(props.announceError === false && { role: 'none' })}
-      >
-        {props.error}
-      </Kobalte.ErrorMessage>
+      <Show when={props.error}>
+        <div
+          id={errorId}
+          class={styles.error}
+          role={props.announceError === false ? undefined : 'alert'}
+        >
+          {props.error}
+        </div>
+      </Show>
     </Kobalte>
   );
 }

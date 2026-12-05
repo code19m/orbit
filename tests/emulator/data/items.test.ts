@@ -55,7 +55,7 @@ async function capturedAndApproved(level: 'recognize' | 'master' = 'master') {
 /** An Inbox item whose first draft attempt failed. */
 async function failedDraft() {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-  await claimDraft(store(), id, 'phone', NOW);
+  await claimDraft(store(), id, 'phone', () => NOW);
   await failDraft(store(), id, 'phone', 'quota', NOW);
   return id;
 }
@@ -99,7 +99,7 @@ describe('capture', () => {
       draft: { state: 'pending', revision: 0 },
       updatedAt: NOW,
     });
-    expect(await claimDraft(store(), id, 'phone', NOW)).toMatchObject({ kind: 'grammar' });
+    expect(await claimDraft(store(), id, 'phone', () => NOW)).toMatchObject({ kind: 'grammar' });
   });
 
   it('saves a capture under an id made on the device, once, however often it is tried', async () => {
@@ -110,7 +110,7 @@ describe('capture', () => {
       context: { source: 'https://ex.com' },
     };
     await captureOnce(store(), id, shared, NOW);
-    await claimDraft(store(), id, 'phone', NOW);
+    await claimDraft(store(), id, 'phone', () => NOW);
 
     // The same share again, with the very same data: a plain set would pass the rules as an
     // update and start the draft over. Then other data under the same id.
@@ -166,7 +166,7 @@ describe('capture', () => {
       { id: newItemId(store()), term: 'regarding' },
     ];
     await captureRelated(store(), group, related, NOW);
-    await claimDraft(store(), related[0]?.id as string, 'phone', NOW);
+    await claimDraft(store(), related[0]?.id as string, 'phone', () => NOW);
 
     // Try again after an error whose write was in fact stored: the same ids, so nothing new,
     // and the draft already started is not started over.
@@ -679,7 +679,7 @@ describe('reading stored items', () => {
 
   it.each([
     ['drafting it again', (id: string) => redraft(store(), id, later(1))],
-    ['claiming its draft', (id: string) => claimDraft(store(), id, 'phone', later(1))],
+    ['claiming its draft', (id: string) => claimDraft(store(), id, 'phone', () => later(1))],
   ])('drops a damaged topic id when %s, so the rules accept the write', async (_, change) => {
     await env().withSecurityRulesDisabled(async (ctx) => {
       await setDoc(

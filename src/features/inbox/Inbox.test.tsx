@@ -28,9 +28,9 @@ import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
-import { failOnStrictReads } from '~/test/strict-reads';
+import { failOnEffectFeedback, failOnStrictReads } from '~/test/strict-reads';
 import { ToastRegion } from '~/ui';
-import { Inbox } from './Inbox';
+import { Inbox, STATUS_PAUSE_MS } from './Inbox';
 import { InboxItem } from './InboxItem';
 
 vi.mock('~/data/items', async (original) => ({
@@ -224,6 +224,11 @@ const backToInboxFocused = () =>
     expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Back to Inbox' })),
   );
 
+// The screen's own state never trails the Inbox a step (EFFECT_RELAY_TEAR), nor corrects
+// itself after the fact (EFFECT_WRITES_OWN_SOURCE): every such finding of Solid's fails the
+// test, also one it only records, except the few from inside Kobalte (src/test/strict-reads.ts).
+failOnEffectFeedback();
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(approveItem).mockResolvedValue();
@@ -238,6 +243,8 @@ beforeEach(() => {
 });
 
 describe('Inbox list', () => {
+  failOnStrictReads();
+
   it('shows a skeleton while the Inbox loads, then says when it is empty', async () => {
     const { promise, settle } = deferred();
     setup({ loading: promise });
@@ -288,6 +295,41 @@ describe('Inbox list', () => {
 
     await userEvent.click(within(rows[0] as HTMLElement).getByRole('link'));
     expect(history.get()).toBe('/inbox/a');
+  });
+
+  it('says in one status how many cards are being written, once the number settles', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const writing = ['a', 'b', 'c'].map((id) => item(id, { state: 'pending' }));
+    const { snapshot } = setup({ inbox: [...writing, ready('d')] });
+    const status = () => screen.getByRole('status').textContent;
+    const settle = async () => {
+      await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS);
+      flush();
+    };
+
+    const list = await screen.findByRole('list', { name: 'Inbox items' });
+    // Each row still shows it; only the list's status is read out.
+    expect(within(list).getAllByText('Writing the card')).toHaveLength(3);
+    expect(list.querySelectorAll('[role="status"], [aria-live]')).toHaveLength(0);
+    await settle();
+    expect(status()).toBe('3 cards being written');
+
+    // Drafts that finish one after another are said once, when no more finish for a moment.
+    snapshot([ready('a'), ...writing.slice(1), ready('d')]);
+    await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS - 1);
+    snapshot([ready('a'), ready('b'), writing[2] as Item, ready('d')]);
+    await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS - 1);
+    flush();
+    expect(status()).toBe('3 cards being written');
+    await settle();
+    expect(status()).toBe('1 card being written');
+
+    snapshot([ready('a'), ready('b'), ready('c'), ready('d')]);
+    await settle();
+    expect(status()).toBe('');
   });
 
   it('drafts a failed item again with Try again, which waits for a connection', async () => {
@@ -1591,6 +1633,100 @@ describe('Inbox item: Ask the AI', () => {
     expect(screen.queryByText('Too late.')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'late' })).toBeNull();
     expect(screen.queryByText('Your changes are saved when you approve.')).toBeNull();
+  });
+
+  it('ends a change a new draft stopped, and keeps it in the thread past new words', async () => {
+    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+    const user = userEvent.setup();
+    let signal: AbortSignal | undefined;
+    AI.refine.mockImplementation((_request, options) => {
+      signal = options?.signal;
+      return new Promise(() => {});
+    });
+    AI.ask.mockImplementation(() => new Promise(() => {}));
+
+    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Shorter');
+    await user.click(screen.getByRole('button', { name: 'Change the card' }));
+    await user.type(composer(), 'Why?');
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+    flush();
+
+    expect(signal?.aborted).toBe(true);
+    expect((composer() as HTMLTextAreaElement).value).toBe('Why?');
+    const stopped = within(thread()).getByRole('listitem');
+    expect(stopped.textContent).toContain('Shorter');
+    expect(stopped.textContent).toContain('Stopped.');
+    // Nothing runs any more: the learner asks at once, and the stopped change stays.
+    await user.click(screen.getByRole('button', { name: 'Ask' }));
+    const turns = within(thread()).getAllByRole('listitem');
+    expect(turns.map((turn) => turn.textContent?.includes('Stopped.'))).toEqual([true, false]);
+    expect(turns[1]?.textContent).toContain('Why?');
+  });
+
+  describe('after a new draft gave a change’s words back to the composer', () => {
+    /** Sends "Shorter" as a change, then another device drafts the card again. */
+    const changeThenRedraft = async () => {
+      const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+      const user = userEvent.setup();
+      AI.refine.mockImplementation(() => new Promise(() => {}));
+      await user.type(
+        await screen.findByRole('textbox', { name: /Ask about this card/ }),
+        'Shorter',
+      );
+      await user.click(screen.getByRole('button', { name: 'Change the card' }));
+      snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter');
+      return user;
+    };
+
+    it('sends them with one press', async () => {
+      AI.ask.mockImplementation(() => new Promise(() => {}));
+      const user = await changeThenRedraft();
+
+      await user.click(screen.getByRole('button', { name: 'Ask' }));
+      flush();
+      expect(AI.ask).toHaveBeenCalledTimes(1);
+      expect(AI.ask).toHaveBeenCalledWith(
+        expect.objectContaining({ question: 'Shorter' }),
+        expect.anything(),
+      );
+      expect((composer() as HTMLTextAreaElement).value).toBe('');
+      expect(within(thread()).getByRole('listitem').textContent).toContain('Shorter');
+    });
+
+    it('keeps them once when the learner types on', async () => {
+      const user = await changeThenRedraft();
+
+      await user.type(composer(), ' please');
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter please');
+      expect(screen.queryByRole('list', { name: 'Questions and changes' })).toBeNull();
+    });
+
+    it('keeps them when the learner tries an earlier request again', async () => {
+      const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+      const user = userEvent.setup();
+      AI.ask
+        .mockRejectedValueOnce(new AiError('failed'))
+        .mockImplementation(() => new Promise(() => {}));
+      AI.refine.mockImplementation(() => new Promise(() => {}));
+      await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Why?');
+      await user.click(screen.getByRole('button', { name: 'Ask' }));
+      const tryAgain = await within(thread()).findByRole('button', { name: 'Try again' });
+      await user.type(composer(), 'Shorter');
+      await user.click(screen.getByRole('button', { name: 'Change the card' }));
+      snapshot([item('a', { state: 'ready', revision: 4, proposal: PROPOSAL })]);
+      flush();
+
+      await user.click(tryAgain);
+      flush();
+      expect((composer() as HTMLTextAreaElement).value).toBe('Shorter');
+      const turns = within(thread()).getAllByRole('listitem');
+      expect(turns).toHaveLength(1);
+      expect(turns[0]?.textContent).toContain('Why?');
+      expect(within(thread()).queryByText('Changing the card')).toBeNull();
+    });
   });
 
   it('keeps the learner’s words in the thread when they wrote new ones before Stop', async () => {

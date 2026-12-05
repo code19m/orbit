@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { AiError } from '~/ai/client';
 import type { Proposal } from '~/domain/content';
 import { type CardContent, changedParts } from '~/domain/edit';
@@ -27,6 +27,14 @@ export type Turn = { id: number; mode: AskMode; text: string } & (
   | { state: 'stopped' }
 );
 
+/** The request running now, and the draft it was sent for. */
+interface Request {
+  id: number;
+  mode: AskMode;
+  text: string;
+  draft: unknown;
+}
+
 /** Something for screen readers to hear. Each is new, so the same words twice are read twice. */
 export interface News {
   id: number;
@@ -47,6 +55,11 @@ export interface ConversationOptions {
   onChange: (card: CardContent, changed: ReadonlySet<string>) => void;
   /** Adds an answer to the card's notes. */
   onAddToNotes: (answer: string) => void;
+  /**
+   * The draft on screen, such as its revision. A change belongs to the draft it was sent for:
+   * once another one shows, the change stops, as if the learner pressed Stop.
+   */
+  draft: () => unknown;
 }
 
 export interface Conversation {
@@ -68,8 +81,6 @@ export interface Conversation {
    * turn stays in the thread, marked as stopped.
    */
   stop: () => void;
-  /** Stops a running change: the card it would change was replaced. */
-  stopChange: () => void;
   /** What the last request brought, for screen readers. */
   news: () => News | undefined;
   addToNotes: (id: number) => void;
@@ -115,20 +126,70 @@ function proposalWith(base: Proposal | undefined, card: CardContent): Proposal {
  */
 export function createConversation(options: ConversationOptions): Conversation {
   const app = useApp();
-  // A new draft stops a running change from the screen's effect: `stop` writes these there.
-  const owned = { ownedWrite: true };
-  const [turns, setTurns] = createSignal<readonly Turn[]>([], owned);
-  const [text, setText] = createSignal('', owned);
-  const [running, setRunning] = createSignal<AskMode | null>(null, owned);
+  const [storedTurns, setTurns] = createSignal<readonly Turn[]>([]);
+  const [typed, setTyped] = createSignal('');
+  const [request, setRequest] = createSignal<Request | null>(null);
+  // A change sent for an earlier draft: stopped, as if with Stop, from the update that shows the
+  // new draft. The thread, the composer and `running` read it so, until a handler writes it down
+  // (`settle`). An effect that stopped it would leave them one update behind the new draft.
+  const outdated = (): Request | undefined => {
+    const now = request();
+    return now?.mode === 'change' && now.draft !== options.draft() ? now : undefined;
+  };
+  // Where Stop puts the words: back in the composer when that is empty, else in the thread.
+  const backInComposer = () => typed().trim() === '';
+  const text = () => {
+    const stopped = outdated();
+    return stopped && backInComposer() ? stopped.text : typed();
+  };
+  const turns = createMemo((): readonly Turn[] => {
+    const stopped = outdated();
+    const list = storedTurns();
+    if (stopped === undefined) return list;
+    if (backInComposer()) return list.filter((each) => each.id !== stopped.id);
+    const { id, mode, text: words } = stopped;
+    return list.map((each) =>
+      each.id === id ? { id, mode, text: words, state: 'stopped' } : each,
+    );
+  });
+  const running = () => (outdated() ? null : (request()?.mode ?? null));
   const [news, setNews] = createSignal<News | undefined>(undefined);
   let nextNews = 0;
   const tell = (text: string) => setNews({ id: nextNews++, text });
   // Read by the handlers: the signal shows a new value only after the next flush.
-  let current: { id: number; mode: AskMode; text: string; controller: AbortController } | undefined;
+  let current: (Request & { controller: AbortController }) | undefined;
   let nextId = 0;
 
   const update = (id: number, turn: Turn) =>
     setTurns((list) => list.map((each) => (each.id === id ? turn : each)));
+
+  /** Ends a request with Stop's result: its words go back to the composer, or stay in the thread. */
+  const giveBack = ({ id, mode, text: words }: Omit<Request, 'draft'>) => {
+    setRequest(null);
+    if (untrack(backInComposer)) {
+      setTurns((list) => list.filter((each) => each.id !== id));
+      setTyped(words);
+    } else {
+      update(id, { id, mode, text: words, state: 'stopped' });
+    }
+  };
+
+  /**
+   * Writes down a change that a new draft stopped, as it shows. Each handler does this before it
+   * writes anything, and reads what it needs before, as the screen shows it.
+   */
+  const settle = () => {
+    const stopped = untrack(outdated);
+    if (stopped) giveBack(stopped);
+  };
+
+  // A new draft ends the request of a change sent for the old one: the change would replace the
+  // new card. What shows is worked out above, so nothing is written here.
+  createEffect(options.draft, (draft) => {
+    if (current?.mode !== 'change' || current.draft === draft) return;
+    current.controller.abort();
+    current = undefined;
+  });
 
   /** Asks the AI. A change is applied to the card here, unless the request was stopped. */
   const call = async (mode: AskMode, words: string, signal: AbortSignal): Promise<Outcome> => {
@@ -163,8 +224,9 @@ export function createConversation(options: ConversationOptions): Conversation {
 
   const run = async (id: number, mode: AskMode, words: string) => {
     const controller = new AbortController();
-    current = { id, mode, text: words, controller };
-    setRunning(mode);
+    const draft = untrack(options.draft);
+    current = { id, mode, text: words, draft, controller };
+    setRequest({ id, mode, text: words, draft });
     let outcome: Outcome | { state: 'failed'; message: string };
     try {
       outcome = await call(mode, words, controller.signal);
@@ -174,53 +236,53 @@ export function createConversation(options: ConversationOptions): Conversation {
     // Stopped, or the screen closed: the request no longer counts.
     if (controller.signal.aborted) return;
     current = undefined;
-    setRunning(null);
+    setRequest(null);
     update(id, { id, mode, text: words, ...outcome });
     tell(newsOf(outcome));
   };
 
   const send = (mode: AskMode) => {
-    const words = text().trim();
+    // The words the composer shows. Read before `settle`: what it writes shows only after the
+    // next flush, so `typed` would still be empty when a new draft gave the words back.
+    const words = untrack(text).trim();
+    settle();
     if (words === '' || current !== undefined || !app.online()) return;
     if (mode === 'change' && options.checkedCard() === undefined) return;
     const id = nextId++;
     setTurns((list) => [...list, { id, mode, text: words, state: 'pending' }]);
-    setText('');
+    setTyped('');
     void run(id, mode, words);
   };
 
   const retry = (id: number) => {
-    const turn = turns().find((each) => each.id === id);
+    const turn = untrack(turns).find((each) => each.id === id);
+    settle();
     if (turn?.state !== 'failed' || current !== undefined || !app.online()) return;
     if (turn.mode === 'change' && options.checkedCard() === undefined) return;
     update(id, { id, mode: turn.mode, text: turn.text, state: 'pending' });
     void run(id, turn.mode, turn.text);
   };
 
+  // The words are never lost: they wait in the composer, or, when the learner has written new
+  // ones there, in the thread.
   const stop = () => {
+    settle();
     if (current === undefined) return;
-    const { id, mode, text: words, controller } = current;
-    controller.abort();
+    current.controller.abort();
+    giveBack(current);
     current = undefined;
-    setRunning(null);
-    // The words are never lost: they wait in the composer, or, when the learner has written
-    // new ones there, in the thread. Read untracked: a new draft stops a change from an effect.
-    if (untrack(text).trim() === '') {
-      setTurns((list) => list.filter((each) => each.id !== id));
-      setText(words);
-    } else {
-      update(id, { id, mode, text: words, state: 'stopped' });
-    }
   };
 
   const changing = () => current?.mode === 'change';
 
-  const stopChange = () => {
-    if (changing()) stop();
+  const setText = (value: string) => {
+    settle();
+    setTyped(value);
   };
 
   const addToNotes = (id: number) => {
-    const turn = turns().find((each) => each.id === id);
+    const turn = untrack(turns).find((each) => each.id === id);
+    settle();
     // A running change replaces the card as it was when it started: a note added now would go.
     if (turn?.state !== 'answered' || turn.added || changing()) return;
     options.onAddToNotes(turn.answer);
@@ -239,7 +301,6 @@ export function createConversation(options: ConversationOptions): Conversation {
     send,
     retry,
     stop,
-    stopChange,
     addToNotes,
     news,
   };

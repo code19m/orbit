@@ -23,9 +23,10 @@ export interface DraftJob {
 export interface DraftStore {
   /**
    * Claims the item. Returns it as the claim transaction read it, so the draft uses the stored
-   * text even when the local copy is behind; null when it cannot be claimed now.
+   * text even when the local copy is behind; null when it cannot be claimed now. The claim may
+   * first wait for this device's writes, so it reads the time from `now` when it starts.
    */
-  claim(itemId: string, claimId: string, now: Date): Promise<DraftJob | null>;
+  claim(itemId: string, claimId: string, now: () => Date): Promise<DraftJob | null>;
   /** Stores the proposal; false when the claim was lost. */
   complete(
     itemId: string,
@@ -71,8 +72,9 @@ export interface DraftWorker {
 /**
  * Pauses before an item whose stored state has not changed is tried again: after a refused
  * claim, a finished attempt or a storage error. Each repeat with the same state waits longer.
- * A refused claim usually means the local copy is ahead of the server (a capture or an edit
- * still on its way), so the first pause is short.
+ * A claim waits for this device's own writes (data/drafts.ts), so a refused claim usually
+ * means another device changed the item and the listener has not shown it yet: the first
+ * pause is short.
  */
 export const RETRY_AFTER_MS = [2_000, 10_000, 60_000, 300_000] as const;
 const LONGEST_PAUSE_MS = RETRY_AFTER_MS[RETRY_AFTER_MS.length - 1] ?? 300_000;
@@ -167,7 +169,7 @@ export function createDraftWorker(options: DraftWorkerOptions): DraftWorker {
     const { controller, claimId } = current;
     // Read first: a context that is not ready must not cost an attempt.
     const { topics, ...learner } = options.context();
-    const claimed = await store.claim(id, claimId, now());
+    const claimed = await store.claim(id, claimId, now);
     if (claimed === null || controller.signal.aborted) return;
     current.claimed = claimed.draft;
     // A snapshot that arrived while the claim was in flight may already show it was lost.

@@ -284,7 +284,7 @@ The bar of actions at the bottom of a screen, such as Approve or the grade butto
 
 ### Shimmer and skeleton
 
-The AI-working state. **ShimmerText** sweeps a soft highlight across a status line ("Writing down what you said"). **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
+The AI-working state. **ShimmerText** sweeps a soft highlight across a status line ("Writing down what you said"). It is a polite live region, except in a list of rows that each show it: there one status for the whole list speaks for them (`live={false}` on the rows), as a region per row would talk over the others. **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
 
 ### Change highlight
 

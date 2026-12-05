@@ -4,6 +4,11 @@ import styles from './Shimmer.module.css';
 export interface ShimmerTextProps {
   /** What is happening, in plain words: "Writing down what you said". */
   children: JSX.Element;
+  /**
+   * False leaves out the live region (default true): for a status repeated in a list, where
+   * one live region for the whole list says it, as one per row would talk over each other.
+   */
+  live?: boolean | undefined;
   class?: string | undefined;
 }
 
@@ -12,8 +17,13 @@ export interface ShimmerTextProps {
  * hear the status once. With reduced motion the text stays still and slightly dimmed.
  */
 export function ShimmerText(props: ShimmerTextProps) {
+  const live = () => props.live ?? true;
   return (
-    <span class={[styles.shimmer, props.class]} role="status" aria-live="polite">
+    <span
+      class={[styles.shimmer, props.class]}
+      role={live() ? 'status' : undefined}
+      aria-live={live() ? 'polite' : undefined}
+    >
       {props.children}
     </span>
   );

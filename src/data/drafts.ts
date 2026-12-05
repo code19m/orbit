@@ -1,4 +1,5 @@
-import { runTransaction } from 'firebase/firestore';
+import { FirebaseError } from 'firebase/app';
+import { runTransaction, waitForPendingWrites } from 'firebase/firestore';
 import type { Proposal } from '~/domain/content';
 import { canClaim, claim, complete, type Draft, fail, holdsClaim } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
@@ -35,20 +36,41 @@ async function changeDraft(
 /**
  * Claims an item for drafting on this device. Returns the item as the claim transaction read
  * it, with the new claim, so the worker drafts from exactly what it claimed. Returns null when
- * it is not claimable now (another device holds it, it waits for a retry, or it is done).
+ * it is not claimable now (another device holds it, it waits for a retry, or it is done), and
+ * when the learner signs out before the claim starts.
+ *
+ * It first waits until this device's own writes reach the server. The worker finds a new
+ * capture in the Inbox listener before its write is saved, and the transaction reads the
+ * server. Without the wait, the transaction would find no item: usually the claim is refused,
+ * and the worker tries again after a pause. When the capture lands while the transaction
+ * commits, the commit fails instead (409, already exists, as the transaction read the item as
+ * missing) and the SDK runs the transaction again.
+ *
+ * The worker claims only while online, so the wait is short. `now` is read after it, so a long
+ * wait does not shorten the lease.
  */
-export function claimDraft(
+export async function claimDraft(
   store: UserStore,
   itemId: string,
   claimId: string,
-  now: Date,
+  now: () => Date,
 ): Promise<Item | null> {
+  try {
+    await waitForPendingWrites(store.db);
+  } catch (error) {
+    // A sign-out ends the wait (CANCELLED): the writes were the last learner's, and there is no
+    // claim. The SDK's errors are FirebaseErrors: their constructor drops FirestoreError's
+    // prototype, so `instanceof FirestoreError` is never true.
+    if (error instanceof FirebaseError && error.code === 'cancelled') return null;
+    throw error;
+  }
+  const time = now();
   return changeDraft(
     store,
     itemId,
-    (draft) => canClaim(draft, now),
-    (draft) => claim(draft, claimId, now),
-    now,
+    (draft) => canClaim(draft, time),
+    (draft) => claim(draft, claimId, time),
+    time,
   );
 }
 

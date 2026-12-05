@@ -48,20 +48,14 @@ export function Settings() {
   return (
     <div class={styles.page}>
       <Loading fallback={<SettingsSkeleton />}>
-        {/* Kobalte's SegmentedControl reads its value once in its body, untracked, for its
-            default value (merge({ defaultValue: props.value }) in SegmentedControlRoot); after
-            that the value stays reactive. A value still loading would throw there, so the
-            groups start once the settings are here. */}
-        <Show when={saver.shown()}>
-          <Translations saver={saver} />
-          <AboutMe saver={saver} />
-          <Practice saver={saver} />
-          <MemoryTargets saver={saver} />
-          <Pronunciation saver={saver} />
-          <Appearance saver={saver} />
-          <YourData />
-          <Account />
-        </Show>
+        <Translations saver={saver} />
+        <AboutMe saver={saver} />
+        <Practice saver={saver} />
+        <MemoryTargets saver={saver} />
+        <Pronunciation saver={saver} />
+        <Appearance saver={saver} />
+        <YourData />
+        <Account />
       </Loading>
     </div>
   );

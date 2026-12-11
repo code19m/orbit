@@ -33,7 +33,7 @@
     "verify": "pnpm lint && pnpm typecheck && pnpm check:layers && pnpm test:coverage && pnpm build && pnpm check:budget"
   },
   "dependencies": {
-    "@kobalte/core": "2.0.0",
+    "@kobalte/core": "2.1.0",
     "@solidjs/router": "2.0.1",
     "@solidjs/web": "2.0.4",
     "firebase": "13.4.0",

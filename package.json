@@ -51,7 +51,7 @@
     "@solidjs/vite-plugin": "3.0.1",
     "@testing-library/dom": "10.4.2",
     "@testing-library/user-event": "14.6.14",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "firebase-tools": "15.38.1",
     "jsdom": "31.0.1",

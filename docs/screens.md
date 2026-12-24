@@ -40,7 +40,8 @@ A detail screen has a **Back** arrow before its title, which leads to its list. 
 **Banners** sit above the content, below the header:
 
 - **Update ready:** "A new version of Orbit is ready." **Reload**. Shown when the service worker has a new version; never during a practice session. Orbit looks for a new version when it opens, when it is shown again, and every hour while it stays open in front.
-- **No connection:** "No connection", and beside it what waits to be saved: "3 changes to save" ("1 change to save"). Screen readers hear the first part only, as the number changes often. It shows when the browser loses the network, and also when the server does not answer although the browser says it is online, as on a Wi-Fi without internet (architecture.md §7). It goes away by itself.
+- **No connection:** "No connection", and beside it what waits to be saved: "3 changes to save" ("1 change to save"). Screen readers hear the first part only, as the number changes often. It shows when the browser loses the network, and also when the server does not answer although the browser says it is online, as on a Wi-Fi without internet (architecture.md §7). It goes away by itself. When the device has a network but Orbit has not reached the server for 30 s, **Reload** stands beside it, in case waiting is not enough. What waits stays on the device.
+- **Cannot save:** "Cannot save right now", and beside it "3 changes" and **Reload**. It shows when there is a connection, but a change has not been saved after 15 s. Orbit goes on trying, and the notice goes away once it works.
 
 Sign in and the no-access message show no banners. A new version found there waits, and its banner shows once you are signed in.
 
@@ -80,7 +81,7 @@ No streaks, no history chart, no "you studied N days".
 - **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
 - **Kind** (optional, segmented: Auto · Word · Grammar · Question). Default: Auto, which lets the AI decide. Word is also for phrases. A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
 - **Save** (primary, in the sheet's footer). The sheet closes at once, focus returns to where it was, and a toast says "Saved. The AI is drafting the card." with **Undo** (6 s). If Undo fails: "Could not undo. You can discard the item in the Inbox."
-- Without a connection, Save works too, and the toast says "Saved on this device." The item is in the Inbox at once, and the AI drafts its card when the connection is back.
+- Without a connection, Save works too, and the toast says "Saved on this device." The item is in the Inbox at once, and the AI drafts its card when the connection is back. A browser that keeps nothing for Orbit, as when its storage is full or blocked, says instead: "Not saved yet. Keep Orbit open until you are back online."
 - A capture the server refuses: "Could not save “serendipity”." with **Try again**, wherever the learner is by then.
 - Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet opens on one item, or on Paste many when only Paste many holds text (the lines a save left, for example).
 - **Paste many** (a link at the bottom): a large text field, "One item per line." It is saved while the sheet waits, so it needs a connection ("Saving needs a connection."). The count updates as the learner types ("12 items"), at most 200 at once; past that: "200 items, the most at once. The rest stay here for the next save." **Save 12 items**; then the sheet closes with "Saved 12 items. The AI is drafting the cards." (no Undo). Lines past 200 stay in the field: "Saved 200 items. Save again for the rest." A partial failure says "Saved 30 of 45. Try again to save the rest." and keeps only the unsaved lines in the field, so saving again never makes an item twice. These messages show under the count, in one status line that screen readers announce; if the sheet was closed before the save ended, a toast says them instead. **Add one item** goes back.
@@ -91,7 +92,7 @@ No streaks, no history chart, no "you studied N days".
 - **Focus.** **Save** and **Undo** each take their own button away. Focus then moves to the line at the top that says how it went ("Saved to your Inbox.", "Removed from your Inbox.").
 - **Saved once.** The share leaves the address as it is saved, or as the page asks: the history entry is replaced (not added) and keeps the shared text with an item id made on the device. The save creates the item under that id only if no item has it yet. So a reload or Back never makes a second item: it shows the result again.
 - **One account.** The entry also names the account. A result kept for another account is ignored, so its Undo never reaches the wrong Inbox.
-- **Without a connection** it says "Saved on this device." instead, until the connection is back. Undo works too.
+- **Without a connection** it says "Saved on this device." instead (or "Not saved yet.", as above), until the connection is back. Undo works too.
 - **Refused by the server:** the toast of a capture, as above.
 
 ## 6. Inbox
@@ -131,8 +132,8 @@ The item is processed on one screen. From 64 rem it has two columns: the capture
    - **Topics**, only for a question: chips for the topics on the learner's list, the suggested ones first and pressed. The list is kept in Settings (§9), and nothing here adds to it. A suggestion that is no longer on the list does not show. Up to 10 topics: "An item can have up to 10 topics." A word or a grammar rule has no such row: it is always in English (architecture.md §3, Topic).
    - A draft that changes while the item is open brings its own suggestions: the level and topics follow it again.
 5. **The actions:** the menu and **Approve**, at the end of the panel from 64 rem, else in a bar that sticks to the bottom. There, level and topics stay in the page, not in the bar: together they would cover half of a phone screen and hide the card being checked.
-   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens at once (the one below it in the list, else the first one left), or the list when none is left; the approval is saved in the background, also without a connection. The item leaves the Inbox and its cards count on Today at once. It also leaves the browser history, so Back does not return to it. Discard does the same.
-   - **When the server refuses** an approval or a discard, the item is back in the Inbox and a toast says why: "“serendipity” changed on another device." with **Open** (the draft on screen was not the newest), "“serendipity” was handled on another device.", or "Could not save “serendipity”." with **Try again**.
+   - **Approve** (primary). Keyboard: ⌘/Ctrl+Enter. The next Inbox item opens at once (the one below it in the list, else the first one left), or the list when none is left; the approval is saved in the background, also without a connection. The item leaves the Inbox at once, and its cards count on Today once the server has them. It also leaves the browser history, so Back does not return to it. Discard does the same.
+   - **When the server refuses** an approval or a discard, the item is back in the Inbox and a toast says why: "“serendipity” changed on another device." with **Open** (the draft on screen was not the newest), "“serendipity” was handled on another device.", or "Could not save “serendipity”." with **Try again**. Several refused together, as after a while without a connection, share one toast for each reason: "2 items changed on another device." with **Open Inbox**, "2 items were handled on another device.", "Could not save 2 changes." with **Try again**.
    - In a menu: **Change kind to …** (one entry for each other kind), **Draft again**, **Discard** (red, last). While the learner has a card of their own (below), the menu has only **Discard**: a new draft would replace their card. **Cancel** drops their card, and the other entries come back. Discard opens the next item like Approve and shows "Item discarded." with **Undo**, which returns the item to the Inbox. Without a connection only Discard can be chosen.
 - While the draft is being written, the draft area shows a skeleton with "Writing the card". When the draft arrives while the item is open, screen readers hear "The card is ready."
 - A draft that waits for its next automatic attempt says what happened and "Orbit tries again within a few minutes." (the attempts come 30 s and 5 min after a failure, [architecture.md §5](architecture.md)). Advice the learner can act on stays: a blocked request says "The AI could not write this." and "Try different words. Orbit tries again within a few minutes.", a network error "Could not reach the AI." and "Check your connection. Orbit tries again within a few minutes.". Any other says "The AI is busy.", without the reason's own advice to try again later. A draft with no automatic attempt left says "The AI could not write this card." and the reason (§11). Both offer **Try again**, which asks the AI again now ("Drafting needs a connection."), and **Write it yourself**. A draft that is not written yet while there is no connection says "Waiting for a connection." and "The AI writes the card when you are back online.", with **Write it yourself** only: there is nothing to try.
@@ -246,7 +247,7 @@ Grouped on one page, each change saved at once (no Save button). Each group is a
 
 **Loading.** The settings show at once as this device last saw them. The controls that save wait until the server's have arrived: a change made from an old copy, such as a list of languages, would replace what another device stored (architecture.md §3, first values). On a device without a copy the groups are skeletons, never the defaults. Your data and Account need no settings, so they work meanwhile.
 
-**Signing out** removes from the device what it keeps for the learner. So it first saves what waits, for up to 10 seconds, with **Sign out** busy. If something is left, a sheet asks "Sign out and lose 3 changes?" with "They are not saved yet. Orbit saves them when you are back online." ("Sign out and lose 1 change?", "It is not saved yet. Orbit saves it when you are back online."), **Cancel**, where focus starts, and **Sign out** (red).
+**Signing out** removes from the device what it keeps for the learner. So it first saves what waits, for up to 10 seconds, with **Sign out** busy. If something is left, a sheet asks "Sign out and lose 3 changes?" with "They are not saved yet. Orbit saves them when you are back online." ("Sign out and lose 1 change?", "It is not saved yet. Orbit saves it when you are back online."), **Cancel**, where focus starts, and **Sign out** (red). Only this removes changes that are not saved. When a session ends in any other way, or another account signs in, they stay on the device and are saved when their account is back.
 
 **Without a connection.** One line at the top says "Saving and exporting need a connection.", and the controls that save or export are disabled. Each group repeats its own reason for screen readers only, so a learner who jumps to a group by its heading hears why: "Saving needs a connection." (Your data: "Exporting needs a connection."). In an open topic sheet, **Save** says "Saving needs a connection." and **Delete topic** says "Deleting needs a connection." Voices, samples and Sign out still work.
 
@@ -286,7 +287,8 @@ Grouped on one page, each change saved at once (no Save button). Each group is a
 | Microphone denied | "Orbit cannot use the microphone. Allow it in your browser settings." |
 | No microphone | "No microphone was found." |
 | Nothing heard | "Nothing was heard. Try again a little closer to the microphone." |
-| No connection | "No connection", with "3 changes to save" while changes wait |
+| No connection | "No connection", with "3 changes to save" while changes wait, and **Reload** after 30 s with a network |
+| Changes cannot be saved, with a connection | "Cannot save right now" and "3 changes", with **Reload** |
 | In place of what only the server has | "This needs a connection." and "It opens when you are back online." |
 | An action that needs a connection | "Editing needs a connection.", and in the same words Saving, Drafting, Splitting, Asking the AI, Deleting, Exporting, Signing in |
 | Orbit could not start | "Orbit could not start." with **Try again** or **Reload** |
@@ -294,11 +296,13 @@ Grouped on one page, each change saved at once (no Save button). Each group is a
 | Save failed | "Could not save. Try again." |
 | Item captured | "Saved. The AI is drafting the card." with **Undo** |
 | Item captured without a connection | "Saved on this device." with **Undo** |
+| The same, when the browser keeps nothing | "Not saved yet. Keep Orbit open until you are back online." with **Undo** |
 | Undo of a capture failed | "Could not undo. You can discard the item in the Inbox." |
 | A capture, an approval or a discard could not be saved | "Could not save “serendipity”." with **Try again** |
 | A grade could not be saved | "Could not save “serendipity”." |
-| An approval or a discard of an item handled elsewhere | "“serendipity” was handled on another device." |
-| An approval of a draft that changed elsewhere | "“serendipity” changed on another device." with **Open** |
+| Several changes could not be saved | "Could not save 3 changes." with **Try again** |
+| An approval or a discard of an item handled elsewhere | "“serendipity” was handled on another device.", or "3 items were handled on another device." |
+| An approval of a draft that changed elsewhere | "“serendipity” changed on another device." with **Open**, or "3 items changed on another device." with **Open Inbox** |
 | Card practised on another device | "“serendipity” was practised on another device." |
 | Several cards practised on another device | "3 cards were practised on another device." |
 | Session could not start | "Could not start the session." and "Check your connection and try again." |

@@ -131,7 +131,7 @@ function ToastAction(props: { label: string; onAction: () => void }) {
 
 /**
  * Closes a toast from outside it, as its own action does. A toast that is not on screen yet has
- * nothing to close, so Kobalte drops it from its store.
+ * nothing to close: Kobalte marks it instead, and never shows it.
  */
 export function dismissToast(id: number): void {
   const close = open.get(id);

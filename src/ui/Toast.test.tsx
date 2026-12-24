@@ -1,4 +1,5 @@
-import { screen, waitFor } from '@testing-library/dom';
+import { toaster } from '@kobalte/core/toast';
+import { fireEvent, screen, waitFor } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush, OBSERVE, Show } from 'solid-js';
 import { attribution } from 'solid-js/attribution';
@@ -21,7 +22,7 @@ describe('Toast', () => {
     await waitFor(() => expect(screen.queryByText('Moved to Library.')).toBeNull());
   });
 
-  it("closes from its action without copying the toast's entry in Kobalte's store", async () => {
+  it("closes, from its action or from outside, without copying its entry in Kobalte's store", async () => {
     // Solid's attribution engine reports a store entry replaced by a copy of itself
     // (IMMUTABLE_UPDATE_IN_STORE); Kobalte's `toaster.dismiss` makes one.
     onTestFinished(attribution.enable());
@@ -35,12 +36,16 @@ describe('Toast', () => {
     showToast({ message: 'Moved to Library.', action: { label: 'Undo', onAction: () => {} } });
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByText('Moved to Library.')).toBeNull());
+    const id = showToast({ message: 'Item archived.' });
+    await screen.findByText('Item archived.');
+    dismissToast(id);
+    await waitFor(() => expect(screen.queryByText('Item archived.')).toBeNull());
     expect(copies()).toEqual([]);
 
-    // The check sees such a copy: closing a toast from outside it makes one.
-    const id = showToast({ message: 'Saved.' });
+    // The check sees such a copy: Kobalte's own `dismiss` makes one.
+    const copied = showToast({ message: 'Saved.' });
     await screen.findByText('Saved.');
-    dismissToast(id);
+    toaster.dismiss(copied);
     await waitFor(() => expect(copies()).not.toEqual([]));
   });
 
@@ -89,5 +94,126 @@ describe('Toast', () => {
     flush();
 
     expect(screen.queryByText('Item discarded.')).toBeNull();
+  });
+
+  describe('time on screen', () => {
+    const undo = { label: 'Undo', onAction: () => {} };
+    /** Lets time pass. A closed toast leaves the page one timer after its time is up. */
+    const pass = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      flush();
+      vi.advanceTimersByTime(1);
+      flush();
+    };
+    const start = () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => void vi.useRealTimers());
+      renderTest(() => <ToastRegion />);
+    };
+    const show = (options: Parameters<typeof showToast>[0]) => {
+      showToast(options);
+      pass(0);
+      return screen.getByRole('status', { name: options.message });
+    };
+    const shown = () =>
+      screen.queryAllByRole('status').map((toast) => toast.firstElementChild?.textContent);
+
+    it('is 4 seconds, or 6 with an action to reach', () => {
+      start();
+      show({ message: 'Saved.' });
+      show({ message: 'Item discarded.', action: undo });
+
+      pass(3900);
+      expect(shown()).toEqual(['Saved.', 'Item discarded.']);
+      pass(200);
+      expect(shown()).toEqual(['Item discarded.']);
+      pass(1800);
+      expect(shown()).toEqual(['Item discarded.']);
+      pass(200);
+      expect(shown()).toEqual([]);
+    });
+
+    it('ends for a toast that was tapped, which gave it the focus', () => {
+      start();
+      const toast = show({ message: 'Saved.' });
+      // Focus from a tap, as a browser reports it; jsdom does not tell it from the keyboard's.
+      vi.spyOn(toast, 'matches').mockReturnValue(false);
+      fireEvent.pointerDown(toast);
+      toast.focus();
+      pass(0);
+      expect(document.activeElement).toBe(toast);
+
+      pass(4100);
+      expect(shown()).toEqual([]);
+    });
+
+    it('ends while another window is in front', () => {
+      start();
+      show({ message: 'Saved.' });
+      fireEvent(window, new Event('blur'));
+      pass(0);
+
+      pass(4100);
+      expect(shown()).toEqual([]);
+    });
+
+    it('starts again for every toast when the pointer moves over one, but not while it rests', () => {
+      start();
+      const older = show({ message: 'Item discarded.', action: undo });
+      show({ message: 'Saved.' });
+
+      pass(3900);
+      fireEvent.pointerMove(older);
+      pass(3900);
+      expect(shown()).toEqual(['Item discarded.', 'Saved.']);
+      pass(2200);
+      expect(shown()).toEqual([]);
+    });
+
+    it('goes on while the keyboard is on the toast, and ends after it left', () => {
+      start();
+      show({ message: 'Item discarded.', action: undo });
+      const button = screen.getByRole('button', { name: 'Undo' });
+      button.focus();
+      expect(button.matches(':focus-visible')).toBe(true);
+
+      pass(60_000);
+      expect(shown()).toEqual(['Item discarded.']);
+      button.blur();
+      pass(6100);
+      expect(shown()).toEqual([]);
+    });
+
+    it('goes on while the page is hidden, and starts again when the learner is back', () => {
+      start();
+      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+      onTestFinished(() => hidden.mockRestore());
+      show({ message: 'Saved.' });
+
+      pass(11_000);
+      expect(shown()).toEqual(['Saved.']);
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event('visibilitychange'));
+      pass(3900);
+      expect(shown()).toEqual(['Saved.']);
+      pass(200);
+      expect(shown()).toEqual([]);
+    });
+
+    it('ends for the oldest when a third comes, so toasts never queue', () => {
+      start();
+      for (const word of ['One', 'Two', 'Three', 'Four']) {
+        showToast({ message: word });
+        pass(300);
+      }
+      expect(shown()).toEqual(['Three', 'Four']);
+
+      // Also when they come at the same moment, before any of them is on screen.
+      for (const word of ['Five', 'Six', 'Seven']) showToast({ message: word });
+      pass(0);
+      expect(shown()).toEqual(['Six', 'Seven']);
+      pass(4100);
+      expect(shown()).toEqual([]);
+    });
   });
 });

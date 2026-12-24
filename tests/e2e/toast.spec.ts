@@ -82,3 +82,21 @@ test('a toast stays above a bottom bar and clear of its buttons, also while the 
   await expect(page.getByText('A second line makes the bar taller.')).toBeVisible();
   expect(frames).toEqual(Array(30).fill(CLEAR));
 });
+
+// Kobalte's own timer stopped for good once a toast had the focus that a tap gives it.
+test('a tapped toast leaves when its time is up, and quick ones do not queue', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/?gallery');
+  const show = page.getByRole('button', { name: 'Show toast' }).first();
+
+  await show.click();
+  await toast(page, MESSAGE).click({ position: { x: 24, y: 24 } });
+  await expect(toast(page, MESSAGE)).toBeFocused();
+  await page.clock.runFor(6500);
+  await expect(toast(page, MESSAGE)).toHaveCount(0);
+
+  for (let i = 0; i < 5; i++) await show.click();
+  await expect(toast(page, MESSAGE)).toHaveCount(2);
+  await page.clock.runFor(6500);
+  await expect(toast(page, MESSAGE)).toHaveCount(0);
+});

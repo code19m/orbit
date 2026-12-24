@@ -169,13 +169,14 @@ export interface BottomBarProps {
  * The bar of actions at the bottom of a screen, such as Approve or the grade buttons. The screen
  * places and styles it (usually sticky); toasts then show above it instead of over it. While a
  * sticky bar sits at its sticky edge, with content scrolling under it, it has `data-stuck`.
+ * Actions that come into the bar take no click for the time of a double click (BottomBar.module.css).
  */
 export function BottomBar(props: BottomBarProps) {
   // Set by the ref before the component settles.
   let bar!: HTMLDivElement;
   onSettled(() => watch(bar));
   return (
-    <div ref={bar} class={props.class}>
+    <div ref={bar} class={[styles.bar, props.class]}>
       {props.children}
     </div>
   );

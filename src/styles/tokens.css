@@ -157,6 +157,7 @@
   --duration-slow: 400ms; /* panel open, skeleton reveal */
   --duration-very-slow: 500ms; /* emphasis: success check, badge appear */
   --duration-shimmer: 1600ms; /* one sweep of the AI-working shimmer */
+  --duration-double-click: 400ms; /* two clicks this close are one; the same with reduced motion */
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: ease-in-out;
   --ease-out: ease-out;

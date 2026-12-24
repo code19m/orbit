@@ -15,7 +15,7 @@ import {
   waitingCards,
 } from './support/app';
 import { discardElsewhere } from './support/emulator';
-import { expect, expectAccessible, test } from './support/fixtures';
+import { expect, expectAccessible, settle, test } from './support/fixtures';
 
 test('an empty Inbox says how to fill it', async ({ signedIn: page }) => {
   await goTo(page, 'Inbox');
@@ -71,6 +71,35 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(waitingCards(page, 'New')).toHaveText('2');
   await expect(startPractice(page)).toBeVisible();
   await expectAccessible(page);
+});
+
+test('a double click on Approve leaves the next card alone', async ({ signedIn: page }) => {
+  // Two words, so that Approve stands in the same place on both.
+  await quickCapture(page, 'serendipity');
+  await quickCapture(page, 'ubiquitous');
+  await goTo(page, 'Inbox');
+  await expect(inboxRow(page, 'serendipity')).toHaveText(/Ready$/);
+  await expect(inboxRow(page, 'ubiquitous')).toHaveText(/Ready$/);
+  await inboxRow(page, 'serendipity').click();
+  const approve = page.getByRole('button', { name: 'Approve' });
+  await expect(approve).toBeEnabled();
+  await settle(page);
+
+  // The next card stays in its first moment, however slowly the test runs.
+  const hold = await page.addStyleTag({
+    content: '* { animation-play-state: paused !important; }',
+  });
+  await approve.click();
+  await expect(draftCard(page, 'ubiquitous')).toBeVisible();
+  await expect(approve).toBeEnabled();
+  // The second click, where the pointer is.
+  await page.mouse.down();
+  await page.mouse.up();
+  await hold.evaluate((style: Element) => style.remove());
+
+  // The card is still there to be read, and its Approve works.
+  await approve.click();
+  await expect(emptyInbox(page)).toBeVisible();
 });
 
 test('Discard opens the list, and Undo brings the item back', async ({ signedIn: page }) => {

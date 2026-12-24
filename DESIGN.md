@@ -351,9 +351,11 @@ A toast never covers a screen's bottom bar, and keeps 12 px from it: when the sc
 
 The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. There it is as wide as the page, so a card passes under it whole, with its shadow, and its buttons line up with the card's edges. When it ends the page, it takes the free space under the content (`--page-end`) as well, so its buttons do not move at the end of a scroll. Where there is room, the actions go to the card instead: from tablets up Practice puts them right under it, at most 32 rem wide, and from 64 rem Approve stands in the panel beside it. While a sticky bar sits at its sticky edge, with content scrolling under it, it has `data-stuck`: Practice and the Library's **Save** show the bar's hairline only then, as right under the card nothing scrolls under it. It tells the toasts how high it reaches, so they show above it when it reaches their place (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
 
+The next actions often stand where the last ones did: Approve on the next card, the grades after **Show answer**. So actions that come into a bar take no click for 400 ms (`--duration-double-click`, the same with reduced motion), and the second click of a double click does nothing to a card nobody has seen. Keys work at once.
+
 ### Banner and empty state
 
-- **Banner:** a calm notice (update ready, no connection): an icon, one short sentence, and at the end of the line a short value or one action. On phones it is a strip under the header, as wide as the screen. From tablets up it stands in the page with rounded corners, as wide as the content; in Practice, as wide as the card. It slides in and stays until resolved.
+- **Banner:** a calm notice (update ready, no connection, cannot save): an icon, one short sentence, and at the end of the line a short value, one action, or both. On phones it is a strip under the header, as wide as the screen. From tablets up it stands in the page with rounded corners, as wide as the content; in Practice, as wide as the card. It slides in and stays until resolved.
 - **Empty state:** a tile with the icon of what the screen is about (an alert when something failed), a short title, one sentence and one action, centred in its column at the top of its room. Never apologetic, never guilt.
 
 ### Shimmer and skeleton

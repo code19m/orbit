@@ -8,8 +8,8 @@ import type { AppServices } from '~/features/context';
  * Moves what earlier versions of the app stored to the learner's one list of topics (ADR 0019),
  * in the background, once per start of the app: a move reads the whole library. The learner
  * waits for nothing, as every screen shows only topics on the list. A move that stopped, such
- * as without a connection, starts again when the connection returns or at the next start, and
- * finishes.
+ * as without a connection, starts again the next time the connection returns, or at the next
+ * start at the latest, and finishes.
  */
 export function startTopicCleanUp(app: AppServices): void {
   const { store } = app;

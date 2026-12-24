@@ -254,25 +254,27 @@ describe('Today: the session card', () => {
     await vi.waitFor(() => expect(start()).not.toBeNull());
   });
 
-  it('never says there are no cards when it could not look, and looks again online', async () => {
-    vi.mocked(cardsAhead).mockRejectedValue(new Error('offline'));
-    const { setOnline } = setup({ topics: [NETWORKING] });
-    await vi.waitFor(() => expect(start()).not.toBeNull());
+  it('never says there are no cards when it could not look for one', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(new Error('unavailable'));
+    setup();
 
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(counts()).toEqual(['Due 0', 'New 0']);
+  });
+
+  it('never holds back the returning connection while it looks for a card', async () => {
+    vi.mocked(captureItem).mockResolvedValue('i1');
+    const { setOnline } = setup();
+    await screen.findByText('No cards yet.');
     setOnline(false);
     flush();
-    await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
-    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(start()).not.toBeNull());
 
-    vi.mocked(cardsAhead).mockResolvedValue(pageOf());
+    // An async memo that read the connection would keep the app offline until it answers.
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
     setOnline(true);
-    expect(await screen.findByText('No cards in this topic yet.')).toBeTruthy();
-    // An answer stands when the connection drops: it is read again only once it returns.
-    setOnline(false);
-    flush();
-    expect(screen.getByText('No cards in this topic yet.')).toBeTruthy();
-    expect(cardsAhead).toHaveBeenCalledTimes(3);
+    await userEvent.type(field(), 'ubiquitous{Enter}');
+    await vi.waitFor(() => expect(captureItem).toHaveBeenCalledOnce());
+    expect(screen.getByText('No cards yet.')).toBeTruthy();
   });
 
   it('reads no card to know whether practice can start while one is listed', async () => {

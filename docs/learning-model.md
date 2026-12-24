@@ -148,7 +148,7 @@ Suspended cards and cards outside the chosen topic are left out. The others come
 2. **New:** cards never practised, in approval order, while fewer than *New cards at once* are being learned. A card is being learned from its place in the queue until it has passed its first learning steps.
    - New cards are paced, not limited. A new card comes back after 10 minutes and again within days, and many of them at once push each other out. So the next ones wait until these are known.
    - Due cards come before them, so reviews that wait are done before new cards add to them.
-3. **Ahead:** cards that are not due yet, lowest current retrievability first.
+3. **Ahead:** cards that are not due yet: the 100 that are due soonest, lowest current retrievability first, then the next 100, and so on.
 4. **More new cards**, over the limit, when no other card is left.
 5. **Early steps:** cards that wait for their next learning step, when nothing else is left.
 

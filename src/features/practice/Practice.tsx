@@ -358,6 +358,13 @@ export function Practice() {
     if (current && kept.length < later.length) show([current, ...kept]);
   };
 
+  /** No card is on the screen, but one is on its way. */
+  const waiting = () => phase() === 'loading' || (phase() === 'running' && queue().length === 0);
+  // The way out is Stop, which shows the summary, while a card is on screen or one was graded.
+  // Before that it leads back to Today.
+  const canStop = () =>
+    phase() === 'running' || (grades().length > 0 && (waiting() || phase() === 'failed'));
+
   // Escape stops at once, also while typing an answer (screens.md §1); not in a layer above.
   const onEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -365,22 +372,17 @@ export function Practice() {
     event.preventDefault();
     finish();
   };
-  createEffect(
-    () => phase() === 'running',
-    (running) => {
-      if (!running) return;
-      document.addEventListener('keydown', onEscape);
-      return () => document.removeEventListener('keydown', onEscape);
-    },
-  );
+  createEffect(canStop, (listening) => {
+    if (!listening) return;
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  });
 
   // The next cards come from the server, or from this device while there is no connection.
   createEffect(app.online, (_, before) => {
     if (before === undefined || untrack(phase) === 'empty') return;
     queueMicrotask(() => void start());
   });
-  /** No card is on the screen, but one is on its way. */
-  const waiting = () => phase() === 'loading' || (phase() === 'running' && queue().length === 0);
   createEffect(
     () => waiting() && app.online(),
     (patient) => {
@@ -411,13 +413,17 @@ export function Practice() {
       </p>
       <Switch>
         <Match when={phase() === 'loading'}>
-          <SessionSkeleton />
+          <TopBar>
+            <WayOut canStop={canStop()} onStop={finish} />
+            <div class={styles.route}>
+              <Skeleton height="var(--space-0-5)" />
+            </div>
+          </TopBar>
+          <CardSkeleton />
         </Match>
         <Match when={phase() === 'failed'}>
           <TopBar>
-            <Show when={grades().length > 0} fallback={<BackToToday />}>
-              <Stop onClick={finish} />
-            </Show>
+            <WayOut canStop={canStop()} onStop={finish} />
           </TopBar>
           <Show
             when={app.online()}
@@ -455,7 +461,7 @@ export function Practice() {
         </Match>
         <Match when={phase() === 'running'}>
           <TopBar>
-            <Stop onClick={finish} />
+            <WayOut canStop={canStop()} onStop={finish} />
             <div class={styles.route}>
               {/* Past the due cards the line has no end: one more stop is always ahead. */}
               <RouteLine
@@ -490,41 +496,28 @@ function TopBar(props: { children: JSX.Element }) {
   return <div class={styles.top}>{props.children}</div>;
 }
 
-function Stop(props: { onClick: () => void }) {
+/** Stop, or the link to Today while there is nothing to stop. */
+function WayOut(props: { canStop: boolean; onStop: () => void }) {
   return (
-    <Button
-      variant="ghost"
-      size="small"
-      icon="x"
-      aria-keyshortcuts="Escape"
-      class={styles.exit}
-      onClick={() => props.onClick()}
+    <Show
+      when={props.canStop}
+      fallback={
+        <ButtonLink href="/" variant="ghost" size="small" icon="arrow-left" class={styles.exit}>
+          Today
+        </ButtonLink>
+      }
     >
-      Stop
-    </Button>
-  );
-}
-
-function BackToToday() {
-  return (
-    <ButtonLink href="/" variant="ghost" size="small" icon="arrow-left" class={styles.exit}>
-      Today
-    </ButtonLink>
-  );
-}
-
-/** The session while it starts. The page's live region says so. */
-function SessionSkeleton() {
-  return (
-    <>
-      <TopBar>
-        <BackToToday />
-        <div class={styles.route}>
-          <Skeleton height="var(--space-0-5)" />
-        </div>
-      </TopBar>
-      <CardSkeleton />
-    </>
+      <Button
+        variant="ghost"
+        size="small"
+        icon="x"
+        aria-keyshortcuts="Escape"
+        class={styles.exit}
+        onClick={() => props.onStop()}
+      >
+        Stop
+      </Button>
+    </Show>
   );
 }
 

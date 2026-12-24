@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  type CardsPage,
   cardsAhead,
   dueCardsStream,
   NEW_CARDS_LIMIT,
@@ -37,6 +38,15 @@ const { env, store, schedulers, seed } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 const ids = (cards: readonly Card[]) => cards.map((card) => card.id);
+
+/** The card ids of a page and of every page behind it. */
+async function pages(first: CardsPage): Promise<string[][]> {
+  const read: string[][] = [];
+  for (let page: CardsPage | undefined = first; page !== undefined; page = await page.next?.()) {
+    read.push(ids(page.cards));
+  }
+  return read;
+}
 
 async function approvedCard(): Promise<Card> {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
@@ -216,7 +226,7 @@ describe('reviews', () => {
     expect(await nextValue(dueCardsStream(store(), later(5)))).toEqual([]);
     const due = await nextValue(dueCardsStream(store(), later(10)));
     expect(due.map((entry) => [entry.id, entry.fsrs.reps])).toEqual([[card.id, 1]]);
-    expect(ids(await cardsAhead(store(), later(5)))).toEqual([card.id]);
+    expect(ids((await cardsAhead(store(), later(5))).cards)).toEqual([card.id]);
   });
 
   it('reads cards ahead soonest first, for one topic, and as many as asked', async () => {
@@ -235,17 +245,12 @@ describe('reviews', () => {
       'cards/d-recognize': ahead('d', 5, { topicIds: ['t1'], suspended: true }),
       'cards/e-recognize': ahead('e', -5, { topicIds: ['t1'] }),
     });
-    expect(ids(await cardsAhead(store(), NOW))).toEqual([
-      'c-recognize',
-      'b-recognize',
-      'a-recognize',
-    ]);
-    expect(ids(await cardsAhead(store(), NOW, { topicId: 't1' }))).toEqual([
-      'c-recognize',
-      'a-recognize',
-    ]);
-    expect(ids(await cardsAhead(store(), NOW, { topicId: 't1', max: 1 }))).toEqual(['c-recognize']);
-    expect(await cardsAhead(store(), NOW, { topicId: 't2' })).toEqual([]);
+    const read = async (options?: Parameters<typeof cardsAhead>[2]) =>
+      ids((await cardsAhead(store(), NOW, options)).cards);
+    expect(await read()).toEqual(['c-recognize', 'b-recognize', 'a-recognize']);
+    expect(await read({ topicId: 't1' })).toEqual(['c-recognize', 'a-recognize']);
+    expect(await read({ topicId: 't1', max: 1 })).toEqual(['c-recognize']);
+    expect(await read({ topicId: 't2' })).toEqual([]);
   });
 
   it('reads cards ahead page by page, also when several are due at the same time', async () => {
@@ -263,40 +268,74 @@ describe('reviews', () => {
       'cards/e-recognize': ahead('e', 30),
     });
 
-    const pages: string[][] = [];
-    let after: Card | undefined;
-    do {
-      const page = await cardsAhead(store(), NOW, { after, max: 2 });
-      after = page.at(-1);
-      pages.push(ids(page));
-    } while (after !== undefined);
-    expect(pages).toEqual([
+    expect(await pages(await cardsAhead(store(), NOW, { max: 2 }))).toEqual([
       ['d-recognize', 'a-recognize'],
       ['b-recognize', 'c-recognize'],
       ['e-recognize'],
+    ]);
+    // Every page is full: only an empty one shows that no card is left.
+    expect(await pages(await cardsAhead(store(), NOW, { max: 5 }))).toEqual([
+      ['d-recognize', 'a-recognize', 'b-recognize', 'c-recognize', 'e-recognize'],
       [],
     ]);
   });
 
-  it('reads cards ahead from the server, so offline it fails', async () => {
+  it('finds the cards behind a damaged one', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ahead = (itemId: string, minutes: number, change: Record<string, unknown> = {}) =>
+      storedCard({
+        itemId,
+        siblingKey: itemId,
+        fsrs: schedule({ state: 2, dueAt: later(minutes) }),
+        ...change,
+      });
+    await seed({
+      'cards/a-recognize': ahead('a', 10),
+      'cards/b-recognize': ahead('b', 20, { template: 'spell' }),
+      'cards/c-recognize': ahead('c', 30),
+    });
+
+    expect(await pages(await cardsAhead(store(), NOW, { max: 2 }))).toEqual([
+      ['a-recognize'],
+      ['c-recognize'],
+    ]);
+    // Also when a page holds nothing else, as the one card that Today asks for.
+    expect(await pages(await cardsAhead(store(), later(15), { max: 1 }))).toEqual([
+      [],
+      ['c-recognize'],
+      [],
+    ]);
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('cards/b-recognize'),
+    );
+    consoleError.mockRestore();
+  });
+
+  it('reads pages from the server, so offline it fails instead of leaving cards out', async () => {
     await seed({
       'cards/a-recognize': storedCard({
         itemId: 'a',
         siblingKey: 'a',
         fsrs: schedule({ state: 2, dueAt: later(30) }),
       }),
+      'cards/n-recognize': storedCard({ itemId: 'n', siblingKey: 'n', createdAt: later(0) }),
+      'cards/o-recognize': storedCard({ itemId: 'o', siblingKey: 'o', createdAt: later(1) }),
     });
+    const [first] = await nextValue(newCardsStream(store()));
+    const reads = [() => cardsAhead(store(), NOW), () => newCardsAfter(store(), first as Card)];
     await disableNetwork(store().db);
     try {
-      // The cache would answer with what it happens to hold.
-      const offline = await cardsAhead(store(), NOW).catch((error: unknown) => error);
-      expect(offline).toMatchObject({ code: 'unavailable' });
-      // Practice tells this expected failure from a real one, and does not report it.
-      expect(isUnavailable(offline)).toBe(true);
+      for (const read of reads) {
+        const offline = await read().catch((error: unknown) => error);
+        expect(offline).toMatchObject({ code: 'unavailable' });
+        // Practice tells this expected failure from a real one, and does not report it.
+        expect(isUnavailable(offline)).toBe(true);
+      }
     } finally {
       await enableNetwork(store().db);
     }
-    expect(ids(await cardsAhead(store(), NOW))).toEqual(['a-recognize']);
+    const online = await Promise.all(reads.map(async (read) => ids((await read()).cards)));
+    expect(online).toEqual([['a-recognize'], ['o-recognize']]);
   });
 
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {
@@ -343,18 +382,16 @@ describe('reviews', () => {
       'w-recognize',
     ]);
     const [first, second] = page as [Card, Card];
-    expect(ids(await newCardsAfter(store(), first, { limit: 2 }))).toEqual([
-      'z-recognize',
-      'y-recognize',
+    expect(await pages(await newCardsAfter(store(), first, { max: 2 }))).toEqual([
+      ['z-recognize', 'y-recognize'],
+      ['x-recognize', 'w-recognize'],
+      [],
     ]);
-    expect(ids(await newCardsAfter(store(), second, { limit: 10 }))).toEqual([
-      'y-recognize',
-      'x-recognize',
-      'w-recognize',
+    expect(await pages(await newCardsAfter(store(), second))).toEqual([
+      ['y-recognize', 'x-recognize', 'w-recognize'],
     ]);
-    expect(ids(await newCardsAfter(store(), first, { topicId: 't1', limit: 10 }))).toEqual([
-      'y-recognize',
-      'w-recognize',
+    expect(await pages(await newCardsAfter(store(), first, { topicId: 't1' }))).toEqual([
+      ['y-recognize', 'w-recognize'],
     ]);
   });
 

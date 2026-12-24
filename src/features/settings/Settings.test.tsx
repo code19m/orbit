@@ -864,6 +864,12 @@ describe('Settings: topics', () => {
     );
     expect(vi.mocked(addTopic)).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(newTopic());
+
+    // Its reason is gone once the learner deletes one, and so is the message.
+    setTopics([TRAVEL]);
+    flush();
+    expect(within(group('Topics')).queryByRole('alert')).toBeNull();
+    expect(newTopic().value).toBe('Databases');
   });
 
   it('renames a topic, keeps the sheet when the save fails, and says "Saved"', async () => {

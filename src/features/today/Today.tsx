@@ -84,7 +84,13 @@ function PracticePanel() {
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them.
   const noneListed = createMemo(() => order().length === 0);
-  const startable = createMemo(() => !noneListed() || hasCards(app, topicId()));
+  // Goes up when the connection returns, so a read that failed without it is tried again.
+  const connections = createMemo<number>((count = 0) => (app.online() ? count + 1 : count));
+  const startable = createMemo((): boolean | Promise<boolean> => {
+    if (!noneListed()) return true;
+    connections();
+    return hasCards(app, topicId());
+  });
   // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
   /** "7", or "50+" when the list of new cards is cut: more of them wait. */
@@ -136,8 +142,9 @@ function PracticePanel() {
         </ChipRow>
       </Show>
 
-      <div class={styles.start} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
-        <Loading fallback={<StartSkeleton />}>
+      {/* Another topic shows its own numbers, or that they load, never the last topic's. */}
+      <Loading on={topicId()} fallback={<StartSkeleton />}>
+        <div class={styles.start} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
           <Show
             when={startable()}
             fallback={<NoCards inTopic={topicId() !== undefined} newCardsOff={newCardsOff()} />}
@@ -150,8 +157,8 @@ function PracticePanel() {
               Start practice
             </Button>
           </Show>
-        </Loading>
-      </div>
+        </div>
+      </Loading>
     </Panel>
   );
 }
@@ -167,7 +174,9 @@ async function hasCards(app: AppServices, topicId: string | undefined): Promise<
     return true;
   }
   try {
-    return (await cardsAhead(app.store, app.now(), { topicId, max: 1 })).length > 0;
+    const { cards, next } = await cardsAhead(app.store, app.now(), { topicId, max: 1 });
+    // The card is left out when it is damaged, but others may follow it.
+    return cards.length > 0 || next !== undefined;
   } catch {
     return true;
   }
@@ -179,10 +188,10 @@ const hasTopic = ({ kind, topicIds }: Item, topicId: string) =>
 /** The numbers and the button on their way, in their shape. */
 function StartSkeleton() {
   return (
-    <>
+    <div class={styles.start}>
       <Skeleton width="var(--width-phrase)" height="var(--size-button)" />
       <Skeleton height="var(--size-button)" class={styles.action} />
-    </>
+    </div>
   );
 }
 

@@ -1,4 +1,4 @@
-import { AHEAD_PAGE, cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
+import { type CardsPage, cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
 import { keepSame } from '~/data/copies';
 import type { PracticeItems } from '~/data/practice-items';
 import type { Card, Item } from '~/data/schemas';
@@ -100,8 +100,8 @@ const byId = <T extends { id: string }>(entries: readonly T[]) =>
 /** Cards that no list has yet: their place in the order, how to read them, and to keep them. */
 interface Unread {
   place: number;
-  read: () => Promise<Card[]>;
-  keep: (cards: Card[]) => void;
+  read: () => Promise<CardsPage>;
+  keep: (page: CardsPage) => void;
 }
 
 export function createDeck(options: DeckOptions): Deck {
@@ -117,8 +117,8 @@ export function createDeck(options: DeckOptions): Deck {
   let inputs: DeckInputs | undefined;
   let synced = false;
   // The last page read of cards not due yet, and of new cards after the shared page.
-  let aheadPage: readonly Card[] | undefined;
-  let freshPage: readonly Card[] | undefined;
+  let aheadPage: CardsPage | undefined;
+  let freshPage: CardsPage | undefined;
   let freshPages = 0;
 
   const order = (current: DeckInputs): Choice<Entry>[] =>
@@ -138,35 +138,40 @@ export function createDeck(options: DeckOptions): Deck {
     for (const card of newest([...held.values()], cards)) held.set(card.id, card);
   };
 
+  /** Reads the new cards that follow the ones at hand; undefined when no more follow. */
+  const moreFresh = (current: DeckInputs): (() => Promise<CardsPage>) | undefined => {
+    if (freshPage !== undefined) return freshPages < MORE_NEW_PAGES ? freshPage.next : undefined;
+    const last = current.fresh.at(-1);
+    if (last === undefined || current.fresh.length < NEW_CARDS_LIMIT) return undefined;
+    return () => newCardsAfter(store, last, { topicId });
+  };
+
   /** The first cards in the order that still have to be read, if any. */
   const unread = (current: DeckInputs, choices: readonly Choice[]): Unread | undefined => {
     // Sibling groups can fill a page of new cards with few that can be shown, so read on.
-    const page = freshPage ?? current.fresh;
-    const last = page.at(-1);
-    if (
-      current.newCards > 0 &&
-      last !== undefined &&
-      page.length >= NEW_CARDS_LIMIT &&
-      freshPages < MORE_NEW_PAGES &&
-      !choices.some((choice) => choice.reason === 'new' || choice.reason === 'more-new')
-    ) {
+    const noneNew = !choices.some(({ reason }) => reason === 'new' || reason === 'more-new');
+    const readFresh = current.newCards > 0 && noneNew ? moreFresh(current) : undefined;
+    if (readFresh !== undefined) {
       return {
         place: PLACE.new,
-        read: () => newCardsAfter(store, last, { topicId, limit: NEW_CARDS_LIMIT }),
-        keep: (cards) => {
-          freshPage = cards;
+        read: readFresh,
+        keep: (page) => {
+          freshPage = page;
           freshPages += 1;
         },
       };
     }
-    if (aheadPage !== undefined && aheadPage.length < AHEAD_PAGE) return undefined;
-    const after = aheadPage?.at(-1);
+    const readAhead =
+      aheadPage === undefined
+        ? () => cardsAhead(store, options.now(), { topicId })
+        : aheadPage.next;
+    if (readAhead === undefined) return undefined;
     return {
       // Until the first page is read, a list may already hold some of these cards.
       place: aheadPage === undefined ? PLACE.ahead : PLACE['more-new'],
-      read: () => cardsAhead(store, options.now(), { topicId, after }),
-      keep: (cards) => {
-        aheadPage = cards;
+      read: readAhead,
+      keep: (page) => {
+        aheadPage = page;
       },
     };
   };
@@ -259,7 +264,7 @@ export function createDeck(options: DeckOptions): Deck {
           if (missing === undefined) return [];
           const page = await missing.read();
           signal.throwIfAborted();
-          hold(page);
+          hold(page.cards);
           missing.keep(page);
           continue;
         }

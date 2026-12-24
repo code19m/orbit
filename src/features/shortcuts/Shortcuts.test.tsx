@@ -90,7 +90,7 @@ function press(key: string, options: KeyboardEventInit = {}, target: EventTarget
 const field = () => screen.getByRole('textbox', { name: 'Add a word, phrase or question' });
 
 beforeEach(() => {
-  vi.mocked(cardsAhead).mockResolvedValue([]);
+  vi.mocked(cardsAhead).mockResolvedValue({ cards: [], next: undefined });
   vi.mocked(newCardsStream).mockReturnValue((next) => {
     next([]);
     return () => {};

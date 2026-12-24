@@ -32,8 +32,8 @@
 }
 
 /*
- * Sizes. Below 360 px, two large buttons side by side, such as Practise more and Done, keep
- * their whole labels only with the narrower padding: with the wider one they need about 340 px.
+ * Sizes. Below 360 px, two large buttons side by side, such as Forgot and Remembered, leave
+ * little room for their labels, so the padding is narrower there.
  */
 .large {
   min-height: var(--size-button);

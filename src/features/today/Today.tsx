@@ -1,4 +1,5 @@
 import { useNavigate } from '@solidjs/router';
+import type { JSX } from '@solidjs/web';
 import {
   createEffect,
   createMemo,
@@ -71,10 +72,16 @@ function SessionCard() {
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them: without one there, a single card is read to know.
   const noneListed = createMemo(() => order().length === 0);
+  // Goes up when the connection returns, so a read that failed without it is tried again.
+  const connections = createMemo<number>((count = 0) => (app.online() ? count + 1 : count));
   const startable = createMemo((): boolean | Promise<boolean> => {
     if (!noneListed()) return true;
+    connections();
     return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
-      (cards) => cards.length > 0,
+      // The card is left out when it is damaged, but others may follow it.
+      ({ cards, next }) => cards.length > 0 || next !== undefined,
+      // Not known, such as offline: practice can be tried, and says there what is wrong.
+      () => true,
     );
   });
   // New cards wait, but the learner turned them off.
@@ -123,33 +130,57 @@ function SessionCard() {
         </ChipRow>
       </Show>
 
-      <div class={styles.summary} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
-        <Loading fallback={<Skeleton width="60%" height="var(--text-title)" />}>
+      {/* Another topic shows its own numbers, or that they load, never the last topic's. */}
+      <Loading on={topicId()} fallback={<SummarySkeleton />}>
+        <div class={styles.summary} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
           <Show
             when={startable()}
             fallback={<NoCards inTopic={topicId() !== undefined} newCardsOff={newCardsOff()} />}
           >
             <dl class={styles.counts}>
-              <div class={styles.count}>
-                <dt>Due</dt>
-                <dd>{waiting().due}</dd>
-              </div>
-              <div class={styles.count}>
-                <dt>New</dt>
-                <dd>
-                  {waiting().fresh}
-                  {/* The list of new cards is cut: more of them wait. */}
-                  {waiting().fresh > 0 && fresh().length >= NEW_CARDS_LIMIT ? '+' : ''}
-                </dd>
-              </div>
+              <Count label="Due">{waiting().due}</Count>
+              <Count label="New">
+                {waiting().fresh}
+                {/* The list of new cards is cut: more of them wait. */}
+                {waiting().fresh > 0 && fresh().length >= NEW_CARDS_LIMIT ? '+' : ''}
+              </Count>
             </dl>
             <Button block class={styles.start} onClick={start}>
               Start practice
             </Button>
           </Show>
-        </Loading>
-      </div>
+        </div>
+      </Loading>
     </Surface>
+  );
+}
+
+/** One of the numbers on the session card. */
+function Count(props: { label: string; children: JSX.Element }) {
+  return (
+    <div class={styles.count}>
+      <dt>{props.label}</dt>
+      <dd>{props.children}</dd>
+    </div>
+  );
+}
+
+/** The numbers and the button while they load, in their shape, so that nothing moves. */
+function SummarySkeleton() {
+  return (
+    <div class={styles.summary} aria-hidden="true">
+      <dl class={styles.counts}>
+        <For each={['Due', 'New']}>
+          {(label) => (
+            <Count label={label}>
+              {/* As high as the line of the number. */}
+              <Skeleton width="2ch" height="calc(1em * var(--leading-tight))" />
+            </Count>
+          )}
+        </For>
+      </dl>
+      <Skeleton height="var(--size-button)" class={styles.startSkeleton} />
+    </div>
   );
 }
 

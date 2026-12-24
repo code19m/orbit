@@ -59,8 +59,14 @@
   color: var(--color-ink-2);
 }
 
-.start {
+.start,
+.startSkeleton {
   margin-top: var(--space-4);
+}
+
+/* The button's corners, over the placeholder's own. */
+.summary > .startSkeleton {
+  border-radius: var(--radius-lg);
 }
 
 .capture {

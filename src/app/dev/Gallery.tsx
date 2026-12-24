@@ -263,14 +263,14 @@ export default function Gallery() {
           </Disclosure>
           <Surface>
             <EmptyState
-              title="Nothing is due."
+              title="No cards to practise."
               action={
-                <Button variant="secondary" size="medium">
-                  Practise ahead
+                <Button variant="secondary" size="medium" icon="arrow-left">
+                  Back to Today
                 </Button>
               }
             >
-              Practise ahead brings back the cards you are closest to forgetting.
+              Cards you approve in the Inbox appear here.
             </EmptyState>
           </Surface>
         </section>

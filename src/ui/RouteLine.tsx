@@ -1,4 +1,4 @@
-import { createMemo, For } from 'solid-js';
+import { createMemo, For, Show } from 'solid-js';
 import styles from './RouteLine.module.css';
 
 export interface RouteLineProps {
@@ -14,18 +14,23 @@ export interface RouteLineProps {
 
 /** Many stops make the dots small; above this the line stays readable without overlap. */
 const SMALL_STOPS_AFTER = 16;
+/** Above this, small dots would touch on a narrow phone: only the ends and the current stop show. */
+const ALL_STOPS_UP_TO = 20;
 
 /**
  * Orbit's signature: a metro route line. Each card is a stop; the line fills as you ride.
  * Decorative for screen readers, which get `label` instead.
  */
 export function RouteLine(props: RouteLineProps) {
+  const endsOnly = () => props.total > ALL_STOPS_UP_TO;
+  const kindOf = (index: number) => {
+    if (index < props.done) return 'passed';
+    return props.current && index === props.done ? 'current' : 'ahead';
+  };
   const stops = createMemo(() =>
-    Array.from({ length: Math.max(0, props.total) }, (_, index) => {
-      if (index < props.done) return 'passed';
-      if (props.current && index === props.done) return 'current';
-      return 'ahead';
-    }),
+    endsOnly()
+      ? [kindOf(0), kindOf(props.total - 1)]
+      : Array.from({ length: Math.max(0, props.total) }, (_, index) => kindOf(index)),
   );
   const progress = createMemo(() => {
     if (props.total <= 1) return props.done > 0 ? 1 : 0;
@@ -44,6 +49,13 @@ export function RouteLine(props: RouteLineProps) {
           />
         )}
       </For>
+      {/* The current stop between the ends, where the line's fill ends. */}
+      <Show when={endsOnly() && props.current && props.done > 0 && props.done < props.total - 1}>
+        <span
+          class={[styles.stop, styles.current, styles.small, styles.between]}
+          style={{ '--progress': progress() }}
+        />
+      </Show>
     </div>
   );
 }

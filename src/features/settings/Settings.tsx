@@ -3,7 +3,6 @@ import { exportData } from '~/data/export';
 import {
   NEW_CARD_LIMITS,
   RETENTION_RANGE,
-  SESSION_MINUTES,
   type Settings as SettingsValue,
 } from '~/domain/settings';
 import { needsConnection } from '~/features/common';
@@ -24,10 +23,6 @@ const SIGN_OUT_FAILED = 'Could not sign out. Try again in a moment.';
 /** Said once at the top of the page while offline; each group repeats it for screen readers. */
 const OFFLINE = 'No connection. Saving and exporting need the internet.';
 
-const MINUTE_OPTIONS = SESSION_MINUTES.map((minutes) => ({
-  value: String(minutes),
-  label: `${minutes} min`,
-}));
 const NEW_CARD_OPTIONS = NEW_CARD_LIMITS.map((count) => ({
   value: String(count),
   label: String(count),
@@ -104,19 +99,8 @@ function Practice(props: { saver: Saver }) {
       offline={needsConnection('Saving')}
     >
       <SegmentedControl
-        label="Session length"
-        description="About how long one session takes. Due cards come first."
-        options={MINUTE_OPTIONS}
-        value={String(session().minutes)}
-        onChange={(value) => {
-          const minutes = SESSION_MINUTES.find((option) => String(option) === value);
-          if (minutes !== undefined) void props.saver.save('practice', { session: { minutes } });
-        }}
-        disabled={!app.online()}
-      />
-      <SegmentedControl
-        label="New cards per session"
-        description="New cards fill the time that due cards leave. 0 turns them off."
+        label="New cards at once"
+        description="The next new cards come when you know these. 0 turns new cards off."
         options={NEW_CARD_OPTIONS}
         value={String(session().newCards)}
         onChange={(value) => {

@@ -7,7 +7,7 @@ import { LIMITS } from './model';
  * to its default, so a missing or damaged field never blocks the app.
  */
 
-export const SESSION_MINUTES = [5, 10, 20] as const;
+/** How many new cards may be learned at once (learning-model.md §7); 0 turns new cards off. */
 export const NEW_CARD_LIMITS = [0, 5, 10, 20] as const;
 
 /** Lowest and highest memory target the scheduler accepts from Settings. */
@@ -43,13 +43,9 @@ const SettingsSchema = v.object({
     recognize: 0.85,
     master: 0.92,
   })),
-  session: v.fallback(
-    v.object({
-      minutes: v.fallback(v.picklist(SESSION_MINUTES), 10),
-      newCards: v.fallback(v.picklist(NEW_CARD_LIMITS), 10),
-    }),
-    () => ({ minutes: 10 as const, newCards: 10 as const }),
-  ),
+  session: v.fallback(v.object({ newCards: v.fallback(v.picklist(NEW_CARD_LIMITS), 10) }), () => ({
+    newCards: 10 as const,
+  })),
   accent: v.fallback(v.picklist(ACCENTS), 'us'),
   speechRate: v.fallback(
     v.pipe(v.number(), v.minValue(SPEECH_RATE_RANGE.min), v.maxValue(SPEECH_RATE_RANGE.max)),

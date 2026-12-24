@@ -10,13 +10,13 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import { cardsAhead } from '~/data/cards';
+import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { buildPlan, createFreshCards, mixLabel, sizeLabel } from '~/features/practice';
+import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
@@ -36,7 +36,7 @@ function isTyping(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey || event.altKey || ownsKeys(event);
 }
 
-/** Today (screens.md §4): start a session, capture, and see what waits in the Inbox. */
+/** Today (screens.md §4): start practice, capture, and see what waits in the Inbox. */
 export function Today() {
   return (
     <div class={styles.page}>
@@ -54,33 +54,34 @@ function SessionCard() {
   const [topicId, setTopicId] = createSignal<string | undefined>(undefined);
 
   const fresh = createFreshCards(app, topicId);
-  const plan = createMemo(() =>
-    buildPlan({
+  const order = createMemo(() =>
+    orderCards({
       cards: [...app.practice.due(), ...fresh()],
       topicId: topicId(),
       now: app.clock(),
-      session: app.settings().session,
-      estimate: app.practice.estimate(),
+      newCards: app.settings().session.newCards,
       schedulers: app.practice.schedulers(),
     }),
   );
-  const empty = () => plan().cards.length === 0;
-  // New cards wait, but the learner set new cards per session to 0.
+  const waiting = createMemo(() => countWaiting(order()));
+  // Practice also shows cards that are not due yet, so it can start when the learner has any
+  // card. The lists hold only some of them: without one there, a single card is read to know.
+  const noneListed = createMemo(() => order().length === 0);
+  const startable = createMemo((): boolean | Promise<boolean> => {
+    if (!noneListed()) return true;
+    return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
+      (cards) => cards.length > 0,
+    );
+  });
+  // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
-  const href = (ahead: boolean) => {
-    const query = new URLSearchParams();
-    const id = topicId();
-    if (id !== undefined) query.set('topic', id);
-    if (ahead) query.set('ahead', '1');
-    const search = query.toString();
-    return search ? `/practice?${search}` : '/practice';
-  };
 
   const start = () => {
-    if (!empty()) navigate(href(false));
+    const id = topicId();
+    if (startable()) navigate(id === undefined ? '/practice' : `/practice?topic=${id}`);
   };
 
-  // Enter or S starts the session, unless the learner is typing (screens.md §10). Enter on a
+  // Enter or S starts practice, unless the learner is typing (screens.md §10). Enter on a
   // focused button or link is that control's own action.
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || isTyping(event)) return;
@@ -90,12 +91,11 @@ function SessionCard() {
       start();
     }
   };
-  // Listens only while there is a session to start: before the plan is known, a key press
-  // has nothing to start.
+  // Listens only while practice can start: before that is known, a key press starts nothing.
   createEffect(
-    () => !empty(),
-    (startable) => {
-      if (!startable) return;
+    () => startable(),
+    (ready) => {
+      if (!ready) return;
       document.addEventListener('keydown', onKey);
       return () => document.removeEventListener('keydown', onKey);
     },
@@ -118,57 +118,52 @@ function SessionCard() {
         </ChipRow>
       </Show>
 
-      <div class={styles.summary} aria-busy={isPending(() => plan()) ? 'true' : undefined}>
-        <Show
-          when={!empty()}
-          fallback={
-            <Loading fallback={<Skeleton width="60%" height="var(--text-title)" />}>
-              <NothingDue topicId={topicId()} newCardsOff={newCardsOff()} href={href(true)} />
-            </Loading>
-          }
-        >
-          <p class={styles.size}>{sizeLabel(plan())}</p>
-          <p class={styles.mix}>{mixLabel(plan())}</p>
-          <Button block class={styles.start} onClick={start}>
-            Start
-          </Button>
-        </Show>
+      <div class={styles.summary} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
+        <Loading fallback={<Skeleton width="60%" height="var(--text-title)" />}>
+          <Show
+            when={startable()}
+            fallback={<NoCards inTopic={topicId() !== undefined} newCardsOff={newCardsOff()} />}
+          >
+            <dl class={styles.counts}>
+              <div class={styles.count}>
+                <dt>Due</dt>
+                <dd>{waiting().due}</dd>
+              </div>
+              <div class={styles.count}>
+                <dt>New</dt>
+                <dd>
+                  {waiting().fresh}
+                  {/* The list of new cards is cut: more of them wait. */}
+                  {waiting().fresh > 0 && fresh().length >= NEW_CARDS_LIMIT ? '+' : ''}
+                </dd>
+              </div>
+            </dl>
+            <Button block class={styles.start} onClick={start}>
+              Start practice
+            </Button>
+          </Show>
+        </Loading>
       </div>
     </Surface>
   );
 }
 
-/**
- * Nothing to start in the filter. "Practise ahead" when some cards are not due yet; else why
- * not, and a first step. One card is read to know, again when the topic changes.
- */
-function NothingDue(props: { topicId: string | undefined; newCardsOff: boolean; href: string }) {
-  const app = useApp();
-  const anyAhead = createMemo(async () => {
-    // Read before the first await, so that a topic change reads again.
-    const topicId = props.topicId;
-    const cards = await cardsAhead(app.store, app.now(), { topicId, max: 1 });
-    return cards.length > 0;
-  });
+/** Nothing to practise in the filter: why, and a first step. */
+function NoCards(props: { inTopic: boolean; newCardsOff: boolean }) {
   return (
     <Switch>
-      <Match when={anyAhead()}>
-        <p class={styles.title}>Nothing is due.</p>
-        <p class={styles.mix}>Practise ahead reviews the cards you are closest to forgetting.</p>
-        <ButtonLink block variant="secondary" href={props.href} class={styles.start}>
-          Practise ahead
+      <Match when={props.newCardsOff}>
+        <p class={styles.title}>New cards are off.</p>
+        <ButtonLink block variant="secondary" href="/settings" class={styles.start}>
+          Open Settings
         </ButtonLink>
       </Match>
-      <Match when={props.newCardsOff}>
-        <p class={styles.title}>Nothing is due.</p>
-        <p class={styles.mix}>New cards are turned off. You can turn them on in Settings.</p>
-      </Match>
-      <Match when={props.topicId !== undefined}>
+      <Match when={props.inTopic}>
         <p class={styles.title}>No cards in this topic yet.</p>
       </Match>
       <Match when={true}>
         <p class={styles.title}>No cards yet.</p>
-        <p class={styles.mix}>Capture something to learn, then approve its card in the Inbox.</p>
+        <p class={styles.hint}>Capture something to learn, then approve its card in the Inbox.</p>
       </Match>
     </Switch>
   );

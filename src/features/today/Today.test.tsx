@@ -18,7 +18,12 @@ import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
 
-vi.mock('~/data/cards', () => ({ cardsAhead: vi.fn(), newCardsStream: vi.fn() }));
+vi.mock('~/data/cards', () => ({
+  cardsAhead: vi.fn(),
+  newCardsStream: vi.fn(),
+  // A small page, so a test can fill it.
+  NEW_CARDS_LIMIT: 3,
+}));
 vi.mock('~/data/items', () => ({ captureItem: vi.fn(), removeItem: vi.fn() }));
 
 const schedulers = createSchedulers();
@@ -33,7 +38,7 @@ interface Start {
   fresh?: Card[];
   topics?: Topic[];
   settings?: Settings;
-  /** The plan waits for this, as it waits for the scheduler to load. */
+  /** The card waits for this, as it waits for the scheduler to load. */
   loading?: Promise<void>;
 }
 
@@ -68,13 +73,7 @@ function setup(start: Start = {}) {
       showTheme: () => {},
       topics: () => start.topics ?? [],
       inbox,
-      practice: {
-        due,
-        fresh,
-        estimate: () => () => 30,
-        refreshEstimate: () => {},
-        schedulers: loaded,
-      },
+      practice: { due, fresh, schedulers: loaded },
       signOut: async () => {},
     };
     return (
@@ -94,6 +93,13 @@ const press = (key: string, target: EventTarget = document.body, code = '') =>
   target.dispatchEvent(
     new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }),
   );
+const start = () => screen.queryByRole('button', { name: 'Start practice' });
+/** The numbers under the topics, as "Due 2" and "New 1". */
+const counts = () =>
+  [...document.querySelectorAll('dl > div')].map(
+    (count) =>
+      `${count.querySelector('dt')?.textContent} ${count.querySelector('dd')?.textContent}`,
+  );
 
 beforeEach(() => {
   vi.mocked(cardsAhead).mockResolvedValue([]);
@@ -104,11 +110,11 @@ beforeEach(() => {
 });
 
 describe('Today: the session card', () => {
-  it('shows the session size and mix, and Enter or S starts it, not while typing', async () => {
+  it('shows what waits, and Enter or S starts practice, not while typing', async () => {
     const { history } = setup({ due: [card('a'), card('b')], fresh: [card('n', { fresh: true })] });
 
-    expect(await screen.findByText('3 cards · about 2 min')).toBeTruthy();
-    expect(screen.getByText('2 to review, 1 new')).toBeTruthy();
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(counts()).toEqual(['Due 2', 'New 1']);
 
     press('s', field());
     press('Enter', field());
@@ -118,16 +124,16 @@ describe('Today: the session card', () => {
     await vi.waitFor(() => expect(history.get()).toBe('/practice'));
   });
 
-  it('S starts the session on a non-Latin layout too', async () => {
+  it('S starts practice on a non-Latin layout too', async () => {
     const { history } = setup({ due: [card('a')] });
-    expect(await screen.findByText('1 card · about 1 min')).toBeTruthy();
+    await vi.waitFor(() => expect(start()).not.toBeNull());
 
     // A Russian layout: the S key types ы.
     press('ы', document.body, 'KeyS');
     await vi.waitFor(() => expect(history.get()).toBe('/practice'));
   });
 
-  it('ignores a key press while the plan is still loading', async () => {
+  it('ignores a key press while the cards are still loading', async () => {
     const failures: unknown[] = [];
     const onError = (event: ErrorEvent) => failures.push(event.error);
     window.addEventListener('error', onError);
@@ -139,7 +145,7 @@ describe('Today: the session card', () => {
 
     press('s');
     finish();
-    expect(await screen.findByText('1 card · about 1 min')).toBeTruthy();
+    await vi.waitFor(() => expect(start()).not.toBeNull());
     window.removeEventListener('error', onError);
     expect(failures).toEqual([]);
     expect(history.get()).toBe('/');
@@ -148,7 +154,16 @@ describe('Today: the session card', () => {
     await vi.waitFor(() => expect(history.get()).toBe('/practice'));
   });
 
-  it('offers Practise ahead only for the chosen topic', async () => {
+  it('counts one card of a sibling group, and says when more new cards wait than it lists', async () => {
+    setup({
+      due: [card('a', { siblingKey: 'g' }), card('b', { siblingKey: 'g' })],
+      fresh: ['n1', 'n2', 'n3'].map((id) => card(id, { fresh: true })),
+    });
+
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 1', 'New 3+']));
+  });
+
+  it('starts practice at any time, also when no card is due or new', async () => {
     const topics = [
       { id: 't1', name: 'Phrasal verbs', createdAt: NOW },
       { id: 't2', name: 'Networking', createdAt: NOW },
@@ -156,42 +171,47 @@ describe('Today: the session card', () => {
     vi.mocked(cardsAhead).mockImplementation(async (_store, _now, options) =>
       options?.topicId === 't2' ? [] : [card('later', { due: minutes(60 * 24) })],
     );
-    setup({ topics });
+    const { history } = setup({ topics });
 
-    expect(await screen.findByText('Nothing is due.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Practise ahead' }).getAttribute('href')).toBe(
-      '/practice?ahead=1',
-    );
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(counts()).toEqual(['Due 0', 'New 0']);
 
+    // A topic without a card is the one thing that cannot be practised.
     await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
     expect(await screen.findByText('No cards in this topic yet.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Practise ahead' })).toBeNull();
+    expect(start()).toBeNull();
     expect(vi.mocked(cardsAhead)).toHaveBeenLastCalledWith(expect.anything(), NOW, {
       topicId: 't2',
       max: 1,
     });
+    press('s');
+    expect(history.get()).toBe('/');
 
     await userEvent.click(screen.getByRole('button', { name: 'Phrasal verbs' }));
-    expect((await screen.findByRole('link', { name: 'Practise ahead' })).getAttribute('href')).toBe(
-      '/practice?topic=t1&ahead=1',
-    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Start practice' }));
+    await vi.waitFor(() => expect(history.get()).toBe('/practice?topic=t1'));
   });
 
-  it('explains an empty session: no cards yet, or new cards turned off', async () => {
-    const off = {
-      ...DEFAULT_SETTINGS,
-      session: { ...DEFAULT_SETTINGS.session, newCards: 0 as const },
-    };
+  it('reads no card to know whether practice can start while one is listed', async () => {
+    setup({ due: [card('a')] });
+
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(cardsAhead).not.toHaveBeenCalled();
+  });
+
+  it('says why there is nothing to practise, with a way on', async () => {
+    const off = { ...DEFAULT_SETTINGS, session: { newCards: 0 as const } };
     const { setSettings } = setup({ fresh: [card('n', { fresh: true })], settings: off });
 
-    expect(
-      await screen.findByText('New cards are turned off. You can turn them on in Settings.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('New cards are off.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Settings' }).getAttribute('href')).toBe(
+      '/settings',
+    );
     press('s');
     expect(screen.queryByText('Practice screen')).toBeNull();
 
     setSettings(DEFAULT_SETTINGS);
-    expect(await screen.findByText('1 card · about 1 min')).toBeTruthy();
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 1']));
   });
 
   it('starts a first-time learner with a next step', async () => {

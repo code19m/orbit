@@ -1,15 +1,13 @@
-import { type Accessor, createMemo, createSignal } from 'solid-js';
+import { type Accessor, createMemo } from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import type { Services } from '~/data/firebase';
 import { itemsStream } from '~/data/items';
 import { live } from '~/data/live';
-import { recentReviews } from '~/data/reviews';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
 import { topicsStream } from '~/data/topics';
-import { createEstimator } from '~/domain/estimate';
 import { createSchedulers } from '~/domain/scheduler';
 import type { AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
@@ -36,7 +34,6 @@ export function createAppServices(input: ServicesInput): AppServices {
 
   // The due-card listener's horizon is fixed when it starts, so it starts again each day.
   const horizon = createMemo(() => endOfDay(clock()).getTime());
-  const [reviewed, setReviewed] = createSignal(0);
 
   return {
     account: input.account,
@@ -53,11 +50,6 @@ export function createAppServices(input: ServicesInput): AppServices {
     practice: {
       due: live(() => dueCardsStream(store, new Date(horizon()))),
       fresh: live(() => newCardsStream(store)),
-      estimate: createMemo(async () => {
-        reviewed();
-        return createEstimator(await recentReviews(store));
-      }),
-      refreshEstimate: () => setReviewed((count) => count + 1),
       schedulers: createMemo(async () => {
         const schedulers = createSchedulers();
         await schedulers.ready();

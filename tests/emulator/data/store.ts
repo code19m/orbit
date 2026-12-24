@@ -2,6 +2,7 @@ import {
   type Firestore,
   getDocFromServer,
   getDocsFromServer,
+  orderBy,
   query,
   where,
   writeBatch,
@@ -9,8 +10,8 @@ import {
 import { beforeEach } from 'vitest';
 import { readDoc } from '~/data/convert';
 import type { Source } from '~/data/live';
-import { type Card, parseCard, parseItem } from '~/data/schemas';
-import { cardsRef, itemRef, topicRef, topicsRef, type UserStore } from '~/data/store';
+import { type Card, parseCard, parseItem, parseReview } from '~/data/schemas';
+import { cardsRef, itemRef, reviewsRef, topicRef, topicsRef, type UserStore } from '~/data/store';
 import type { Template } from '~/domain/model';
 import { createSchedulers } from '~/domain/scheduler';
 import { allowlist, useRulesEnv } from '../env';
@@ -87,4 +88,10 @@ export async function storedCards(store: UserStore, itemId: string) {
   return Object.fromEntries(cards.map((card) => [card.template, card])) as Partial<
     Record<Template, Card>
   >;
+}
+
+/** The learner's stored review log, oldest first. */
+export async function storedReviews(store: UserStore) {
+  const snapshot = await getDocsFromServer(query(reviewsRef(store), orderBy('reviewedAt')));
+  return snapshot.docs.flatMap((review) => readDoc(review, parseReview) ?? []);
 }

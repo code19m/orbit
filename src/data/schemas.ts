@@ -139,12 +139,11 @@ export function parseCard(cardId: string, data: unknown): Card | null {
   return fields.success ? { ...fields.output, id: cardId } : null;
 }
 
-/** The view of a card that session planning needs. */
+/** The view of a card that practice needs to order it. */
 export function toSessionCard(card: Card): SessionCard {
   return {
     id: card.id,
     kind: card.kind,
-    template: card.template,
     siblingKey: card.siblingKey,
     topicIds: card.topicIds,
     suspended: card.suspended,

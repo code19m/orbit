@@ -12,7 +12,7 @@ export const minutes = (m: number) => new Date(NOW.getTime() + m * 60_000);
  */
 export function card(
   id: string,
-  change: { due?: Date; fresh?: boolean; topicIds?: string[] } = {},
+  change: { due?: Date; fresh?: boolean; topicIds?: string[]; siblingKey?: string } = {},
 ) {
   const fresh = change.fresh ?? false;
   const fsrs: Schedule = {
@@ -33,7 +33,7 @@ export function card(
     itemId: id,
     template: 'recognize',
     kind: 'vocab',
-    siblingKey: id,
+    siblingKey: change.siblingKey ?? id,
     topicIds: change.topicIds ?? [],
     suspended: false,
     retention: 0.85,

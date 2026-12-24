@@ -25,7 +25,6 @@ import {
   newReviewId,
   ReviewedElsewhereError,
   type ReviewInput,
-  recentReviews,
   recordReview,
 } from '~/data/reviews';
 import type { Card } from '~/data/schemas';
@@ -51,7 +50,7 @@ import {
   topic as storedTopic,
   vocabContent,
 } from '../fixtures';
-import { nextValue, storedCards, storedItem, useStore } from './store';
+import { nextValue, storedCards, storedItem, storedReviews, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -112,7 +111,7 @@ describe('reviews', () => {
       rotation: 1,
       fsrs: { reps: 1, dueAt: schedule.dueAt },
     });
-    expect(await recentReviews(store())).toMatchObject([
+    expect(await storedReviews(store())).toMatchObject([
       {
         id: input.reviewId,
         cardId: card.id,
@@ -154,12 +153,12 @@ describe('reviews', () => {
       rotation: 1,
       fsrs: { reps: 1, dueAt: first.schedule.dueAt, lastReviewAt: later(1) },
     });
-    expect(await recentReviews(store())).toHaveLength(1);
+    expect(await storedReviews(store())).toHaveLength(1);
 
     // With the card as stored now, the grade is saved.
     const now = (await storedCards(store(), card.itemId)).recognize as Card;
     await recordReview(store(), review(now, { rating: Rating.Forgot }), scheduler, later(3));
-    expect(await recentReviews(store())).toHaveLength(2);
+    expect(await storedReviews(store())).toHaveLength(2);
   });
 
   it('writes nothing when a device whose clock is behind reviewed the card meanwhile', async () => {
@@ -178,7 +177,7 @@ describe('reviews', () => {
     await expect(
       recordReview(store(), review(read, { rating: Rating.Forgot }), scheduler, later(11)),
     ).rejects.toBeInstanceOf(ReviewedElsewhereError);
-    expect(await recentReviews(store())).toHaveLength(2);
+    expect(await storedReviews(store())).toHaveLength(2);
   });
 
   it('stores a grade once when it is saved again after a lost answer', async () => {
@@ -195,7 +194,7 @@ describe('reviews', () => {
       rating: Rating.Remembered,
       schedule: saved.schedule,
     });
-    expect(await recentReviews(store())).toHaveLength(1);
+    expect(await storedReviews(store())).toHaveLength(1);
     expect((await storedCards(store(), card.itemId)).recognize).toMatchObject({
       retention: card.retention,
       rotation: 1,
@@ -217,7 +216,7 @@ describe('reviews', () => {
     expect(await recordReview(store(), again, scheduler, later(2))).toMatchObject({
       rating: Rating.Remembered,
     });
-    expect(await recentReviews(store())).toHaveLength(1);
+    expect(await storedReviews(store())).toHaveLength(1);
   });
 
   it('writes nothing for a card that is gone or damaged, and says so', async () => {
@@ -234,7 +233,7 @@ describe('reviews', () => {
         recordReview(store(), review(unreadable), scheduler, later(1)),
       ).rejects.toBeInstanceOf(CardUnavailableError);
     }
-    expect(await recentReviews(store())).toEqual([]);
+    expect(await storedReviews(store())).toEqual([]);
     // Damaged data is reported once, by the read; a deleted card is not damaged.
     expect(consoleError).toHaveBeenCalledOnce();
     expect(consoleError).toHaveBeenCalledWith(expect.stringContaining(`cards/${card.id}`));
@@ -282,6 +281,36 @@ describe('reviews', () => {
     ]);
     expect(ids(await cardsAhead(store(), NOW, { topicId: 't1', max: 1 }))).toEqual(['c-recognize']);
     expect(await cardsAhead(store(), NOW, { topicId: 't2' })).toEqual([]);
+  });
+
+  it('reads cards ahead page by page, also when several are due at the same time', async () => {
+    const ahead = (itemId: string, minutes: number) =>
+      storedCard({
+        itemId,
+        siblingKey: itemId,
+        fsrs: schedule({ state: 2, dueAt: later(minutes) }),
+      });
+    await seed({
+      'cards/d-recognize': ahead('d', 10),
+      'cards/a-recognize': ahead('a', 20),
+      'cards/b-recognize': ahead('b', 20),
+      'cards/c-recognize': ahead('c', 20),
+      'cards/e-recognize': ahead('e', 30),
+    });
+
+    const pages: string[][] = [];
+    let after: Card | undefined;
+    do {
+      const page = await cardsAhead(store(), NOW, { after, max: 2 });
+      after = page.at(-1);
+      pages.push(ids(page));
+    } while (after !== undefined);
+    expect(pages).toEqual([
+      ['d-recognize', 'a-recognize'],
+      ['b-recognize', 'c-recognize'],
+      ['e-recognize'],
+      [],
+    ]);
   });
 
   it('reads cards ahead from the server when asked, so offline it fails instead', async () => {
@@ -553,11 +582,15 @@ describe('topics', () => {
 describe('settings and export', () => {
   it('starts from the defaults and changes only what was named', async () => {
     expect(await nextValue(settingsStream(store()))).toEqual(DEFAULT_SETTINGS);
-    await updateSettings(store(), { session: { newCards: 5 } }, NOW);
-    await updateSettings(store(), { session: { minutes: 20 }, accent: 'uk' }, NOW);
+    await updateSettings(store(), { retention: { recognize: 0.9 } }, NOW);
+    await updateSettings(store(), { retention: { master: 0.95 }, accent: 'uk' }, NOW);
     expect(
       await nextValue(settingsStream(store()), (settings) => settings.accent === 'uk'),
-    ).toMatchObject({ session: { minutes: 20, newCards: 5 }, accent: 'uk', theme: 'system' });
+    ).toMatchObject({
+      retention: { recognize: 0.9, master: 0.95 },
+      accent: 'uk',
+      theme: 'system',
+    });
   });
 
   it('keeps a stored group when a change names none of its fields', async () => {
@@ -565,7 +598,7 @@ describe('settings and export', () => {
     await updateSettings(store(), { session: {}, theme: 'dark' }, later(1));
     expect(
       await nextValue(settingsStream(store()), (settings) => settings.theme === 'dark'),
-    ).toMatchObject({ session: { minutes: 10, newCards: 5 } });
+    ).toMatchObject({ session: { newCards: 5 } });
   });
 
   it('writes nothing for a change that names no field', async () => {

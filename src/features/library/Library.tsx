@@ -18,6 +18,7 @@ import {
 import type { LibraryPage, LibraryStatus } from '~/data/items';
 import { type Card, type Item, itemContent } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
+import { topicFilters } from '~/domain/topics';
 import { Gloss, KIND_LABELS, KindTile, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -118,10 +119,8 @@ export function Library() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const filters = createMemo((): Filters => {
     const current = address();
-    // A topic deleted meanwhile filters nothing out.
-    const topic = app.topics().some((known) => known.id === current.topic)
-      ? current.topic
-      : undefined;
+    // A topic that is not offered, such as one deleted meanwhile, filters nothing out.
+    const topic = topicFilters(app.topics()).find(({ id }) => id === current.topic)?.id;
     return { ...current, topic, q: query() };
   });
   // Only another state is another list. A memo: each search is a new `filters` object.
@@ -295,6 +294,7 @@ function FilterPanel(props: {
   onClear: () => void;
 }) {
   const app = useApp();
+  const topics = () => topicFilters(app.topics());
   return (
     <section
       id={props.id}
@@ -325,9 +325,9 @@ function FilterPanel(props: {
           )}
         </For>
       </FilterGroup>
-      <Show when={app.topics().length > 0}>
+      <Show when={topics().length > 0}>
         <FilterGroup title="Topic">
-          <For each={app.topics()} keyed={(topic) => topic.id}>
+          <For each={topics()} keyed={(topic) => topic.id}>
             {(topic) => (
               <FilterChip
                 name="topic"

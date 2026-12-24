@@ -1,4 +1,3 @@
-import { doc, setDoc, writeBatch } from 'firebase/firestore';
 import { describe, expect, it, vi } from 'vitest';
 import { itemsCardsStream } from '~/data/cards';
 import {
@@ -8,30 +7,15 @@ import {
   discardItem,
   itemStream,
   libraryStream,
-  setTopics,
 } from '~/data/items';
-import { topicRef } from '~/data/store';
 import type { VocabContent } from '~/domain/content';
-import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedItem, storedTopics, storeTopics, useStore } from './store';
+import { nextValue, useStore } from './store';
 
-const { env, store, schedulers } = useStore();
+const { store, schedulers, seed } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
-
-/** Stores documents under users/alice as earlier valid writes would have, rules off. */
-async function seed(docs: Record<string, Record<string, unknown>>) {
-  await env().withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore();
-    const batch = writeBatch(db);
-    for (const [path, data] of Object.entries(docs)) {
-      batch.set(doc(db, `users/alice/${path}`), data);
-    }
-    await batch.commit();
-  });
-}
 
 /** Items `a1`, `a2`… created one minute apart, so the last one is the newest. */
 async function seedItems(count: number, change: Record<string, unknown> = {}, prefix = 'a') {
@@ -153,66 +137,5 @@ describe('cards of several items', () => {
     const many = Array.from({ length: 31 }, (_, n) => `i${n}`);
     expect(() => itemsCardsStream(store(), many)).toThrow(RangeError);
     expect(() => itemsCardsStream(store(), many.slice(0, 30))).not.toThrow();
-  });
-});
-
-describe('topics of a Library item', () => {
-  it('creates new topics with the change, and uses a known topic of the same name', async () => {
-    const id = await approvedItem('regard', NOW);
-    await setDoc(topicRef(store(), 'work'), { name: 'Work', createdAt: NOW });
-    const known = [{ id: 'work', name: 'Work', createdAt: NOW }];
-    await setTopics(store(), id, [], retention, schedulers, later(1), {
-      // "Café" twice: with "e" plus a combining accent, as voice input may bring it, and as "é".
-      names: ['Phrasal  verbs', 'WORK', 'Café', 'café'],
-      known,
-    });
-
-    const topics = await storedTopics(store());
-    expect(topics.map((topic) => topic.name)).toEqual(['Café', 'Phrasal verbs', 'Work']);
-    const created = (name: string) => topics.find((topic) => topic.name === name)?.id;
-    expect((await storedItem(store(), id))?.topicIds).toEqual([
-      created('Phrasal verbs'),
-      'work',
-      created('Café'),
-    ]);
-  });
-
-  it('treats names that differ only in their apostrophe as one topic', async () => {
-    const id = await approvedItem('til', NOW);
-    await setDoc(topicRef(store(), 'uz'), { name: 'O‘zbek', createdAt: NOW });
-    await setTopics(store(), id, [], retention, schedulers, later(1), {
-      names: ["o'zbek", 'Oʻzbek tili', 'O’zbek tili'],
-      known: [{ id: 'uz', name: 'O‘zbek', createdAt: NOW }],
-    });
-
-    const topics = await storedTopics(store());
-    expect(topics).toHaveLength(2);
-    // A new name keeps the apostrophe it was typed with.
-    const created = topics.find((topic) => topic.name === 'Oʻzbek tili')?.id;
-    expect(created).toBeDefined();
-    expect((await storedItem(store(), id))?.topicIds).toEqual(['uz', created]);
-  });
-
-  it('creates no topic beyond the limit', async () => {
-    const id = await approvedItem('regard', NOW);
-    const own = Array.from({ length: LIMITS.topicsPerItem }, (_, n) => `t${n}`);
-    await storeTopics(store(), own);
-    await setTopics(store(), id, own, retention, schedulers, later(1), {
-      names: ['One too many'],
-      known: [],
-    });
-    expect(await storedTopics(store())).toHaveLength(own.length);
-    expect((await storedItem(store(), id))?.topicIds).toEqual(own);
-  });
-
-  it('gives a discarded item new topics too', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    await discardItem(store(), id, later(1));
-    await setTopics(store(), id, [], retention, schedulers, later(2), {
-      names: ['Travel'],
-      known: [],
-    });
-    const [travel] = await storedTopics(store());
-    expect((await storedItem(store(), id))?.topicIds).toEqual([travel?.id]);
   });
 });

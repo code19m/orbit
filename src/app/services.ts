@@ -3,7 +3,7 @@ import type { AiClient } from '~/ai/client';
 import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import type { Services } from '~/data/firebase';
-import { itemsStream } from '~/data/items';
+import { inboxStream } from '~/data/items';
 import { live } from '~/data/live';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
@@ -46,7 +46,7 @@ export function createAppServices(input: ServicesInput): AppServices {
     settings: live(() => settingsStream(store)),
     showTheme: input.showTheme,
     topics: live(() => topicsStream(store)),
-    inbox: live(() => itemsStream(store, 'inbox')),
+    inbox: live(() => inboxStream(store)),
     practice: {
       due: live(() => dueCardsStream(store, new Date(horizon()))),
       fresh: live(() => newCardsStream(store)),

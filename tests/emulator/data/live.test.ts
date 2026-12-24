@@ -1,6 +1,6 @@
 import { disableNetwork, enableNetwork, type Firestore, onSnapshot } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
-import { captureItem, itemStream, itemsStream } from '~/data/items';
+import { captureItem, inboxStream, itemStream } from '~/data/items';
 import type { Source } from '~/data/live';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { type UserStore, userRef } from '~/data/store';
@@ -43,24 +43,24 @@ describe('list listeners', () => {
     // On the laptop, another listener keeps one of the two items in the local cache.
     const held = await follow(itemStream(store(), first));
     try {
-      const inbox = await nextValue(itemsStream(store(), 'inbox'));
-      expect(inbox.map((item) => item.id)).toEqual([second, first]);
+      const inbox = await nextValue(inboxStream(store()));
+      expect(inbox.map((item) => item.id)).toEqual([first, second]);
     } finally {
       held.stop();
     }
   });
 
   it('pass on a new list only when documents change, not when a write is confirmed', async () => {
-    const inbox = await follow(itemsStream(store(), 'inbox'));
+    const inbox = await follow(inboxStream(store()));
     const ids = () => inbox.values.map((items) => items.map((item) => item.id));
     const first = await capture('regard', NOW);
     const second = await capture('regardless', later(1));
-    await until(() => ids().at(-1)?.[0] === second);
+    await until(() => ids().at(-1)?.at(-1) === second);
     // A later write gives a metadata-only snapshot for the second one time to arrive.
     const third = await capture('put off', later(2));
-    await until(() => ids().at(-1)?.[0] === third);
+    await until(() => ids().at(-1)?.at(-1) === third);
     inbox.stop();
-    expect(ids()).toEqual([[], [first], [second, first], [third, second, first]]);
+    expect(ids()).toEqual([[], [first], [first, second], [first, second, third]]);
   });
 });
 

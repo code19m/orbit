@@ -34,7 +34,9 @@ An ADR records one decision that is expensive to reverse: the context, the choic
 | [0014](0014-native-select.md) | Use the browser's own select for long lists (amends 0010) | Accepted |
 | [0015](0015-library-search-follows-every-item.md) | Library search follows every item of a state while it needs it (amends 0008) | Accepted |
 | [0016](0016-first-grade-wins.md) | Keep the first grade when two devices grade the same card (amends 0008) | Accepted |
-| [0017](0017-memory-target-applies-from-next-review.md) | Apply a changed memory target from each card's next review (amends 0007) | Accepted |
+| [0017](0017-memory-target-applies-from-next-review.md) | Apply a changed memory target from each card's next review (amends 0007) | Accepted, amended by 0018 |
+| [0018](0018-practice-without-a-length.md) | Practise without a session length, and pace new cards instead (amends 0017) | Accepted |
+| [0019](0019-topics-from-one-list.md) | Take topics from the learner's list only, and keep every word in English | Accepted |
 
 ## Template
 

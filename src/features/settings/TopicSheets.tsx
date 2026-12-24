@@ -2,12 +2,15 @@ import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack }
 import type { Topic } from '~/data/schemas';
 import { countTopicItems, renameTopic, TopicDeletedError } from '~/data/topics';
 import { LIMITS } from '~/domain/model';
-import { tidyTopicName, topicKey } from '~/domain/topics';
+import { tidyTopicName, topicNamed } from '~/domain/topics';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Button, Sheet, Skeleton, showToast } from '~/ui';
 import styles from './TopicSheets.module.css';
+
+/** Why a name is refused: another topic has it. */
+export const alreadyATopic = (name: string) => `You already have the topic ${name}.`;
 
 const items = (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`;
 
@@ -43,7 +46,7 @@ export function RenameTopicSheet(props: RenameTopicSheetProps) {
     (typed) => (props.open ? untrack(() => props.topic?.name ?? '') : (typed ?? '')),
     { ownedWrite: true },
   );
-  // The name of the topic that already has the chosen name.
+  // Why the chosen name is refused.
   const [taken, setTaken] = createSignal<string | undefined>(
     (refused) => (props.open ? undefined : refused),
     { ownedWrite: true },
@@ -65,10 +68,10 @@ export function RenameTopicSheet(props: RenameTopicSheetProps) {
       props.onOpenChange(false);
       return;
     }
-    const key = topicKey(clean);
-    const other = app.topics().find((each) => each.id !== topic.id && topicKey(each.name) === key);
+    const others = app.topics().filter((each) => each.id !== topic.id);
+    const other = topicNamed(others, clean);
     if (other) {
-      setTaken(other.name);
+      setTaken(alreadyATopic(other.name));
       field?.focus();
       return;
     }
@@ -123,7 +126,7 @@ export function RenameTopicSheet(props: RenameTopicSheetProps) {
             setName(value);
             setTaken(undefined);
           }}
-          error={taken() === undefined ? undefined : `You already have the topic ${taken()}.`}
+          error={taken()}
           ref={(node) => {
             field = node;
           }}

@@ -34,9 +34,9 @@ export interface AppServices {
    * saving; `undefined` shows the stored theme again. The app applies one theme at a time.
    */
   showTheme: (theme: Settings['theme'] | undefined) => void;
-  /** Topics by name. */
+  /** The learner's list of topics: English first, then the others by name. */
   topics: Accessor<Topic[]>;
-  /** Inbox items, newest first. */
+  /** Inbox items, oldest first. */
   inbox: Accessor<Item[]>;
   practice: PracticeData;
   signOut: () => Promise<void>;

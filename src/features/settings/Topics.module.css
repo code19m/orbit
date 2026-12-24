@@ -1,4 +1,4 @@
-/* Topics in Settings (screens.md §9): one row per topic, with Rename and Delete. */
+/* Topics in Settings (screens.md §9): one row per topic, then a field for a new one. */
 
 .list {
   display: flex;
@@ -25,9 +25,26 @@
   font-weight: var(--weight-medium);
 }
 
-.empty {
+.holds {
+  flex-shrink: 0;
   font-size: var(--text-small);
   color: var(--color-ink-2);
+}
+
+.add {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.field {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Lines up with the 48 px field next to it. */
+.addButton {
+  min-height: var(--size-control);
 }
 
 .skeleton {

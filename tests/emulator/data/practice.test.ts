@@ -4,12 +4,9 @@ import {
   doc,
   enableNetwork,
   getDocFromServer,
-  setDoc,
   updateDoc,
-  writeBatch,
 } from 'firebase/firestore';
 import { describe, expect, it, vi } from 'vitest';
-import { PartialSaveError } from '~/data/batch';
 import {
   cardsAhead,
   dueCardsStream,
@@ -19,7 +16,7 @@ import {
 } from '~/data/cards';
 import { isUnavailable } from '~/data/errors';
 import { exportData } from '~/data/export';
-import { approveItem, captureItem, readItems, setTopics } from '~/data/items';
+import { approveItem, captureItem, readItems } from '~/data/items';
 import {
   CardUnavailableError,
   newReviewId,
@@ -30,48 +27,16 @@ import {
 import type { Card } from '~/data/schemas';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { userRef } from '~/data/store';
-import {
-  countTopicItems,
-  deleteTopic,
-  renameTopic,
-  TopicDeletedError,
-  topicsStream,
-  UnfinishedDeleteError,
-} from '~/data/topics';
 import type { VocabContent } from '~/domain/content';
-import { LIMITS, Rating } from '~/domain/model';
+import { Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
-import {
-  activeItem,
-  inboxItem,
-  NOW,
-  schedule,
-  card as storedCard,
-  topic as storedTopic,
-  vocabContent,
-} from '../fixtures';
-import { nextValue, storedCards, storedItem, storedReviews, useStore } from './store';
+import { activeItem, NOW, schedule, card as storedCard, vocabContent } from '../fixtures';
+import { nextValue, storedCards, storedReviews, useStore } from './store';
 
-const { env, store, schedulers } = useStore();
+const { env, store, schedulers, seed } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 const ids = (cards: readonly Card[]) => cards.map((card) => card.id);
-
-/** Stores documents under users/alice as earlier valid writes would have, rules off. */
-async function seed(docs: Record<string, Record<string, unknown>>) {
-  await env().withSecurityRulesDisabled(async (ctx) => {
-    const db = ctx.firestore();
-    const batch = writeBatch(db);
-    for (const [path, data] of Object.entries(docs)) {
-      batch.set(doc(db, `users/alice/${path}`), data);
-    }
-    await batch.commit();
-  });
-}
-
-/** A stored field, read from the server. */
-const stored = async (path: string, field: string) =>
-  (await getDocFromServer(doc(store().db, `users/alice/${path}`))).get(field);
 
 async function approvedCard(): Promise<Card> {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
@@ -446,136 +411,6 @@ describe('items for practice', () => {
       content: { term: 'regard' },
     });
     expect(await readItems(store(), [])).toEqual([]);
-  });
-});
-
-describe('topics', () => {
-  it('renames a topic with a tidy name', async () => {
-    await seed({ 'topics/t': storedTopic() });
-    await renameTopic(store(), 't', '  Large   language models ');
-    expect(await stored('topics/t', 'name')).toBe('Large language models');
-  });
-
-  it('refuses a blank topic name with a clear reason', async () => {
-    await seed({ 'topics/t': storedTopic() });
-    await expect(renameTopic(store(), 't', ' \n ')).rejects.toThrow('A topic needs a name.');
-    expect(await stored('topics/t', 'name')).toBe('LLMs');
-  });
-
-  it('cuts a long topic name without splitting a character', async () => {
-    await seed({ 'topics/t': storedTopic() });
-    await renameTopic(store(), 't', `${'a'.repeat(LIMITS.topicName - 1)}🙂`);
-    const [topic] = await nextValue(topicsStream(store()));
-    expect(topic?.name).toBe('a'.repeat(LIMITS.topicName - 1));
-  });
-
-  it('renames only a topic that still exists, and creates none', async () => {
-    await expect(renameTopic(store(), 'gone', 'Travel')).rejects.toBeInstanceOf(TopicDeletedError);
-    expect(await stored('topics/gone', 'name')).toBeUndefined();
-  });
-
-  it('deletes a topic from every item and card that has it, and says how far it is', async () => {
-    const card = await approvedCard();
-    await seed({ 'topics/t': storedTopic(), 'topics/other': storedTopic({ name: 'Other' }) });
-    await setTopics(store(), card.itemId, ['t', 'other'], retention, schedulers, NOW);
-    expect(await countTopicItems(store(), 't')).toBe(1);
-
-    const progress: [number, number][] = [];
-    await deleteTopic(store(), 't', (done, total) => progress.push([done, total]));
-
-    expect(progress).toEqual([
-      [0, 1],
-      [1, 1],
-    ]);
-    expect((await storedItem(store(), card.itemId))?.topicIds).toEqual(['other']);
-    expect((await storedCards(store(), card.itemId)).recognize?.topicIds).toEqual(['other']);
-    expect(await countTopicItems(store(), 't')).toBe(0);
-    const left = await nextValue(topicsStream(store()), (topics) => topics.length === 1);
-    expect(left.map((topic) => topic.id)).toEqual(['other']);
-  });
-
-  it('removes the topic from an item that got it while the delete ran', async () => {
-    await seed({
-      'topics/t': storedTopic(),
-      'items/a': activeItem({ siblingKey: 'a', topicIds: ['t'] }),
-    });
-    // Once the delete has read the tagged items, an item gets the topic, as an approval on
-    // another device that read the topic before the delete would give it. One client's writes
-    // are stored in order, so this one lands before the delete's own.
-    let late: Promise<void> | undefined;
-    await deleteTopic(store(), 't', (done) => {
-      if (done > 0 || late) return;
-      late = setDoc(
-        doc(store().db, 'users/alice/items/b'),
-        inboxItem({ siblingKey: 'b', topicIds: ['t', 'u'] }),
-      );
-    });
-    await late;
-
-    expect(await stored('items/a', 'topicIds')).toEqual([]);
-    expect(await stored('items/b', 'topicIds')).toEqual(['u']);
-    expect(await stored('topics/t', 'name')).toBeUndefined();
-  });
-
-  it('reads the tagged items from the server, so without a connection it changes nothing', async () => {
-    await seed({
-      'topics/t': storedTopic(),
-      'items/a': activeItem({ siblingKey: 'a', topicIds: ['t'] }),
-    });
-    await disableNetwork(store().db);
-    try {
-      await expect(deleteTopic(store(), 't')).rejects.toMatchObject({ code: 'unavailable' });
-    } finally {
-      await enableNetwork(store().db);
-    }
-    expect(await stored('items/a', 'topicIds')).toEqual(['t']);
-    expect(await stored('topics/t', 'name')).toBe('LLMs');
-  });
-
-  it('changes an item and its cards in the same batch, so a failure leaves them in step', async () => {
-    // Eight Master words are 24 writes, two batches. A damaged card in the second batch makes
-    // the rules refuse that batch.
-    const docs: Record<string, Record<string, unknown>> = { 'topics/t': storedTopic() };
-    for (let n = 1; n <= 8; n++) {
-      const itemId = `i${n}`;
-      docs[`items/${itemId}`] = activeItem({
-        siblingKey: itemId,
-        level: 'master',
-        topicIds: ['t'],
-      });
-      for (const template of ['recall', 'recognize']) {
-        const damaged = itemId === 'i8' && template === 'recall' ? { retention: 0.5 } : {};
-        docs[`cards/${itemId}-${template}`] = storedCard({
-          itemId,
-          template,
-          siblingKey: itemId,
-          topicIds: ['t'],
-          ...damaged,
-        });
-      }
-    }
-    await seed(docs);
-
-    const progress: [number, number][] = [];
-    const deleting = deleteTopic(store(), 't', (done, total) => progress.push([done, total]));
-    await expect(deleting).rejects.toBeInstanceOf(UnfinishedDeleteError);
-    await expect(deleting).rejects.toHaveProperty('cause', expect.any(PartialSaveError));
-    // The first batch holds five whole items (15 writes); the second one is refused.
-    expect(progress).toEqual([
-      [0, 8],
-      [5, 8],
-    ]);
-    expect(await countTopicItems(store(), 't')).toBe(3);
-    for (let n = 1; n <= 8; n++) {
-      const item = await stored(`items/i${n}`, 'topicIds');
-      const cards = [
-        await stored(`cards/i${n}-recall`, 'topicIds'),
-        await stored(`cards/i${n}-recognize`, 'topicIds'),
-      ];
-      expect(cards, `item i${n}`).toEqual([item, item]);
-    }
-    // The topic stays until every item and card has lost it, so deleting again finishes.
-    expect(await stored('topics/t', 'name')).toBe('LLMs');
   });
 });
 

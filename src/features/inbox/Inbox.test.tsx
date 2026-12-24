@@ -23,6 +23,7 @@ import type { Proposal } from '~/domain/content';
 import { type Draft, LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
@@ -52,11 +53,20 @@ beforeAll(() => schedulers.ready());
 const STORE = {} as UserStore;
 /** The AI calls this screen makes; each test says what they return. */
 const AI = { ask: vi.fn<AiClient['ask']>(), refine: vi.fn<AiClient['refine']>() };
-const TOPICS: Topic[] = [{ id: 't-work', name: 'Work', createdAt: NOW }];
+const TOPICS: Topic[] = [ENGLISH, { id: 'list-work', name: 'Work' }];
 
-const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master', topics: ['Words'] };
+const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master' };
 
-/** An Inbox item; `age` minutes old, so a list of them is newest first. */
+/** The draft of a question that the AI suggests these topics for, by name. */
+const questionAbout = (...topics: string[]): Proposal => ({
+  kind: 'question',
+  content: QUESTION,
+  level: 'recognize',
+  topics,
+  split: undefined,
+});
+
+/** An Inbox item. */
 function item(id: string, draft: Partial<Draft> = {}, change: Partial<Item> = {}): Item {
   return {
     id,
@@ -170,19 +180,18 @@ async function openMenu() {
   return screen.findByRole('menu');
 }
 
-/** Adds a topic through the New topic sheet, typing `typed` into its field. */
-async function addTopic(typed: string) {
-  await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
-  const sheet = await screen.findByRole('dialog', { name: 'New topic' });
-  const name = within(sheet).getByRole('textbox', { name: 'Name' });
-  // The sheet opens in its field, not on Close.
-  await vi.waitFor(() => expect(document.activeElement).toBe(name));
-  await userEvent.keyboard(`${typed}{Enter}`);
-  await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-}
-
 const pressed = (topic: string) =>
   screen.getByRole('button', { name: topic }).getAttribute('aria-pressed');
+/** The topics on offer, in order, or null when there is no choice of topics. */
+const offeredTopics = () => {
+  const row = screen.queryByRole('group', { name: 'Topics' });
+  return (
+    row &&
+    within(row)
+      .getAllByRole('button')
+      .map((chip) => chip.textContent)
+  );
+};
 
 /** What the screen's hidden live region says, apart from what is on screen anyway. */
 const announced = () =>
@@ -341,7 +350,7 @@ describe('Inbox list', () => {
 });
 
 describe('Inbox item: reading', () => {
-  it('shows the capture, the draft as a card, and the AI’s level and topics chosen', async () => {
+  it('shows the capture, the draft as a card, and the AI’s level chosen', async () => {
     const context = { sentence: 'Her notes were meticulous.', source: 'https://example.com/a' };
     setup({ inbox: [ready('a', { context })], path: '/inbox/a' });
 
@@ -358,9 +367,19 @@ describe('Inbox item: reading', () => {
         description: /Master: you also practise recalling the word from its meaning\.$/,
       }),
     ).toBeTruthy();
-    // The suggested topic is new and pressed; the learner's own topic is offered.
-    expect(screen.getByRole('button', { name: 'Words' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe('false');
+    // A word is always English: there is no topic to choose.
+    expect(offeredTopics()).toBeNull();
+  });
+
+  it('offers a question the topics on the learner’s list and no other, the suggested ones first', async () => {
+    const topics = [...TOPICS, { id: 'list-song', name: 'Qoʻshiq' }];
+    // Written with another apostrophe, and one that is not on the list.
+    const proposal = questionAbout("qo'shiq", 'Made up');
+    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a', topics });
+    await approveButton();
+
+    expect(offeredTopics()).toEqual(['Qoʻshiq', 'English', 'Work']);
+    expect(['Qoʻshiq', 'English', 'Work'].map(pressed)).toEqual(['true', 'false', 'false']);
   });
 
   it('shows the draft being written, and a failed draft with its reason and Try again', async () => {
@@ -441,25 +460,19 @@ describe('Inbox item: reading', () => {
 });
 
 describe('Inbox item: approving', () => {
-  it('approves the draft on screen with the chosen level and topics', async () => {
+  it('approves the draft on screen with the chosen level', async () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Work' }));
-    await addTopic('Phrasal  verbs');
-    expect(pressed('Phrasal verbs')).toBe('true');
-
     await userEvent.click(await approveButton());
 
-    // New topics go by name: they are created with the approval, in its transaction.
     expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
       STORE,
       'a',
       {
         approved: { kind: 'vocab', content: VOCAB },
         level: 'recognize',
-        topicIds: ['t-work'],
-        newTopics: { names: ['Words', 'Phrasal verbs'], known: TOPICS },
+        topicIds: [],
         revision: 3,
       },
       DEFAULT_SETTINGS.retention,
@@ -468,57 +481,20 @@ describe('Inbox item: approving', () => {
     );
   });
 
-  it('picks the learner’s topic for a name with another apostrophe', async () => {
-    const topics = [
-      ...TOPICS,
-      { id: 't-uz', name: "O'zbek", createdAt: NOW },
-      { id: 't-song', name: 'Qoʻshiq', createdAt: NOW },
-    ];
-    // The AI suggests a topic of theirs, written with another apostrophe.
-    const proposal: Proposal = { ...PROPOSAL, topics: ['Words', "qo'shiq"] };
-    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a', topics });
+  it('approves a question with the topics chosen from the list', async () => {
+    const inbox = [ready('a', {}, questionAbout('Work'))];
+    setup({ inbox, path: '/inbox/a' });
     await approveButton();
-    expect(pressed('Qoʻshiq')).toBe('true');
 
-    await addTopic('o‘zbek');
-    expect(screen.getAllByRole('button', { name: /zbek|shiq/i })).toHaveLength(2);
-    expect(pressed("O'zbek")).toBe('true');
+    await userEvent.click(screen.getByRole('button', { name: 'Work' }));
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect([pressed('Work'), pressed('English')]).toEqual(['false', 'true']);
     await userEvent.click(await approveButton());
 
     expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
       STORE,
       'a',
-      expect.objectContaining({
-        topicIds: ['t-song', 't-uz'],
-        newTopics: { names: ['Words'], known: topics },
-      }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
-  });
-
-  it('picks the first of the learner’s topics that share a name', async () => {
-    const topics = [
-      ...TOPICS,
-      { id: 't-first', name: 'Travel', createdAt: NOW },
-      { id: 't-second', name: 'travel', createdAt: NOW },
-    ];
-    const proposal: Proposal = { ...PROPOSAL, topics: ['TRAVEL'] };
-    setup({ inbox: [ready('a', {}, proposal)], path: '/inbox/a', topics });
-    await approveButton();
-    // One chip, named as the first, as the topics repository finds it (data/topics.ts).
-    expect(screen.getAllByRole('button', { name: /^travel$/i })).toHaveLength(1);
-    expect(pressed('Travel')).toBe('true');
-    await userEvent.click(await approveButton());
-
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({
-        topicIds: ['t-first'],
-        newTopics: { names: [], known: topics },
-      }),
+      expect.objectContaining({ topicIds: [ENGLISH.id] }),
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,
@@ -563,35 +539,43 @@ describe('Inbox item: approving', () => {
     expect(history.get()).toBe('/inbox');
   });
 
-  it('follows a new draft’s suggestions, and keeps the topics the learner typed', async () => {
-    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
-    await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Work' }));
-    await addTopic('Phrasal verbs');
+  it('leaves the learner on the screen they opened while the approval was saved', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
 
-    // Another device drafted again; the new draft suggests another topic, at Master.
-    const next: Proposal = { ...PROPOSAL, topics: ['Adjectives'] };
-    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
+    await userEvent.click(await approveButton());
+    history.set({ value: '/inbox' });
+    await screen.findByRole('list', { name: 'Inbox items' });
+    snapshot([ready('b')]);
+    saving.settle();
+    // Time to go to the next item, if it did.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(history.get()).toBe('/inbox');
+  });
+
+  it('follows a new draft’s suggestions', async () => {
+    const { snapshot } = setup({ inbox: [ready('a', {}, questionAbout())], path: '/inbox/a' });
+    await userEvent.click(await screen.findByRole('radio', { name: 'Master' }));
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+
+    // Another device drafted again; the new draft suggests another topic, at Recognize.
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: questionAbout('Work') })]);
 
     expect(
       await findShown('This item changed on another device. Check the new draft.'),
     ).toBeTruthy();
-    expect((screen.getByRole('radio', { name: 'Master' }) as HTMLInputElement).checked).toBe(true);
-    expect(pressed('Adjectives')).toBe('true');
-    expect(pressed('Work')).toBe('false');
-    expect(pressed('Phrasal verbs')).toBe('true');
-    expect(screen.queryByRole('button', { name: 'Words' })).toBeNull();
+    expect((screen.getByRole('radio', { name: 'Recognize' }) as HTMLInputElement).checked).toBe(
+      true,
+    );
+    expect([pressed('Work'), pressed('English')]).toEqual(['true', 'false']);
 
     await userEvent.click(await approveButton());
     expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
       STORE,
       'a',
-      expect.objectContaining({
-        level: 'master',
-        topicIds: [],
-        newTopics: { names: ['Adjectives', 'Phrasal verbs'], known: TOPICS },
-        revision: 4,
-      }),
+      expect.objectContaining({ level: 'recognize', topicIds: ['list-work'], revision: 4 }),
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,
@@ -599,15 +583,16 @@ describe('Inbox item: approving', () => {
   });
 
   it('keeps focus on a topic when an Inbox update brings new objects', async () => {
+    const question = ready('a', {}, questionAbout());
     const { snapshot } = setup({
-      inbox: [ready('a'), item('b', { state: 'pending' })],
+      inbox: [question, item('b', { state: 'pending' })],
       path: '/inbox/a',
     });
     const work = await screen.findByRole('button', { name: 'Work' });
     work.focus();
 
     // Another item's draft moves on: the listener sends every item as a new object.
-    snapshot([ready('a'), item('b', { state: 'generating' })]);
+    snapshot([{ ...question }, item('b', { state: 'generating' })]);
 
     expect(document.activeElement).toBe(work);
   });
@@ -623,14 +608,12 @@ describe('Inbox item: approving', () => {
     await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1));
   });
 
-  it('approves with ⌘ or Ctrl+Enter, but not with Enter or from a sheet', async () => {
+  it('approves with ⌘ or Ctrl+Enter, but not with Enter or from the menu', async () => {
     const { snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
     await approveButton();
 
     pressKey('Enter');
-    await userEvent.click(screen.getByRole('button', { name: 'New topic' }));
-    const field = within(await screen.findByRole('dialog')).getByRole('textbox', { name: 'Name' });
-    pressKey('Enter', { ctrlKey: true }, field);
+    pressKey('Enter', { ctrlKey: true }, await openMenu());
     expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
 
     await userEvent.keyboard('{Escape}');
@@ -656,14 +639,7 @@ describe('Inbox item: approving', () => {
     ).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
 
-    const question: Proposal = {
-      kind: 'question',
-      content: QUESTION,
-      level: 'recognize',
-      topics: [],
-      split: undefined,
-    };
-    snapshot([item('a', { state: 'ready', revision: 4, proposal: question })]);
+    snapshot([item('a', { state: 'ready', revision: 4, proposal: questionAbout() })]);
     expect(await screen.findByRole('heading', { name: QUESTION.question })).toBeTruthy();
 
     await userEvent.click(await approveButton());
@@ -1098,13 +1074,7 @@ describe('Inbox item: writing the card yourself', () => {
   const checked = (name: string) =>
     (screen.getByRole('radio', { name }) as HTMLInputElement).checked;
   /** The AI's draft of the question, when an automatic attempt succeeds after all. */
-  const theirs: Proposal = {
-    kind: 'question',
-    content: QUESTION,
-    level: 'master',
-    topics: ['APIs'],
-    split: undefined,
-  };
+  const theirs: Proposal = { ...questionAbout('Work'), level: 'master' };
   /** A question the AI could not draft, with no automatic attempt left. */
   const failedQuestion = (draft: Partial<Draft> = {}) =>
     item(
@@ -1268,13 +1238,13 @@ describe('Inbox item: writing the card yourself', () => {
     expect(field('Key point 1').value).toBe(point);
     // The AI's level and topics belong to its card.
     expect(checked('Recognize')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'APIs' })).toBeNull();
+    expect(pressed('Work')).toBe('false');
 
     await user.click(screen.getByRole('button', { name: "Use the AI's card" }));
     expect(screen.getByText("This is the AI's card. Your card is kept.")).toBeTruthy();
     expect(screen.getByText(QUESTION.keyPoints[1] as string)).toBeTruthy();
     expect(checked('Master')).toBe(true);
-    expect(pressed('APIs')).toBe('true');
+    expect(pressed('Work')).toBe('true');
     // Switching is not news: screen readers heard of the AI's card once, when it came.
     expect(announced()).toEqual(['The AI has written a card too.']);
 
@@ -1310,8 +1280,7 @@ describe('Inbox item: writing the card yourself', () => {
       expect.objectContaining({
         approved: { kind: 'question', content: QUESTION },
         level: 'master',
-        topicIds: [],
-        newTopics: { names: ['APIs'], known: TOPICS },
+        topicIds: ['list-work'],
         revision: 3,
       }),
       DEFAULT_SETTINGS.retention,
@@ -1457,9 +1426,8 @@ describe('Inbox item: Ask the AI', () => {
       {
         languages: DEFAULT_SETTINGS.translationLanguages,
         aboutMe: DEFAULT_SETTINGS.aboutMe,
-        proposal: { ...PROPOSAL, split: undefined },
+        proposal: PROPOSAL,
         request: 'More',
-        topics: ['Work'],
       },
       { signal: expect.any(AbortSignal) },
     );
@@ -1548,12 +1516,7 @@ describe('Inbox item: Ask the AI', () => {
   it('refuses a change that comes back as another kind of card', async () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
     const user = userEvent.setup();
-    AI.refine.mockResolvedValue({
-      ...PROPOSAL,
-      kind: 'question',
-      content: QUESTION,
-      split: undefined,
-    });
+    AI.refine.mockResolvedValue(questionAbout());
 
     await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'Shorter');
     await user.click(screen.getByRole('button', { name: 'Change the card' }));

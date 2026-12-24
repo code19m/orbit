@@ -53,6 +53,26 @@ describe('scheduler', () => {
     expect(lapse.dueAt).toEqual(new Date(learned.dueAt.getTime() + 10 * MINUTE));
   });
 
+  it('counts an early review for the time that passed, and never against the learner', async () => {
+    // What practice without a limit rests on (learning-model.md §5, ADR 0018). Stability, as
+    // the intervals are fuzzed.
+    const scheduler = await createSchedulers().get(0.92);
+    for (const reviews of [2, 3, 5]) {
+      const learned = await reviewed(0.92, Array(reviews).fill(Rating.Remembered));
+      const last = (learned.lastReviewAt as Date).getTime();
+      const [atOnce, early, halfway, onTime] = [0, 0.1, 0.5, 1].map((part) => {
+        const now = new Date(last + part * (learned.dueAt.getTime() - last));
+        return scheduler.review(learned, 'card-1', Rating.Remembered, now).schedule.stability;
+      }) as [number, number, number, number];
+
+      expect(atOnce).toBeCloseTo(learned.stability, 0);
+      expect(atOnce).toBeGreaterThanOrEqual(learned.stability);
+      expect(early).toBeGreaterThan(atOnce);
+      expect(halfway).toBeGreaterThan(early);
+      expect(onTime).toBeGreaterThan(halfway);
+    }
+  });
+
   it('schedules a higher memory target sooner', async () => {
     const grades = [Rating.Remembered, Rating.Remembered, Rating.Remembered];
     const master = await reviewed(0.95, grades);

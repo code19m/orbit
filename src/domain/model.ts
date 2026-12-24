@@ -35,6 +35,8 @@ export const LIMITS = {
   contextSource: 500,
   /** The reason stored with a failed draft. */
   draftError: 500,
+  /** On the learner's list. It goes to the AI with every draft, as the only names to choose. */
+  topics: 20,
   topicsPerItem: 10,
   topicName: 40,
   aboutMe: 500,

@@ -51,6 +51,7 @@ export const LIST_LIMITS = {
   prompts: { min: 1, max: 10 },
   keyPoints: { min: 1, max: 8 },
   split: { min: 0, max: 6 },
+  suggestedTopics: { min: 0, max: 3 },
 } as const;
 
 const MAX = TEXT_LIMITS;
@@ -221,17 +222,20 @@ export const CONTENT_SCHEMAS = {
 export type Content = VocabContent | GrammarContent | QuestionContent;
 
 const level = v.pipe(v.string(), v.trim(), v.toLowerCase(), v.picklist(LEVELS));
-const topics = list(text(LIMITS.topicName), { min: 0, max: 3 });
 
-/** The AI's draft: the detected kind, its content, a suggested level and topics. */
+/** The AI's draft: the detected kind, its content and a suggested level. */
 export const ProposalSchema = v.variant('kind', [
-  v.object({ kind: v.literal('vocab'), content: VocabContentSchema, level, topics }),
-  v.object({ kind: v.literal('grammar'), content: GrammarContentSchema, level, topics }),
+  v.object({ kind: v.literal('vocab'), content: VocabContentSchema, level }),
+  v.object({ kind: v.literal('grammar'), content: GrammarContentSchema, level }),
   v.object({
     kind: v.literal('question'),
     content: QuestionContentSchema,
     level,
-    topics,
+    /**
+     * Names of topics from the learner's list. The list may have changed since, so the Inbox
+     * looks each one up. Words and grammar are always English, so they have none here.
+     */
+    topics: list(text(LIMITS.topicName), SIZE.suggestedTopics),
     /** Set when the question asks several things: one question per part. */
     split: v.pipe(
       list(text(MAX.question), SIZE.split),

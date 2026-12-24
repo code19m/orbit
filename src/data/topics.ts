@@ -1,28 +1,43 @@
 import {
   arrayRemove,
+  arrayUnion,
   type DocumentReference,
+  type DocumentSnapshot,
   deleteDoc,
   doc,
   getCountFromServer,
   getDocsFromServer,
   orderBy,
+  type QuerySnapshot,
   query,
   runTransaction,
+  setDoc,
   type Transaction,
+  type UpdateData,
   type WriteBatch,
   where,
 } from 'firebase/firestore';
 import { LIMITS } from '~/domain/model';
 import { cutText } from '~/domain/text';
-import { tidyTopicName, topicKey } from '~/domain/topics';
+import { ENGLISH, isListedTopic, listedTopicId, tidyTopicName, topicKey } from '~/domain/topics';
 import { writeInBatches } from './batch';
-import { queryStream, type Source } from './live';
+import { parseDocs, type Source, snapshotStream } from './live';
 import { parseTopic, type Topic } from './schemas';
 import { cardsRef, itemsRef, topicRef, topicsRef, type UserStore } from './store';
 
-/** All topics, by name. */
+const byName = (store: UserStore) => query(topicsRef(store), orderBy('name'));
+
+/**
+ * The learner's list of topics: English, then the topics they added, by name. English is there
+ * before it is stored, and under its own name whatever is stored.
+ */
 export function topicsStream(store: UserStore): Source<Topic[]> {
-  return queryStream(query(topicsRef(store), orderBy('name')), parseTopic);
+  return snapshotStream(byName(store), (snapshot) => [
+    ENGLISH,
+    ...parseDocs(snapshot.docs, parseTopic).filter(
+      (topic) => topic.id !== ENGLISH.id && isListedTopic(topic.id),
+    ),
+  ]);
 }
 
 /** A topic name tidied (domain/topics.ts), cut to the limit. Fails for a blank name. */
@@ -32,47 +47,32 @@ function topicName(name: string): string {
   return clean;
 }
 
-/** The topic with this name, ignoring case, Unicode form and the kind of apostrophe. */
-function findTopic(topics: readonly Topic[], name: string): Topic | undefined {
-  const key = topicKey(name);
-  return topics.find((topic) => topicKey(topic.name) === key);
+/**
+ * Adds a topic to the learner's list, its name tidied and cut to the limit. Fails for a blank
+ * name. Settings refuses a name another topic has (screens.md §9) before it calls this.
+ */
+export async function addTopic(store: UserStore, name: string, now: Date): Promise<void> {
+  const id = listedTopicId(doc(topicsRef(store)).id);
+  await setDoc(topicRef(store, id), { name: topicName(name), createdAt: now });
 }
 
 /**
- * Topic ids for an item, inside the caller's transaction. `ids` are topics the learner chose;
- * `names` are topics by name, such as the AI's suggestions or a name the learner typed. A name
- * uses the known topic with the same name, as {@link findTopic} finds it, or becomes a new
- * topic with an id made on this device, written only if the transaction commits.
- *
- * Both come from the list on screen, which may be old, so every topic they name is read in
- * the transaction: a chosen topic that was deleted is dropped, and a name whose topic was
- * deleted becomes a new topic. When a topic is deleted after this read, the commit fails and
- * Firestore runs the transaction again, so an item never gets the id of a deleted topic
- * ({@link deleteTopic}). Call it after the transaction's other reads, before its writes.
- * Fails for a blank name.
+ * The topics that are still on the list. They come from a screen or a stored item, which may be
+ * old, so they are read here, inside the caller's transaction. When one is deleted after this
+ * read, the commit fails and Firestore runs the transaction again, so an item never gets the id
+ * of a deleted topic ({@link deleteTopic}). Call it after the transaction's other reads, before
+ * its writes.
  */
-export async function topicIdsIn(
+export async function stillListed(
   tx: Transaction,
   store: UserStore,
-  chosen: { ids: readonly string[]; names: readonly string[]; known: readonly Topic[] },
-  now: Date,
+  topicIds: readonly string[],
 ): Promise<string[]> {
-  const names = chosen.names.map(topicName);
-  const matched = names.flatMap((name) => findTopic(chosen.known, name)?.id ?? []);
-  const named = [...new Set([...chosen.ids, ...matched])];
-  const read = await Promise.all(named.map((id) => tx.get(topicRef(store, id))));
-  const stored = new Set(named.filter((_, index) => read[index]?.exists()));
-  // Writes from here.
-  const topics = chosen.known.filter((topic) => stored.has(topic.id));
-  const fromNames = names.map((name) => {
-    const existing = findTopic(topics, name);
-    if (existing) return existing.id;
-    const ref = doc(topicsRef(store));
-    tx.set(ref, { name, createdAt: now });
-    topics.push({ id: ref.id, name, createdAt: now });
-    return ref.id;
-  });
-  return [...chosen.ids.filter((id) => stored.has(id)), ...fromNames];
+  const listed = topicIds.filter(isListedTopic);
+  const there = await Promise.all(
+    listed.map(async (id) => id === ENGLISH.id || (await tx.get(topicRef(store, id))).exists()),
+  );
+  return listed.filter((_, index) => there[index]);
 }
 
 /** The topic is no longer stored: it was deleted, for example on another device. */
@@ -84,7 +84,7 @@ export class TopicDeletedError extends Error {
 }
 
 /**
- * Gives a topic a new name, tidied and cut as a new topic's name is. Fails for a blank name,
+ * Gives a topic a new name, tidied and cut as an added topic's name is. Fails for a blank name,
  * and with {@link TopicDeletedError} when the topic is gone; nothing is written then.
  * Settings refuses a name another topic has (screens.md §9) before it calls this.
  */
@@ -118,9 +118,23 @@ export class UnfinishedDeleteError extends Error {
   }
 }
 
+/** Each item with its cards (at most two), for changes that must land together. */
+function withCards(items: QuerySnapshot, cards: QuerySnapshot): DocumentSnapshot[][] {
+  const byItem = new Map<string, DocumentSnapshot[]>();
+  const add = (itemId: string, doc: DocumentSnapshot) => {
+    byItem.set(itemId, [...(byItem.get(itemId) ?? []), doc]);
+  };
+  for (const item of items.docs) add(item.id, item);
+  for (const card of cards.docs) {
+    const itemId: unknown = card.get('itemId');
+    add(typeof itemId === 'string' ? itemId : card.id, card);
+  }
+  return [...byItem.values()];
+}
+
 /**
- * The items and cards that have the topic, each item with its cards (at most two). Read from
- * the server: without a connection, the cache would answer with whatever it holds.
+ * The items and cards that have the topic, each item with its cards. Read from the server:
+ * without a connection, the cache would answer with whatever it holds.
  */
 async function taggedGroups(store: UserStore, topicId: string): Promise<DocumentReference[][]> {
   const tagged = taggedWith(topicId);
@@ -128,16 +142,7 @@ async function taggedGroups(store: UserStore, topicId: string): Promise<Document
     getDocsFromServer(query(itemsRef(store), tagged)),
     getDocsFromServer(query(cardsRef(store), tagged)),
   ]);
-  const byItem = new Map<string, DocumentReference[]>();
-  const add = (itemId: string, ref: DocumentReference) => {
-    byItem.set(itemId, [...(byItem.get(itemId) ?? []), ref]);
-  };
-  for (const item of items.docs) add(item.id, item.ref);
-  for (const card of cards.docs) {
-    const itemId: unknown = card.get('itemId');
-    add(typeof itemId === 'string' ? itemId : card.id, card.ref);
-  }
-  return [...byItem.values()];
+  return withCards(items, cards).map((group) => group.map((doc) => doc.ref));
 }
 
 /**
@@ -150,7 +155,7 @@ async function taggedGroups(store: UserStore, topicId: string): Promise<Document
  *
  * Another device may give an item the topic after the tagged items were read: an approval
  * that read the topic before it was deleted. Once the topic is deleted, no transaction can
- * give it again ({@link topicIdsIn}), so the delete then looks once more and removes it from
+ * give it again ({@link stillListed}), so the delete then looks once more and removes it from
  * those items too (architecture.md §3, large writes).
  *
  * `onProgress` hears how many of the tagged items have lost the topic: once they are known,
@@ -183,4 +188,78 @@ export async function deleteTopic(
     // The topic is deleted, as asked, and cannot be deleted again. An id left behind names no
     // topic, so no screen shows it, and the item drops it when its topics next change.
   }
+}
+
+// The move to one list (ADR 0019) ----------------------------------------------------------
+
+/**
+ * True while topics from before the list are stored, so {@link moveToTopicList} has work to
+ * do: at the first start, and after an earlier version of the app, still open on another
+ * device, made a topic. It follows the same query as {@link topicsStream}, which costs no reads.
+ */
+export function oldTopicsStream(store: UserStore): Source<boolean> {
+  return snapshotStream(byName(store), ({ docs }) => {
+    const ids = docs.map((topic) => topic.id);
+    return !ids.includes(ENGLISH.id) || !ids.every(isListedTopic);
+  });
+}
+
+/** One change of a stored item or card. */
+interface Change {
+  ref: DocumentReference;
+  data: UpdateData<{ topicIds: string[] }>;
+}
+
+/**
+ * What an item or a card changes to match the list: an approved word or grammar rule gets
+ * English and nothing else, and a question loses what is not on the list. `oldEnglish` are
+ * topics an earlier version made with that very name: a question that had one keeps English.
+ */
+function toList(doc: DocumentSnapshot, oldEnglish: ReadonlySet<unknown>): Change[] {
+  const stored: unknown = doc.get('topicIds');
+  const ids: unknown[] = Array.isArray(stored) ? stored : [];
+  const kind: unknown = doc.get('kind');
+  // A capture gets its topic when it is approved. A card has no such field: its item was.
+  const approved = doc.get('approvedAt') !== null;
+  if (approved && (kind === 'vocab' || kind === 'grammar')) {
+    if (ids.length === 1 && ids[0] === ENGLISH.id) return [];
+    return [{ ref: doc.ref, data: { topicIds: [ENGLISH.id] } }];
+  }
+  const lost = ids.filter((id) => typeof id !== 'string' || !isListedTopic(id));
+  if (lost.length === 0) return [];
+  const changes: Change[] = [{ ref: doc.ref, data: { topicIds: arrayRemove(...lost) } }];
+  if (lost.some((id) => oldEnglish.has(id))) {
+    changes.push({ ref: doc.ref, data: { topicIds: arrayUnion(ENGLISH.id) } });
+  }
+  return changes;
+}
+
+/**
+ * Moves what earlier versions stored to the list: every item and its cards (`toList`), then the
+ * topics that are not on it are deleted. English itself is stored last, so a move that was cut
+ * short starts again and finishes. Moving again changes nothing more.
+ *
+ * It reads every item and card once. Each change is right whatever else was written meanwhile:
+ * a word is English in any case, and a question only loses what is not on the list. So a change
+ * the learner makes while it runs is kept.
+ */
+export async function moveToTopicList(store: UserStore, now: Date): Promise<void> {
+  const [topics, items, cards] = await Promise.all([
+    getDocsFromServer(topicsRef(store)),
+    getDocsFromServer(itemsRef(store)),
+    getDocsFromServer(cardsRef(store)),
+  ]);
+  const old = topics.docs.filter((topic) => !isListedTopic(topic.id));
+  const english = topicKey(ENGLISH.name);
+  const oldEnglish = new Set(
+    old.filter((topic) => topicKey(String(topic.get('name'))) === english).map(({ id }) => id),
+  );
+
+  const groups = withCards(items, cards).map((group) =>
+    group.flatMap((doc) => toList(doc, oldEnglish)),
+  );
+  await writeInBatches(store, groups, (batch, { ref, data }) => batch.update(ref, data));
+  const deletes = old.map((topic) => [topic.ref]);
+  await writeInBatches(store, deletes, (batch, ref) => batch.delete(ref));
+  await setDoc(topicRef(store, ENGLISH.id), { name: ENGLISH.name, createdAt: now });
 }

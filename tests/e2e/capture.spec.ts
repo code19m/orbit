@@ -54,10 +54,12 @@ test.describe('the capture sheet', () => {
     await expect(sheet).toBeHidden();
     await expect(toast(page, 'Saved 3 items. The AI is drafting the cards.')).toBeVisible();
     await goTo(page, 'Inbox');
-    await expect(inboxList(page).getByRole('link')).toHaveCount(3);
-    for (const text of ['ubiquitous', 'ephemeral', 'resilient']) {
-      await expect(inboxRow(page, text)).toBeVisible();
-    }
+    // As they were pasted.
+    await expect(inboxList(page).getByRole('link')).toHaveText([
+      /^ubiquitous/,
+      /^ephemeral/,
+      /^resilient/,
+    ]);
   });
 });
 

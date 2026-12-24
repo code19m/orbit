@@ -17,9 +17,16 @@ describe('the fake AI client', () => {
       const proposal = await fake.draft({ ...learner, text, kind, topics: ['Words'] });
 
       expect(proposal.kind).toBe(expected);
-      expect(proposal.topics).toEqual(['Words']);
     },
   );
+
+  it('suggests the topics from the list that a question names', async () => {
+    const topics = ['English', 'B-trees'];
+    const draft = (text: string) => fake.draft({ ...learner, text, kind: 'question', topics });
+
+    expect(await draft('Why are b-trees wide?')).toMatchObject({ topics: ['B-trees'] });
+    expect(await draft('What is a heap?')).toMatchObject({ topics: [] });
+  });
 
   it('fails a text marked [fail], so error states can be tested', async () => {
     const error = await fake
@@ -32,12 +39,7 @@ describe('the fake AI client', () => {
   it('keeps the kind and content when it refines', async () => {
     const proposal = await fake.draft({ ...learner, text: 'regardless', kind: null, topics: [] });
 
-    const refined = await fake.refine({
-      ...learner,
-      proposal,
-      request: 'More examples',
-      topics: [],
-    });
+    const refined = await fake.refine({ ...learner, proposal, request: 'More examples' });
 
     expect(refined.kind).toBe('vocab');
     expect(refined.content).toMatchObject({

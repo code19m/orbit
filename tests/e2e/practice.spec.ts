@@ -24,12 +24,12 @@ import { expect, expectAccessible, settle, test } from './support/fixtures';
 test('a captured word, rule and question are approved, then practised to the summary', async ({
   signedIn: page,
 }) => {
-  await quickCapture(page, 'serendipity');
-  await quickCapture(page, 'present perfect tense');
   await quickCapture(page, 'why is the sky blue?');
+  await quickCapture(page, 'present perfect tense');
+  await quickCapture(page, 'serendipity');
   await goTo(page, 'Inbox');
   await inboxRow(page, 'why is the sky blue?').click();
-  // Approve opens the item below, so they are approved newest first, and practised in that order.
+  // Approve opens the item below, so they are approved oldest first, and practised in that order.
   for (const title of ['why is the sky blue?', 'present perfect tense', 'serendipity']) {
     await expect(draftCard(page, title)).toBeVisible();
     await page.getByRole('button', { name: 'Approve' }).click();

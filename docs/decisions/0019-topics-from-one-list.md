@@ -34,6 +34,6 @@ The owner asked for one topic for English words, a strict list the AI can only c
 - Approving a word takes one decision less, and the topic filter stays short enough to use. With English alone on the list there is nothing to choose between, so the filters do not show.
 - **The move cannot be undone.** Old topics and what they were attached to are gone after the first start with this version. *Export all data* before the update keeps a copy.
 - The move reads each item, card and topic once, and writes only what changes. It runs at most once per start of the app.
-- An earlier version of the app that is still open on another device can store data the old way after the move: a topic of its own, or a word without a topic. So every start looks for both, which reads one document more, and moves them too.
+- An earlier version of the app that is still open on another device can store data the old way after the move: a topic of its own, or a word without a topic. So every start looks for both, which reads one document more, and moves them too. One case stays: a word that such a version gives another topic of the new list. It gets English the next time its level or status changes.
 - The list goes to the AI with every draft of a question, which is one reason for the limit of 20. Gemini may refuse a schema that is too complex (architecture.md §5).
 - Another study language would need its own fixed topic, next to English (`lang` on the item).

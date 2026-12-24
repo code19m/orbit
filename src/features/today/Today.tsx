@@ -84,11 +84,8 @@ function PracticePanel() {
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them.
   const noneListed = createMemo(() => order().length === 0);
-  // Goes up when the connection returns, so a read that failed without it is tried again.
-  const connections = createMemo<number>((count = 0) => (app.online() ? count + 1 : count));
   const startable = createMemo((): boolean | Promise<boolean> => {
     if (!noneListed()) return true;
-    connections();
     return hasCards(app, topicId());
   });
   // New cards wait, but the learner turned them off.

@@ -1,4 +1,5 @@
 import { RadioGroup } from '@kobalte/core/radio-group';
+import type { JSX } from '@solidjs/web';
 import { createSignal, For, Show } from 'solid-js';
 import { LabelRow } from './LabelRow';
 import styles from './SegmentedControl.module.css';
@@ -12,8 +13,8 @@ export interface SegmentedControlProps<T extends string> {
   label: string;
   /** Hide the label visually; it stays the group's accessible name. */
   hideLabel?: boolean | undefined;
-  /** Help behind an info button beside the label. */
-  hint?: string | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   /** A line under the control: why it waits, for example. */
   description?: string | undefined;
   options: readonly SegmentOption<T>[];
@@ -57,12 +58,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       }}
       disabled={props.disabled ?? false}
     >
-      <LabelRow
-        label={props.label}
-        hint={props.hint}
-        hidden={props.hideLabel}
-        class={styles.labelRow}
-      >
+      <LabelRow hint={props.hint} hidden={props.hideLabel} class={styles.labelRow}>
         <RadioGroup.Label class={styles.label}>{props.label}</RadioGroup.Label>
       </LabelRow>
       <div

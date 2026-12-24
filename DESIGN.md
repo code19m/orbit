@@ -301,6 +301,8 @@ A list of things to open (`Rows`, `Row`), one full-width link each, at least 72 
 
 Help behind a small info button, beside the label or the title it explains. One or two short sentences in a navy bubble, at most 17 rem wide. It opens on a press, not on hover, so it works the same by touch, mouse and keyboard; Escape, a press outside or moving on closes it. The button is named "About" and the label ("About Accent"), and the text is its description, so a screen reader reads it without opening anything. Use it for what a learner may want to know once. What they must know to go on, such as why a button waits, stays on the screen.
 
+A control takes it as an element (`hint={<Hint about="Accent" text="…" />}`), so a control without one does not load the code that places the bubble. The capture sheet has none for that reason: it opens from every screen, so signed-out learners load it too (architecture.md §9, the sign-in gate's budget).
+
 ### Inputs / Fields
 
 - **Style:** white, 12 px corners, 48 px tall, 1 px hairline inset.

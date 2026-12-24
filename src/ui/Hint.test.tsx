@@ -13,13 +13,13 @@ const bubble = () => screen.queryByRole('dialog', { name: 'About Accent' });
 
 describe('Hint', () => {
   it('waits behind its button, which a screen reader hears with the text', () => {
-    renderTest(() => <Hint label="About Accent" text={TEXT} />);
+    renderTest(() => <Hint about="Accent" text={TEXT} />);
     expect(bubble()).toBeNull();
     expect(screen.getByRole('button', { name: 'About Accent', description: TEXT })).toBeTruthy();
   });
 
   it('opens and closes from the keyboard, with focus on its button all the time', async () => {
-    renderTest(() => <Hint label="About Accent" text={TEXT} />);
+    renderTest(() => <Hint about="Accent" text={TEXT} />);
     const user = userEvent.setup();
 
     await user.tab();
@@ -35,7 +35,7 @@ describe('Hint', () => {
   it('closes on a press beside it', async () => {
     renderTest(() => (
       <>
-        <Hint label="About Accent" text={TEXT} />
+        <Hint about="Accent" text={TEXT} />
         <p>Elsewhere</p>
       </>
     ));
@@ -51,7 +51,7 @@ describe('Hint', () => {
     renderTest(() => (
       <SegmentedControl
         label="Accent"
-        hint={TEXT}
+        hint={<Hint about="Accent" text={TEXT} />}
         options={[
           { value: 'us', label: 'US' },
           { value: 'uk', label: 'UK' },
@@ -68,7 +68,7 @@ describe('Hint', () => {
     const [open, setOpen] = createSignal(true);
     renderTest(() => (
       <Sheet open={open()} onOpenChange={setOpen} title="Capture">
-        <Hint label="About Accent" text={TEXT} />
+        <Hint about="Accent" text={TEXT} />
       </Sheet>
     ));
     const user = userEvent.setup();

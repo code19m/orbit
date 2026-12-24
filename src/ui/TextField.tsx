@@ -10,8 +10,6 @@ export interface TextFieldProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string | undefined;
-  /** Help behind an info button beside the label. */
-  hint?: string | undefined;
   description?: string | undefined;
   /** Shown below the field and announced; also marks the field invalid. */
   error?: string | undefined;
@@ -85,7 +83,7 @@ export function TextField(props: TextFieldProps) {
       disabled={props.disabled ?? false}
       required={props.required ?? false}
     >
-      <LabelRow label={props.label} hint={props.hint} hidden={props.hideLabel}>
+      <LabelRow hidden={props.hideLabel}>
         <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
       </LabelRow>
       <div class={styles.field}>

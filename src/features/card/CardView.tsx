@@ -197,9 +197,7 @@ function Section(props: {
             <Changed when={props.changed ?? false} />
             {props.title}
           </Heading>
-          <Show when={props.hint}>
-            {(text) => <Hint label={`About ${props.title}`} text={text()} />}
-          </Show>
+          <Show when={props.hint}>{(text) => <Hint about={props.title} text={text()} />}</Show>
         </div>
         {props.children}
       </section>

@@ -5,8 +5,6 @@ import styles from './Switch.module.css';
 
 export interface SwitchProps {
   label: string;
-  /** Help behind an info button beside the label. */
-  hint?: string | undefined;
   description?: string | undefined;
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -24,7 +22,7 @@ export function Switch(props: SwitchProps) {
     >
       <Kobalte.Input class={styles.input} />
       <div class={styles.text}>
-        <LabelRow label={props.label} hint={props.hint} class={styles.labelRow}>
+        <LabelRow class={styles.labelRow}>
           <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
         </LabelRow>
         <Show when={props.description}>

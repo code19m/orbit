@@ -17,7 +17,6 @@ const KINDS: readonly SegmentOption<KindChoice>[] = [
   { value: 'grammar', label: 'Grammar' },
   { value: 'question', label: 'Question' },
 ];
-const KIND_HINT = 'Auto lets the AI decide. Word is also for phrases.';
 
 /** The form the footer's Save button submits; the sheet is on the page once. */
 const FORM_ID = 'capture-form';
@@ -198,13 +197,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
                 />
               </div>
             </Disclosure>
-            <SegmentedControl
-              label="Kind"
-              hint={KIND_HINT}
-              options={KINDS}
-              value={kind()}
-              onChange={setKind}
-            />
+            <SegmentedControl label="Kind" options={KINDS} value={kind()} onChange={setKind} />
             <Show when={failure()}>
               {(message) => (
                 <p class={styles.failure} role="alert">

@@ -32,9 +32,7 @@ export function Section(props: SectionProps) {
         <h2 id={id} class={styles.title}>
           {props.title}
         </h2>
-        <Show when={props.hint}>
-          {(text) => <Hint label={`About ${props.title}`} text={text()} />}
-        </Show>
+        <Show when={props.hint}>{(text) => <Hint about={props.title} text={text()} />}</Show>
         {/* Always in the page, so screen readers announce "Saved" when it appears. */}
         <p class={styles.status} role="status">
           <Show when={props.saved}>

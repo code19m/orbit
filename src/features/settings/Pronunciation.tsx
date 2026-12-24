@@ -6,6 +6,7 @@ import { chooseVoice, createVoices, isSpeechSupported, speak, stopSpeaking } fro
 import {
   Field,
   Fields,
+  Hint,
   IconButton,
   SegmentedControl,
   Select,
@@ -73,7 +74,7 @@ export function Pronunciation(props: { saver: Saver }) {
       <Fields>
         <SegmentedControl
           label="Accent"
-          hint="Orbit plays words in this accent first."
+          hint={<Hint about="Accent" text="Orbit plays words in this accent first." />}
           options={ACCENT_OPTIONS}
           value={props.saver.shown.accent}
           onChange={(accent) => void props.saver.save('pronunciation', { accent })}
@@ -96,7 +97,7 @@ export function Pronunciation(props: { saver: Saver }) {
                       when={listed()}
                       fallback={<Skeleton height="var(--size-control)" class={styles.coming} />}
                     >
-                      <Field label={name} hint={ADD_A_VOICE}>
+                      <Field label={name} hint={<Hint about={name} text={ADD_A_VOICE} />}>
                         None on this device
                       </Field>
                     </Show>
@@ -106,7 +107,7 @@ export function Pronunciation(props: { saver: Saver }) {
                     <div class={styles.voice}>
                       <Select
                         label={name}
-                        hint={FROM_THIS_DEVICE}
+                        hint={<Hint about={name} text={FROM_THIS_DEVICE} />}
                         options={list().map((option) => ({
                           value: option.voiceURI,
                           label: option.name,

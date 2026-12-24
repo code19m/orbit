@@ -76,7 +76,7 @@ No streaks, no history chart, no "you studied N days".
 
 - **Text** (required): the word, phrase, rule or question. Autofocus. Enter saves, from any field of the sheet.
 - **Add context** (a disclosure, closed by default): **Sentence** it came from, and **Source** (a page or book).
-- **Kind** (optional, segmented: Auto · Word · Grammar · Question). Default: Auto. Hint: "Auto lets the AI decide. Word is also for phrases." A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
+- **Kind** (optional, segmented: Auto · Word · Grammar · Question). Default: Auto, which lets the AI decide. Word is also for phrases. A chosen kind is saved with the capture, in the same write, and the AI drafts the card for that kind.
 - **Save** (primary, in the sheet's footer). The sheet closes, focus returns to where it was, and a toast says "Saved. The AI is drafting the card." with **Undo** (6 s). If Undo fails: "Could not undo. You can discard the item in the Inbox."
 - Offline, Save is disabled and the hint under Text says "No connection. Saving needs the internet." A failed save leaves the sheet as it was and says "Could not save. Try again." inside the sheet, below the Kind choice, as an alert that screen readers announce. If the sheet was closed before the save ended, a toast says it instead.
 - Closing the sheet without saving keeps what was typed for the next time it opens, while the app stays open. The sheet opens on one item, or on Paste many when only Paste many holds text (the lines a save left, for example).

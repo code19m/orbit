@@ -13,8 +13,8 @@ export function Fields(props: { class?: string | undefined; children: JSX.Elemen
 
 export interface FieldProps {
   label: string;
-  /** Help behind an info button beside the label. */
-  hint?: string | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   /** A short value, or a small button, at the end of the line. */
   children: JSX.Element;
 }
@@ -23,7 +23,7 @@ export interface FieldProps {
 export function Field(props: FieldProps) {
   return (
     <div class={styles.field}>
-      <LabelRow label={props.label} hint={props.hint}>
+      <LabelRow hint={props.hint}>
         <span class={styles.label}>{props.label}</span>
       </LabelRow>
       <div class={styles.end}>{props.children}</div>

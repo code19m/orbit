@@ -128,7 +128,7 @@ export default function Gallery() {
           </ChipRow>
           <SegmentedControl
             label="New cards at once"
-            hint="0 turns new cards off."
+            hint={<Hint about="New cards at once" text="0 turns new cards off." />}
             options={[
               { value: '0', label: '0' },
               { value: '5', label: '5' },
@@ -161,7 +161,7 @@ export default function Gallery() {
           />
           <Select
             label="UK voice"
-            hint="Voices come from this device."
+            hint={<Hint about="UK voice" text="Voices come from this device." />}
             options={[
               { value: 'samantha', label: 'Samantha' },
               { value: 'daniel', label: 'Daniel' },
@@ -172,7 +172,9 @@ export default function Gallery() {
           />
           <Stepper
             label="Recognize"
-            hint="Cards you want to understand when you meet them."
+            hint={
+              <Hint about="Recognize" text="Cards you want to understand when you meet them." />
+            }
             value={target()}
             min={0.7}
             max={0.97}
@@ -259,7 +261,7 @@ export default function Gallery() {
           <h2 class={styles.h2}>Panels and rows</h2>
           <Panel
             title="Practice"
-            mark={<Hint label="About Practice" text="Due cards come first, then new ones." />}
+            mark={<Hint about="Practice" text="Due cards come first, then new ones." />}
           >
             <Stats>
               <Stat label="Due" value={12} />
@@ -325,7 +327,7 @@ export default function Gallery() {
               />
               <Stepper
                 label="Master"
-                hint="Cards you want to use or explain yourself."
+                hint={<Hint about="Master" text="Cards you want to use or explain yourself." />}
                 value={target()}
                 min={0.7}
                 max={0.97}
@@ -333,7 +335,15 @@ export default function Gallery() {
                 formatOptions={{ style: 'percent' }}
                 onChange={setTarget}
               />
-              <Field label="US voice" hint="You can add a voice in the device's speech settings.">
+              <Field
+                label="US voice"
+                hint={
+                  <Hint
+                    about="US voice"
+                    text="You can add a voice in the device's speech settings."
+                  />
+                }
+              >
                 None on this device
               </Field>
             </Fields>

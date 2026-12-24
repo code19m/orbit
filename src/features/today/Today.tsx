@@ -235,7 +235,7 @@ function CapturePanel() {
   return (
     <Panel
       title="Capture"
-      mark={<Hint label="About Capture" text={CAPTURE_HINT} />}
+      mark={<Hint about="Capture" text={CAPTURE_HINT} />}
       class={styles.capture}
     >
       <form ref={form} class={styles.captureForm} onSubmit={save}>

@@ -290,7 +290,7 @@ function Approved(props: { item: Item }) {
                 <Panel title="Level and topics" hideTitle>
                   <SegmentedControl
                     label="Level"
-                    hint={levelHint(content().kind)}
+                    hint={<Hint about="Level" text={levelHint(content().kind)} />}
                     options={LEVEL_OPTIONS}
                     value={level.value()}
                     onChange={(value) => void level.choose(value)}
@@ -398,7 +398,7 @@ function CardStates(props: { itemId: string; archived: boolean }) {
       mark={
         <Loading>
           <Show when={pausedByLevel()}>
-            <Hint label="About paused cards" text={PAUSED_BY_LEVEL} />
+            <Hint about="paused cards" text={PAUSED_BY_LEVEL} />
           </Show>
         </Loading>
       }

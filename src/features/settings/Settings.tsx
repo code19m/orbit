@@ -8,7 +8,7 @@ import {
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
 import { downloadFile } from '~/platform';
-import { Button, Field, Fields, SegmentedControl, Stepper, showToast } from '~/ui';
+import { Button, Field, Fields, Hint, SegmentedControl, Stepper, showToast } from '~/ui';
 import { AboutMe } from './AboutMe';
 import { PERCENT } from './format';
 import { Pronunciation } from './Pronunciation';
@@ -84,7 +84,12 @@ function Practice(props: { saver: Saver }) {
       <Fields>
         <SegmentedControl
           label="New cards at once"
-          hint="The next new cards come when you know these. 0 turns new cards off."
+          hint={
+            <Hint
+              about="New cards at once"
+              text="The next new cards come when you know these. 0 turns new cards off."
+            />
+          }
           options={NEW_CARD_OPTIONS}
           value={String(session().newCards)}
           onChange={(value) => {
@@ -112,7 +117,7 @@ function MemoryTargets(props: { saver: Saver }) {
       <Fields>
         <Stepper
           label="Recognize"
-          hint="Cards you want to understand when you meet them."
+          hint={<Hint about="Recognize" text="Cards you want to understand when you meet them." />}
           value={retention().recognize}
           min={RETENTION_RANGE.min}
           max={RETENTION_RANGE.max}
@@ -123,7 +128,7 @@ function MemoryTargets(props: { saver: Saver }) {
         />
         <Stepper
           label="Master"
-          hint="Cards you want to use or explain yourself."
+          hint={<Hint about="Master" text="Cards you want to use or explain yourself." />}
           value={retention().master}
           min={RETENTION_RANGE.min}
           max={RETENTION_RANGE.max}
@@ -150,7 +155,9 @@ function Appearance(props: { saver: Saver }) {
       <Fields>
         <SegmentedControl
           label="Theme"
-          hint="System follows the light or dark setting of your device."
+          hint={
+            <Hint about="Theme" text="System follows the light or dark setting of your device." />
+          }
           options={THEME_OPTIONS}
           value={theme()}
           onChange={(value) => void props.saver.save('appearance', { theme: value })}
@@ -198,7 +205,12 @@ function YourData() {
       <Fields>
         <Field
           label="Everything you saved"
-          hint="One JSON file with your items, cards and reviews."
+          hint={
+            <Hint
+              about="Everything you saved"
+              text="One JSON file with your items, cards and reviews."
+            />
+          }
         >
           <Button
             variant="secondary"

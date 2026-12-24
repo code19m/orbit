@@ -1,3 +1,4 @@
+import type { JSX } from '@solidjs/web';
 import { createUniqueId, For, Show } from 'solid-js';
 import { Icon } from './Icon';
 import { LabelRow } from './LabelRow';
@@ -12,8 +13,8 @@ export interface SelectProps<T extends string> {
   label: string;
   /** Hide the label visually; it stays the field's accessible name. */
   hideLabel?: boolean | undefined;
-  /** Help behind an info button beside the label. */
-  hint?: string | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   description?: string | undefined;
   options: readonly SelectOption<T>[];
   /** The chosen value; '' shows the placeholder. */
@@ -36,7 +37,7 @@ export function Select<T extends string>(props: SelectProps<T>) {
   const descriptionId = `${id}-description`;
   return (
     <div class={[styles.root, props.class]}>
-      <LabelRow label={props.label} hint={props.hint} hidden={props.hideLabel}>
+      <LabelRow hint={props.hint} hidden={props.hideLabel}>
         <label for={id} class={styles.label}>
           {props.label}
         </label>

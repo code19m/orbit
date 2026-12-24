@@ -97,7 +97,6 @@
 .footer {
   padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
   border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-bg);
 }
 
 /*

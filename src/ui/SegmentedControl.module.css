@@ -29,7 +29,7 @@
   width: calc((100% - 2 * var(--space-1)) / var(--segments));
   transform: translateX(calc(var(--selected) * 100%));
   border-radius: var(--radius-md);
-  background: var(--color-surface);
+  background: var(--color-raised);
   box-shadow: var(--shadow-card);
 }
 

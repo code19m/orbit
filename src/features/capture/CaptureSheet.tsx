@@ -168,7 +168,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
           <form id={FORM_ID} class={styles.form} onSubmit={save}>
             <VoiceTextField
               label="Text"
-              placeholder="Word, phrase, rule or question"
+              placeholder="Word, phrase or question"
               value={text()}
               onChange={setText}
               ref={(node) => {

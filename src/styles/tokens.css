@@ -22,6 +22,7 @@
   --color-surface: light-dark(#ffffff, #252f3b);
   --color-surface-2: light-dark(#e2e6e5, #2e3946);
   --color-well: light-dark(#f4f6f5, #202a35); /* a quiet box inside a card */
+  --color-raised: light-dark(#ffffff, #465567); /* the chosen segment on its track */
   --color-ink: light-dark(#0f1c2b, #dde3e8);
   --color-ink-2: light-dark(#4b5866, #a3aeb9);
   --color-ink-3: light-dark(#56626f, #a3aeb9);

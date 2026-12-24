@@ -166,7 +166,7 @@ export function Frame(props: FrameProps) {
             </Show>
           </header>
         </Show>
-        {props.banners}
+        <div class={styles.banners}>{props.banners}</div>
         <main ref={main} id="main" class={styles.main} tabindex={-1}>
           {props.children}
         </main>

@@ -1,4 +1,4 @@
-import { type Accessor, createProjection, createSignal } from 'solid-js';
+import { type Accessor, createMemo, createProjection, createSignal } from 'solid-js';
 import { type SettingsChange, updateSettings } from '~/data/settings';
 import type { Settings } from '~/domain/settings';
 import { SAVE_FAILED } from '~/features/common';
@@ -23,8 +23,14 @@ export interface Saver {
    */
   shown: Settings;
   /**
+   * Whether a change can be saved: with a connection, and with the settings from the server. A
+   * change made from this device's copy, such as an old list of languages, would store the rest
+   * of that copy too.
+   */
+  open: Accessor<boolean>;
+  /**
    * Saves a change at once. Resolves true once it is stored, and false when it failed (the
-   * learner is told) or the app is offline (the controls say why).
+   * learner is told) or while nothing can be saved (the controls say why).
    */
   save(section: SectionId, change: SettingsChange): Promise<boolean>;
   /**
@@ -77,6 +83,7 @@ export function createSaver(app: AppServices): Saver {
   let status: SectionId | null = null;
   const [pending, setPending] = createSignal<SettingsChange>({});
   const [saved, setSaved] = createSignal<SectionId | null>(null);
+  const open = createMemo(() => app.online() && app.synced());
 
   const showSaved = (section: SectionId | null) => {
     status = section;
@@ -117,11 +124,11 @@ export function createSaver(app: AppServices): Saver {
   };
 
   return {
-    // Not this device's copy: a change made from an old list of languages would store that list.
-    shown: createProjection(() => app.synced() && withChange(app.settings(), pending())),
+    shown: createProjection(() => withChange(app.settings(), pending())),
+    open,
     saved,
     save(section, change) {
-      if (!app.online()) return Promise.resolve(false);
+      if (!open()) return Promise.resolve(false);
       latest = section;
       showSaved(null);
       queued = merged(queued, change);

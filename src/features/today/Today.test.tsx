@@ -98,6 +98,7 @@ function setup(start: Start = {}) {
         schedulers: loaded,
       },
       synced: () => true,
+      whenSynced: () => true,
       signOut: async () => {},
     };
     return (

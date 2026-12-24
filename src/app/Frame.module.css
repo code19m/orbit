@@ -419,6 +419,16 @@
     outline-color: var(--color-accent);
   }
 
+  /* In line with the title and the content. Phones show notices as a strip under the header. */
+  .banners:not(:empty) {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: var(--width-layout);
+    margin-inline: auto;
+    padding: var(--space-3) calc(var(--page-gutter) + var(--safe-right)) 0 var(--page-gutter);
+  }
+
   .main {
     padding: var(--space-4) calc(var(--page-gutter) + var(--safe-right))
       calc(var(--nav-bottom) + var(--space-12)) var(--page-gutter);
@@ -506,6 +516,16 @@
 /* Practice: the screen brings its own top bar; nothing else frames it. */
 .focus {
   display: block;
+}
+
+.focus .banners:not(:empty) {
+  padding-top: var(--safe-top);
+
+  @media (min-width: 40rem) {
+    max-width: none;
+    padding: calc(var(--space-4) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right)) 0
+      calc(var(--page-gutter) + var(--safe-left));
+  }
 }
 
 .focus .main {

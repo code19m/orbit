@@ -94,6 +94,26 @@ export function createSaves(input: SavesInput): Saves {
   });
   onCleanup(outbox.stop);
 
+  // A card practised on two devices without a connection keeps the grade that arrives first.
+  // After such a session many are refused at once: one toast counts them.
+  let elsewhere: string[] = [];
+  let telling: ReturnType<typeof setTimeout> | undefined;
+  const practisedElsewhere = (title: string) => {
+    elsewhere.push(title);
+    clearTimeout(telling);
+    telling = setTimeout(() => {
+      const count = elsewhere.length;
+      elsewhere = [];
+      showToast({
+        message:
+          count === 1
+            ? `${quoted(title)} was practised on another device.`
+            : `${count} cards were practised on another device.`,
+      });
+    }, TOGETHER_MS);
+  };
+  onCleanup(() => clearTimeout(telling));
+
   /** Says what was not saved, and offers the way on. */
   const explain = (action: Action, error: unknown) => {
     const again = { label: 'Try again', onAction: () => void outbox.add(action) };
@@ -111,12 +131,8 @@ export function createSaves(input: SavesInput): Saves {
         showToast({ message: 'Could not undo. You can restore the item in the Library.' });
         return;
       case 'grade':
-        showToast({
-          message:
-            error instanceof ReviewedElsewhereError
-              ? `${quoted(action.title)} was practised on another device.`
-              : notSaved(action.title),
-        });
+        if (error instanceof ReviewedElsewhereError) practisedElsewhere(action.title);
+        else showToast({ message: notSaved(action.title) });
         return;
       case 'approve':
       case 'discard':
@@ -258,3 +274,6 @@ function newItems({ action, at }: Entry<Action>): Item[] {
 }
 
 const notSaved = (title: string) => `Could not save ${quoted(title)}.`;
+
+/** How long after the last of several refused grades one toast tells of them. */
+const TOGETHER_MS = 500;

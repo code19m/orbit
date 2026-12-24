@@ -7,7 +7,7 @@ import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Button, Sheet, Skeleton, showToast } from '~/ui';
-import styles from './TopicSheets.module.css';
+import styles from './Sheets.module.css';
 
 /** Why a name is refused: another topic has it. */
 export const alreadyATopic = (name: string) => `You already have the topic ${name}.`;

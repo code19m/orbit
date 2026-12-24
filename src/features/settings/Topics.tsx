@@ -4,7 +4,6 @@ import {
   createSignal,
   For,
   flush,
-  Loading,
   onCleanup,
   Show,
   untrack,
@@ -16,7 +15,7 @@ import { ENGLISH, tidyTopicName, topicNamed } from '~/domain/topics';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
-import { Button, IconButton, Skeleton, showToast } from '~/ui';
+import { Button, IconButton, showToast } from '~/ui';
 import { Section } from './Section';
 import type { Saver } from './saver';
 import { alreadyATopic, DeleteTopicSheet, RenameTopicSheet } from './TopicSheets';
@@ -50,24 +49,9 @@ export function Topics(props: { saver: Saver }) {
       saved={props.saver.saved() === 'topics'}
       offline={needsConnection('Saving')}
     >
-      <Loading fallback={<TopicsSkeleton />}>
-        <TopicList saver={props.saver} />
-        <AddTopic saver={props.saver} />
-      </Loading>
+      <TopicList saver={props.saver} />
+      <AddTopic saver={props.saver} />
     </Section>
-  );
-}
-
-function TopicsSkeleton() {
-  return (
-    <div class={styles.skeleton} aria-busy="true">
-      <span class="visually-hidden" role="status">
-        Loading
-      </span>
-      <Skeleton width="45%" />
-      <Skeleton width="30%" />
-      <Skeleton width="55%" />
-    </div>
   );
 }
 
@@ -146,7 +130,7 @@ function TopicList(props: { saver: Saver }) {
   );
 
   const remove = async (topic: Topic | undefined) => {
-    if (topic === undefined || inFlight.has(topic.id) || !app.online()) return;
+    if (topic === undefined || inFlight.has(topic.id) || !props.saver.open()) return;
     inFlight.add(topic.id);
     const list = app.topics();
     const at = list.findIndex((each) => each.id === topic.id);
@@ -201,13 +185,13 @@ function TopicList(props: { saver: Saver }) {
                   <IconButton
                     icon="pencil"
                     label={`Rename ${topic().name}`}
-                    disabled={!app.online() || progress().has(id)}
+                    disabled={!props.saver.open() || progress().has(id)}
                     onClick={() => openRename(topic())}
                   />
                   <IconButton
                     icon="trash"
                     label={`Delete ${topic().name}`}
-                    disabled={!app.online() && !progress().has(id)}
+                    disabled={!props.saver.open() && !progress().has(id)}
                     ref={(node) => {
                       buttons.remove = node;
                     }}
@@ -261,7 +245,7 @@ function AddTopic(props: { saver: Saver }) {
 
   const add = async (event: SubmitEvent) => {
     event.preventDefault();
-    if (inFlight || blank() || !app.online()) return;
+    if (inFlight || blank() || !props.saver.open()) return;
     const typed = name();
     const problem = refusal(typed);
     setRefused(problem !== undefined);
@@ -308,7 +292,7 @@ function AddTopic(props: { saver: Saver }) {
         size="medium"
         icon="plus"
         busy={saving()}
-        disabled={(blank() || !app.online()) && !saving()}
+        disabled={(blank() || !props.saver.open()) && !saving()}
         class={styles.addButton}
       >
         Add topic

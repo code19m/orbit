@@ -1,4 +1,5 @@
 export { type AndroidWindow, isAndroid } from './android';
+export { type CodeWindow, isCodeFailure, reloadApp, watchCode } from './code';
 export {
   type Connection,
   type ConnectionWindow,

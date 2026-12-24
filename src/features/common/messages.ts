@@ -39,9 +39,9 @@ export function quoted(text: string): string {
 }
 
 /**
- * The hint on an action that needs the server or the AI while offline (ADR 0008), for example
- * "No connection. Editing needs the internet."
+ * The hint on an action that needs the server or the AI while there is no connection (ADR 0008),
+ * such as "Editing needs a connection." The banner says that there is none.
  */
 export function needsConnection(action: string): string {
-  return `No connection. ${action} needs the internet.`;
+  return `${action} needs a connection.`;
 }

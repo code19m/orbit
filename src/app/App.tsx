@@ -2,11 +2,12 @@ import { createRouter, useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { type Accessor, Errored, Loading, lazy, Show } from 'solid-js';
 import { readConfig } from '~/data/config';
+import { Failed } from '~/features/common';
 import { createConnection, createDevicePrefs } from '~/platform';
 import { Banner, Button, ToastRegion } from '~/ui';
 import { Frame } from './Frame';
 import { routes } from './routes';
-import { PageSkeleton, StartFailed } from './states';
+import { PageSkeleton } from './states';
 import type { UpdateState } from './update';
 
 /** Development-only component gallery, opened with `?gallery`. Not part of production builds. */
@@ -77,7 +78,12 @@ function Root(props: { update?: UpdateState | undefined; children?: JSX.Element 
       <Errored
         fallback={(error, reset) => (
           <Frame banners={banners()}>
-            <StartFailed error={error()} onRetry={reset} />
+            <Failed
+              title="Orbit could not start."
+              error={error()}
+              online={connection.online()}
+              onRetry={reset}
+            />
           </Frame>
         )}
       >

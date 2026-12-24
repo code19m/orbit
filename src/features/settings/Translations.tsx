@@ -3,7 +3,6 @@ import { languageName } from '~/ai/prompts';
 import type { LanguageCode } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
 import { needsConnection } from '~/features/common';
-import { useApp } from '~/features/context';
 import { Button, IconButton, Select } from '~/ui';
 import { languagesToAdd } from './languages';
 import { Section } from './Section';
@@ -21,7 +20,6 @@ interface RowButtons {
  * language moves the rows, so focus is put back where the learner was working.
  */
 export function Translations(props: { saver: Saver }) {
-  const app = useApp();
   const languages = () => props.saver.shown.translationLanguages;
   const full = () => languages().length >= LIMITS.translationLanguages;
   const [choice, setChoice] = createSignal<LanguageCode | ''>('');
@@ -97,7 +95,7 @@ export function Translations(props: { saver: Saver }) {
                   <IconButton
                     icon="arrow-up"
                     label={`Move ${name()} up`}
-                    disabled={!app.online() || index() === 0}
+                    disabled={!props.saver.open() || index() === 0}
                     ref={(node) => {
                       buttons.up = node;
                     }}
@@ -106,7 +104,7 @@ export function Translations(props: { saver: Saver }) {
                   <IconButton
                     icon="arrow-down"
                     label={`Move ${name()} down`}
-                    disabled={!app.online() || index() === languages().length - 1}
+                    disabled={!props.saver.open() || index() === languages().length - 1}
                     ref={(node) => {
                       buttons.down = node;
                     }}
@@ -115,7 +113,7 @@ export function Translations(props: { saver: Saver }) {
                   <IconButton
                     icon="x"
                     label={`Remove ${name()}`}
-                    disabled={!app.online()}
+                    disabled={!props.saver.open()}
                     ref={(node) => {
                       buttons.remove = node;
                     }}
@@ -136,7 +134,7 @@ export function Translations(props: { saver: Saver }) {
             options={languagesToAdd(languages())}
             value={choice()}
             onChange={setChoice}
-            disabled={!app.online()}
+            disabled={!props.saver.open()}
             ref={(node) => {
               picker = node;
             }}
@@ -147,7 +145,7 @@ export function Translations(props: { saver: Saver }) {
             variant="secondary"
             size="medium"
             icon="plus"
-            disabled={!app.online() || choice() === ''}
+            disabled={!props.saver.open() || choice() === ''}
             class={styles.addButton}
           >
             Add

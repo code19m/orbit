@@ -100,11 +100,15 @@ interface Start {
   topics?: Topic[];
   /** The Inbox listener waits for this before its first snapshot. */
   loading?: Promise<void>;
+  online?: boolean;
+  /** False while the Inbox is this device's copy. */
+  synced?: boolean;
 }
 
 function setup(start: Start = {}) {
   const [inbox, setInbox] = createSignal<Item[]>(start.inbox ?? []);
-  const [online, setOnline] = createSignal(true);
+  const [online, setOnline] = createSignal(start.online ?? true);
+  const [synced, setSynced] = createSignal(start.synced ?? true);
   const history = memoryHistory(start.path ?? '/inbox');
   const Router = createRouter({
     history,
@@ -140,7 +144,8 @@ function setup(start: Start = {}) {
         items: noItems(),
         schedulers: () => schedulers,
       },
-      synced: () => true,
+      synced,
+      whenSynced: () => true,
       signOut: async () => {},
       showTheme: () => {},
       save(action) {
@@ -161,6 +166,7 @@ function setup(start: Start = {}) {
   /** Sends a new Inbox snapshot, as the listener does. */
   const snapshot = (items: Item[]) => {
     setInbox(items);
+    setSynced(true);
     flush();
   };
   return { history, snapshot, setOnline };
@@ -336,7 +342,85 @@ describe('Inbox list', () => {
     expect((screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.getByText('No connection. Drafting needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Drafting needs a connection.')).toBeTruthy();
+  });
+});
+
+describe('Inbox: without a connection', () => {
+  const NEEDS_CONNECTION = 'This needs a connection.';
+  const EMPTY = 'Your Inbox is empty.';
+
+  it('says that drafts wait for a connection, and that they are written once it is back', async () => {
+    const { setOnline } = setup({
+      online: false,
+      inbox: [
+        item('a', { state: 'pending' }),
+        item('b', { state: 'failed', error: 'blocked', retryAt: minutes(1) }),
+        ready('c'),
+      ],
+    });
+    const list = await screen.findByRole('list', { name: 'Inbox items' });
+    const states = () =>
+      within(list)
+        .getAllByRole('link')
+        .map((row) => row.children[2]?.textContent);
+    expect(states()).toEqual([
+      'Waiting for a connection.',
+      'Waiting for a connection.',
+      'sinchkov · дотошный',
+    ]);
+
+    setOnline(true);
+    flush();
+    expect(states()).toEqual([
+      'Writing the card',
+      'The AI could not write this.',
+      'sinchkov · дотошный',
+    ]);
+  });
+
+  it('offers to write the card yourself while the draft waits, and nothing to try again', async () => {
+    const { setOnline } = setup({
+      online: false,
+      path: '/inbox/a',
+      inbox: [item('a', { state: 'pending' })],
+    });
+    expect(await screen.findByText('Waiting for a connection.')).toBeTruthy();
+    expect(screen.getByText('The AI writes the card when you are back online.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText('Drafting needs a connection.')).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Write it yourself' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    setOnline(true);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+  });
+
+  it('never says that an item is gone because its copy of the Inbox is old', async () => {
+    const { setOnline, snapshot } = setup({ synced: false, inbox: [], path: '/inbox/new' });
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(screen.queryByText('This item is no longer in the Inbox.')).toBeNull();
+
+    setOnline(false);
+    expect(await screen.findByText(NEEDS_CONNECTION)).toBeTruthy();
+    setOnline(true);
+    snapshot([ready('new')]);
+    expect(await approveButton()).toBeTruthy();
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+  });
+
+  it('says that the Inbox is empty once that is sure, or when there is no way to ask', async () => {
+    const { setOnline, snapshot } = setup({ synced: false, inbox: [] });
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+
+    setOnline(false);
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    setOnline(true);
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    snapshot([]);
+    expect(screen.getByText(EMPTY)).toBeTruthy();
   });
 });
 
@@ -1553,7 +1637,7 @@ describe('Inbox item: Ask the AI', () => {
     setOnline(false);
     flush();
     expect(ask.disabled).toBe(true);
-    expect(screen.getByText('No connection. Asking the AI needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Asking the AI needs a connection.')).toBeTruthy();
     pressKey('Enter', { ctrlKey: true }, composer());
     expect(AI.ask).not.toHaveBeenCalled();
   });
@@ -1710,7 +1794,7 @@ describe('Inbox item: split', () => {
     expect((screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.getByText('No connection. Splitting needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Splitting needs a connection.')).toBeTruthy();
   });
 
   it('waits while the capture is being edited, or the AI changes the card', async () => {

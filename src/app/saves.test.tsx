@@ -311,6 +311,15 @@ describe('the cards while grades are saved', () => {
     expect(saves.due()).toEqual([['a', minutes(-60)]]);
     expect(await findToast('“meticulous” was practised on another device.')).toBeTruthy();
   });
+
+  it('are refused in one message after practice on two devices without a connection', async () => {
+    const cards = ['a', 'b', 'c'].map((id) => card(id));
+    const saves = setup({ due: cards });
+    vi.mocked(sendAction).mockRejectedValue(new ReviewedElsewhereError());
+    await Promise.all(cards.map((each) => saves.save(grade(each))));
+    expect(await findToast('3 cards were practised on another device.')).toBeTruthy();
+    expect(screen.queryByText(/“/)).toBeNull();
+  });
 });
 
 describe('a change the server refuses', () => {

@@ -37,6 +37,7 @@ function setup() {
       inbox: () => [],
       practice: {} as AppServices['practice'],
       synced: () => true,
+      whenSynced: () => true,
       signOut: async () => {},
       showTheme: () => {},
       save,

@@ -87,7 +87,7 @@ function setup() {
       showTheme: () => {},
       openItem: () => {},
     });
-    const { topics, synced } = app;
+    const { topics, whenSynced } = app;
     return (
       <>
         <Loading fallback={<p>No topics yet</p>}>
@@ -98,7 +98,7 @@ function setup() {
           </p>
         </Loading>
         <Loading fallback={<p>Not synced</p>}>
-          <p>{synced() && 'Synced'}</p>
+          <p>{whenSynced() && 'Synced'}</p>
         </Loading>
       </>
     );
@@ -157,6 +157,21 @@ describe('createAppServices', () => {
     for (const answer of answers) answer();
     await settled();
     expect(shown()).toEqual(['new', 'Synced']);
+  });
+
+  it('is not synced while every list is still a copy', async () => {
+    await device.write('u1/settings', { value: DEFAULT_SETTINGS, until: null });
+    await device.write('u1/topics', { value: [topic('old')], until: null });
+    for (const list of ['inbox', 'due', 'fresh']) {
+      await device.write(`u1/${list}`, { value: [], until: null });
+    }
+    const { app } = setup();
+    await settled();
+    expect(app.synced()).toBe(false);
+
+    for (const answer of answers) answer();
+    await settled();
+    expect(app.synced()).toBe(true);
   });
 
   it('follows the cards due by the end of tomorrow, so that the copy lasts a day', async () => {

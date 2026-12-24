@@ -19,6 +19,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* From tablets up it stands in the page, not under a header as wide as the window. */
+@media (min-width: 40rem) {
+  .banner {
+    border-radius: var(--radius-lg);
+  }
+}
+
 @keyframes slide-in {
   from {
     opacity: 0;

@@ -51,11 +51,13 @@ export interface AppServices {
   inbox: Accessor<Item[]>;
   practice: PracticeData;
   /**
-   * Suspends until every list above has come from the server in this visit. Until then a list
-   * can be this device's copy from an earlier one (ADR 0020): fine to show, but it may be old.
-   * So read this first where that matters: to act on a list, or to say that it is empty.
+   * Whether every list above has come from the server in this visit. Until then a list can be
+   * this device's copy from an earlier one (ADR 0020): fine to show, but it may be old. So this
+   * comes first where that matters: to change what a list holds, or to say what is not on it.
    */
-  synced: Accessor<true>;
+  synced: Accessor<boolean>;
+  /** Suspends until the lists are {@link synced}, for what waits for that anyway. */
+  whenSynced: Accessor<true>;
   /**
    * Signs out, which removes what this device keeps. Rejects with {@link UnsavedError} when the
    * learner's last changes cannot be saved first, unless they choose to lose them: `anyway`.

@@ -58,6 +58,7 @@ describe('startDrafting', () => {
       inbox: () => [ITEM],
       practice: {} as AppServices['practice'],
       synced: () => true,
+      whenSynced: () => true,
       save: async () => true,
       signOut: async () => {},
       showTheme: () => {},

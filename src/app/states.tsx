@@ -1,4 +1,4 @@
-import { Button, ButtonLink, Columns, EmptyState, Skeleton, Surface } from '~/ui';
+import { ButtonLink, Columns, EmptyState, Skeleton, Surface } from '~/ui';
 import styles from './states.module.css';
 
 /** Content that is on its way: bars in the shape of a screen, never a spinner (screens.md §1). */
@@ -23,47 +23,6 @@ export function PageSkeleton() {
         </Surface>
       </Columns>
     </div>
-  );
-}
-
-/** Reports an error that reached a boundary, for whoever reads the console. */
-function useReport(error: unknown) {
-  console.error('Orbit:', error);
-}
-
-/** Starting failed: the account or its access could not be read. */
-export function StartFailed(props: { error: unknown; onRetry: () => void }) {
-  useReport(props.error);
-  return (
-    <EmptyState
-      icon="alert"
-      title="Orbit could not start."
-      action={
-        <Button variant="secondary" icon="refresh" onClick={() => props.onRetry()}>
-          Try again
-        </Button>
-      }
-    >
-      Check your connection and try again.
-    </EmptyState>
-  );
-}
-
-/** A screen failed while it was open. */
-export function ScreenFailed(props: { error: unknown; onRetry: () => void }) {
-  useReport(props.error);
-  return (
-    <EmptyState
-      icon="alert"
-      title="This screen could not be shown."
-      action={
-        <Button variant="secondary" icon="refresh" onClick={() => props.onRetry()}>
-          Try again
-        </Button>
-      }
-    >
-      Check your connection and try again.
-    </EmptyState>
   );
 }
 

@@ -9,3 +9,4 @@ export {
   SAVE_FAILED,
   UNDO_FAILED,
 } from './messages';
+export { Failed, type FailedProps, NoConnection, Waiting } from './states';

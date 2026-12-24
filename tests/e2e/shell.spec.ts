@@ -33,12 +33,12 @@ test.describe('without a connection', () => {
 
     await expect(noConnection(page)).toBeVisible();
     await expect(quickCaptureField(page)).toHaveAccessibleDescription(
-      'No connection. Saving needs the internet.',
+      'Saving needs a connection.',
     );
     await expect(save).toBeDisabled();
     await captureButton(page).click();
     const sheet = captureSheet(page);
-    await expect(sheet.getByText('No connection. Saving needs the internet.')).toBeVisible();
+    await expect(sheet.getByText('Saving needs a connection.')).toBeVisible();
     await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
     await page.keyboard.press('Escape');
     await expect(sheet).toBeHidden();
@@ -64,7 +64,7 @@ test.describe('without a connection', () => {
     await expect(noConnection(page)).toBeVisible();
     await expect(approve).toBeDisabled();
     await expect(approve).toHaveAccessibleDescription(
-      'No connection. Approving needs the internet.',
+      'Approving needs a connection.',
     );
     // Editing the capture writes at once; edits to the card wait on the screen for Approve.
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();

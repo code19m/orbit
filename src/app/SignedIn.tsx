@@ -8,6 +8,7 @@ import type { Account } from '~/data/auth';
 import type { Services } from '~/data/firebase';
 import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
+import { Failed, Waiting } from '~/features/common';
 import { AppContext } from '~/features/context';
 import { LibraryProvider } from '~/features/library-session';
 import { Shortcuts } from '~/features/shortcuts';
@@ -16,7 +17,7 @@ import { clearToasts } from '~/ui';
 import { startDrafting } from './drafting';
 import { Frame } from './Frame';
 import { createAppServices } from './services';
-import { PageSkeleton, ScreenFailed } from './states';
+import { PageSkeleton } from './states';
 import { followTheme } from './theme';
 import { startTopicCleanUp } from './topic-clean-up';
 
@@ -79,9 +80,25 @@ export default function SignedIn(props: SignedInProps) {
       >
         {/* The Library's listeners stay open while signed in (architecture.md §3, reads). */}
         <LibraryProvider>
-          <Errored fallback={(error, reset) => <ScreenFailed error={error()} onRetry={reset} />}>
+          <Errored
+            fallback={(error, reset) => (
+              <Failed
+                title="Could not open this screen."
+                error={error()}
+                online={app.online()}
+                onRetry={reset}
+              />
+            )}
+          >
             {/* A new screen shows its skeleton while it loads; updates keep the screen. */}
-            <Loading fallback={<PageSkeleton />} on={location.pathname}>
+            <Loading
+              fallback={
+                <Waiting>
+                  <PageSkeleton />
+                </Waiting>
+              }
+              on={location.pathname}
+            >
               {props.children}
             </Loading>
           </Errored>

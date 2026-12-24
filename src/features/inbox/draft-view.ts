@@ -8,14 +8,15 @@ import { AI_MESSAGES, draftErrorMessage } from '~/features/common';
 
 /**
  * What the learner sees of an item's draft (screens.md §6): being written, ready, waiting for
- * an automatic retry, or failed with a reason and Try again. A draft that is not ready says
- * what happened in `title` and what helps in `reason`, in the same words in the list and on
- * the item.
+ * an automatic retry or for a connection, or failed with a reason and Try again. A draft that
+ * is not ready says what happened in `title` and what helps in `reason`, in the same words in
+ * the list and on the item.
  */
 export type DraftView =
   | { state: 'writing' }
   | { state: 'ready'; proposal: Proposal }
   | { state: 'waiting'; title: string; reason: string }
+  | { state: 'offline'; title: string; reason: string }
   | { state: 'failed'; title: string; reason: string };
 
 /** Messages from screens.md §11. */
@@ -35,6 +36,13 @@ const WAITING: Partial<Record<AiFailure, { title: string; advice: string }>> = {
   network: { title: 'Could not reach the AI.', advice: 'Check your connection.' },
 };
 
+/** Orbit drafts by itself once it can, so there is nothing for the learner to try. */
+const OFFLINE: DraftView = {
+  state: 'offline',
+  title: 'Waiting for a connection.',
+  reason: 'The AI writes the card when you are back online.',
+};
+
 /** The words for a draft that waits for an automatic attempt after `error`. */
 function waiting(error: string | null): DraftView {
   const words =
@@ -44,12 +52,12 @@ function waiting(error: string | null): DraftView {
     : { state: 'waiting', title: BUSY, reason: RETRIES };
 }
 
-export function draftView(item: Item, now: Date): DraftView {
+export function draftView(item: Item, now: Date, online: boolean): DraftView {
   const { draft } = item;
   switch (draftStatus(draft, now)) {
     case 'pending':
     case 'generating':
-      return { state: 'writing' };
+      return online ? { state: 'writing' } : OFFLINE;
     case 'ready':
       // A stored proposal that no longer passes its schema reads as none; it is drafted again.
       return draft.proposal
@@ -57,9 +65,10 @@ export function draftView(item: Item, now: Date): DraftView {
         : { state: 'failed', title: FAILED, reason: AI_MESSAGES['invalid-output'] };
     case 'failed':
       // An abandoned claim has no automatic attempt left, like a draft with no retry time.
-      return draft.state === 'failed' && draft.retryAt !== null
-        ? waiting(draft.error)
-        : { state: 'failed', title: FAILED, reason: draftErrorMessage(draft.error) };
+      if (draft.state !== 'failed' || draft.retryAt === null) {
+        return { state: 'failed', title: FAILED, reason: draftErrorMessage(draft.error) };
+      }
+      return online ? waiting(draft.error) : OFFLINE;
   }
 }
 

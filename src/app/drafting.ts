@@ -38,7 +38,7 @@ export function startDrafting(app: AppServices): void {
   createEffect(
     () => {
       // This device's copy of the Inbox may hold items that were drafted elsewhere since.
-      app.synced();
+      app.whenSynced();
       // Wait for what every draft needs; the worker reads it again when a draft starts.
       app.settings();
       app.topics();

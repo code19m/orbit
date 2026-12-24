@@ -185,7 +185,8 @@ function setup(start: Start = {}) {
         },
         schedulers: loaded,
       },
-      synced,
+      synced: () => true,
+      whenSynced: synced,
       save,
       signOut: async () => {},
     };

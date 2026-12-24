@@ -61,6 +61,7 @@ async function setup() {
         schedulers: createMemo(async () => schedulers),
       },
       synced: () => true,
+      whenSynced: () => true,
       save: async () => true,
       signOut: async () => {},
       showTheme: () => {},

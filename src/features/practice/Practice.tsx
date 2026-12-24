@@ -103,7 +103,7 @@ export function Practice() {
       inputs: () =>
         resolve(() => ({
           // The cards to practise now, not this device's copy of an earlier list.
-          synced: app.synced(),
+          synced: app.whenSynced(),
           due: app.practice.due(),
           fresh: fresh(),
           newCards: app.settings().session.newCards,

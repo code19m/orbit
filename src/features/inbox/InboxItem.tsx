@@ -24,7 +24,7 @@ import { blankCard, type CardContent, checkContent, sameContent, withNote } from
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { topicNamed } from '~/domain/topics';
 import { CardPanel, type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
-import { needsConnection, SAVE_FAILED } from '~/features/common';
+import { needsConnection, SAVE_FAILED, Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import {
   ButtonLink,
@@ -66,7 +66,13 @@ type Action = 'edit' | 'restart' | 'split';
 export function InboxItem() {
   const params = useParams<{ id: string }>();
   return (
-    <Loading fallback={<ItemSkeleton />}>
+    <Loading
+      fallback={
+        <Waiting>
+          <ItemSkeleton />
+        </Waiting>
+      }
+    >
       {/* Keyed: the next item gets a fresh screen, with its own choices and notices. */}
       <Show when={params.id} keyed>
         {(id: string) => <ItemScreen id={id} />}
@@ -125,14 +131,15 @@ function ItemScreen(props: { id: string }) {
   // A write found the item already out of the Inbox, before the listener said so.
   const [gone, setGone] = createSignal(false);
   const presence = createMemo(() => {
-    if (shown() === undefined) return 'missing';
+    // This device's copy of the Inbox may be older than the item.
+    if (shown() === undefined) return app.synced() ? 'missing' : 'unknown';
     if (leaving()) return 'open';
     return gone() || current() === undefined ? 'handled' : 'open';
   });
 
   const view = createMemo((): DraftView => {
     const item = shown();
-    return item ? draftView(item, app.clock()) : { state: 'writing' };
+    return item ? draftView(item, app.clock(), app.online()) : { state: 'writing' };
   });
   const proposal = () => {
     const draft = view();
@@ -338,11 +345,12 @@ function ItemScreen(props: { id: string }) {
     },
   );
   createEffect(
-    () => ({ state: view().state, mine: ownCard() !== undefined }),
+    () => ({ state: shown() && view().state, mine: ownCard() !== undefined }),
     (now, before) => {
-      // Only a change of state is news; the learner's card coming or going is not.
-      if (before !== undefined && now.state === before.state) return;
-      const arrived = now.state === 'ready' && before !== undefined;
+      // Only a change of state is news; the learner's card coming or going is not, and neither
+      // is the item itself, once the Inbox from the server has it.
+      if (now.state === before?.state) return;
+      const arrived = now.state === 'ready' && before?.state !== undefined;
       setArrival(arrived ? (now.mine ? AI_TOO : READY) : null);
     },
   );
@@ -588,6 +596,11 @@ function ItemScreen(props: { id: string }) {
         {announcement()}
       </p>
       <Switch>
+        <Match when={presence() === 'unknown'}>
+          <Waiting>
+            <ItemSkeleton />
+          </Waiting>
+        </Match>
         <Match when={presence() === 'missing'}>
           <Gone title={MISSING} />
         </Match>

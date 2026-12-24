@@ -12,7 +12,7 @@ import {
 import { NotInInboxError, redraft } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import { Gloss, KindTile } from '~/features/card';
-import { needsConnection, SAVE_FAILED } from '~/features/common';
+import { needsConnection, SAVE_FAILED, Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import {
   Button,
@@ -44,13 +44,21 @@ export const STATUS_PAUSE_MS = 2000;
 /** Inbox (screens.md §6, list): what was captured, oldest first, with each draft's state. */
 export function Inbox() {
   const app = useApp();
+  // An empty copy may be old, but without a connection it is all there is to go by.
+  const known = () => !app.online() || app.synced();
   return (
-    <Loading fallback={<ListSkeleton />}>
+    <Loading
+      fallback={
+        <Waiting>
+          <ListSkeleton />
+        </Waiting>
+      }
+    >
       <WritingStatus />
       <Show
         when={app.inbox().length > 0}
         fallback={
-          <Show when={app.synced()}>
+          <Show when={known()} fallback={<ListSkeleton />}>
             <EmptyState icon="inbox" title="Your Inbox is empty.">
               Capture a word or a question, and its card appears here.
             </EmptyState>
@@ -77,7 +85,9 @@ export function Inbox() {
 function WritingStatus() {
   const app = useApp();
   const writing = createMemo(
-    () => app.inbox().filter((item) => draftView(item, app.clock()).state === 'writing').length,
+    () =>
+      app.inbox().filter((item) => draftView(item, app.clock(), app.online()).state === 'writing')
+        .length,
   );
   const [said, setSaid] = createSignal(0);
   createEffect(writing, (count) => {
@@ -104,7 +114,7 @@ export interface InboxRowProps {
 export function InboxRow(props: InboxRowProps) {
   const app = useApp();
   const textId = createUniqueId();
-  const view = createMemo(() => draftView(props.item, app.clock()));
+  const view = createMemo(() => draftView(props.item, app.clock(), app.online()));
   const failed = () => {
     const current = view();
     return current.state === 'failed' ? current : undefined;
@@ -143,7 +153,7 @@ function StateTile(props: { item: Item; view: DraftView }) {
       <Match when={props.view.state === 'writing'}>
         <Tile icon="sparkle" busy />
       </Match>
-      <Match when={props.view.state === 'waiting'}>
+      <Match when={props.view.state === 'waiting' || props.view.state === 'offline'}>
         <Tile icon="clock" />
       </Match>
       <Match when={props.view.state === 'failed'}>
@@ -169,10 +179,7 @@ function Status(props: { view: DraftView }) {
         <ShimmerText live={false}>Writing the card</ShimmerText>
       </Match>
       {/* In the item screen's words. A failed row adds the reason and Try again below. */}
-      <Match when={props.view.state === 'waiting' ? props.view : undefined}>
-        {(view) => <>{view().title}</>}
-      </Match>
-      <Match when={props.view.state === 'failed' ? props.view : undefined}>
+      <Match when={'title' in props.view ? props.view : undefined}>
         {(view) => <>{view().title}</>}
       </Match>
     </Switch>

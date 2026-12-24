@@ -130,7 +130,7 @@ test.describe('with approved questions', () => {
     await expect(noConnection(page)).toBeVisible();
     await expect(remembered).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Forgot' })).toBeDisabled();
-    await expect(page.getByText('No connection. Saving needs the internet.')).toBeVisible();
+    await expect(page.getByText('Saving needs a connection.')).toBeVisible();
 
     await context.setOffline(false);
 

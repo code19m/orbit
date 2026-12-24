@@ -90,6 +90,8 @@ export function createAppServices(input: ServicesInput): SignedInServices {
     return created;
   });
 
+  const synced = createMemo(() => seen.every((list) => list().live));
+
   return {
     account: input.account,
     store,
@@ -106,7 +108,8 @@ export function createAppServices(input: ServicesInput): SignedInServices {
     topics: valueOnly(topics),
     inbox: valueOnly(inbox),
     practice: { due: valueOnly(due), fresh: valueOnly(fresh), items, schedulers },
-    synced: createMemo(() => seen.every((list) => list().live) || NEVER),
+    synced,
+    whenSynced: createMemo(() => synced() || NEVER),
     async signOut(anyway = false) {
       // Signing out removes what this device keeps, so what waits is saved first.
       if (!anyway) {

@@ -97,7 +97,7 @@ test('without a connection, changes wait and say why; signing out still works', 
   await expect(noConnection(page)).toBeVisible();
   // Said once; each group's own reason is for screen readers only (Settings.test.tsx).
   await expect(
-    page.getByText('No connection. Saving and exporting need the internet.'),
+    page.getByText('Saving and exporting need a connection.'),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Russian' })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'About me' })).toBeDisabled();
@@ -116,5 +116,5 @@ test('without a connection, changes wait and say why; signing out still works', 
   await page.getByRole('button', { name: 'Sign out' }).click();
 
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
-  await expect(page.getByText('No connection. Signing in needs the internet.')).toBeVisible();
+  await expect(page.getByText('Signing in needs a connection.')).toBeVisible();
 });

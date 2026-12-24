@@ -25,6 +25,14 @@ vi.mock('~/data/actions', async (original) => ({
   sendAction: vi.fn(),
 }));
 
+// app/ cannot make a Firestore error, so this one stands in for a lost connection.
+// src/data/errors.test.ts tests the real check.
+const offline = new Error('Offline.');
+vi.mock('~/data/errors', () => ({
+  isTemporary: (error: unknown) => error === offline,
+  isDenied: () => false,
+}));
+
 const { retention } = DEFAULT_SETTINGS;
 const inboxItem = (id: string, minute = 0): Item =>
   item(
@@ -393,8 +401,7 @@ describe('changes that wait', () => {
   });
 
   it('are sent as soon as the connection is back', async () => {
-    const { FirebaseError } = await import('firebase/app');
-    vi.mocked(sendAction).mockRejectedValueOnce(new FirebaseError('unavailable', 'Offline.'));
+    vi.mocked(sendAction).mockRejectedValueOnce(offline);
     const saves = setup({ inbox: [inboxItem('a')], online: false });
     const result = saves.save(discard('a'));
     await new Promise((done) => setTimeout(done));

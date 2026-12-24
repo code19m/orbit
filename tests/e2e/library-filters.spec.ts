@@ -69,11 +69,11 @@ test.describe('a topic with as long a name as it can have', () => {
   test('fits the narrowest phone, in the filters and on its question', async ({
     signedIn: page,
   }) => {
-    /** How much wider than the window the page is, so how far it scrolls sideways. */
+    /** How far the page scrolls sideways: not at all when everything on it fits. */
     const sideways = () =>
       page.evaluate(() => {
-        const { scrollWidth, clientWidth } = document.documentElement;
-        return scrollWidth - clientWidth;
+        window.scrollTo({ left: window.innerWidth, behavior: 'instant' });
+        return window.scrollX;
       });
     await goTo(page, 'Library');
     await page.getByRole('button', { name: /^Filters/ }).click();

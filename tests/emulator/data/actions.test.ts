@@ -3,27 +3,23 @@ import { type Action, sendAction } from '~/data/actions';
 import { claimDraft } from '~/data/drafts';
 import { capturedItem, captureItem, NotInInboxError, newItemId, relatedItems } from '~/data/items';
 import { newReviewId, ReviewedElsewhereError } from '~/data/reviews';
-import type { Card, Item, Topic } from '~/data/schemas';
+import type { Card, Item } from '~/data/schemas';
 import type { VocabContent } from '~/domain/content';
 import { Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { NOW, vocabContent } from '../fixtures';
-import { storedCards, storedItem, storedReviews, storedTopics, useStore } from './store';
+import { storedCards, storedItem, storedReviews, useStore } from './store';
 
 const { store, schedulers } = useStore();
 const { retention } = DEFAULT_SETTINGS;
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 
-const context = {
-  topics: async (): Promise<Topic[]> =>
-    (await storedTopics(store())).map((topic) => ({ ...topic, createdAt: NOW })),
-  schedulers: async () => {
-    await schedulers.ready();
-    return schedulers;
-  },
+const loaded = async () => {
+  await schedulers.ready();
+  return schedulers;
 };
 const send = (action: Action, again = false, at = later(1)) =>
-  sendAction(store(), { id: 'entry', at, action }, again, context);
+  sendAction(store(), { id: 'entry', at, action }, again, loaded);
 /** Sends an action twice, as after an answer that was lost, and says what is stored each time. */
 async function twice<T>(action: Action, read: () => Promise<T>) {
   await send(action);
@@ -35,7 +31,7 @@ async function twice<T>(action: Action, read: () => Promise<T>) {
 const item = async (id: string) => (await storedItem(store(), id)) as Item;
 const captured = () => captureItem(store(), { text: 'regard', source: 'text' }, NOW);
 const discard = (itemId: string): Action => ({ kind: 'discard', itemId, title: 'regard' });
-const approve = (itemId: string, newTopics: string[] = []): Action => ({
+const approve = (itemId: string): Action => ({
   kind: 'approve',
   itemId,
   title: 'regard',
@@ -45,7 +41,6 @@ const approve = (itemId: string, newTopics: string[] = []): Action => ({
     topicIds: [],
     revision: 0,
   },
-  newTopics,
   retention,
   related: [],
   siblingKey: itemId,
@@ -76,24 +71,26 @@ describe('an action that is sent again after its answer was lost', () => {
     expect([once, again]).toEqual([null, null]);
   });
 
-  it('approves once, with one new topic', async () => {
+  it('approves once', async () => {
     const itemId = await captured();
     const read = async () => [await item(itemId), await storedCards(store(), itemId)] as const;
-    const [once, again] = await twice(approve(itemId, ['Work']), read);
+    const [once, again] = await twice(approve(itemId), read);
     expect(once[0]).toMatchObject({ status: 'active', approvedAt: later(1) });
     expect(again).toEqual(once);
-    expect(await storedTopics(store())).toEqual([{ id: once[0].topicIds[0], name: 'Work' }]);
   });
 
   it('adds the related words once', async () => {
     const parent = await item(await captured());
-    const related = [{ id: newItemId(store()), term: 'regardless' }];
-    const [word] = related as [(typeof related)[number]];
-    const [once, again] = await twice({ kind: 'related', parent, related }, () => item(word.id));
-    expect(once).toMatchObject({ text: 'regardless', parentId: parent.id });
+    const related = ['regardless', 'disregard'].map((term) => ({ id: newItemId(store()), term }));
+    const read = () => Promise.all(related.map(({ id }) => item(id)));
+    const [once, again] = await twice({ kind: 'related', parent, related }, read);
+    expect(once).toMatchObject([
+      { text: 'regardless', parentId: parent.id },
+      { text: 'disregard', parentId: parent.id },
+    ]);
     expect(again).toEqual(once);
     // What the Inbox shows before the server has them.
-    expect(relatedItems(parent, related, later(1))).toEqual([once]);
+    expect(relatedItems(parent, related, later(1))).toEqual(once);
   });
 
   it('discards and restores once', async () => {

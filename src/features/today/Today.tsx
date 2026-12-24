@@ -13,6 +13,7 @@ import {
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
+import { topicFilters } from '~/domain/topics';
 import { letterOf, ownsKeys, saveCapture } from '~/features/common';
 import { useApp } from '~/features/context';
 import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
@@ -49,7 +50,10 @@ export function Today() {
 function SessionCard() {
   const app = useApp();
   const navigate = useNavigate();
-  const [topicId, setTopicId] = createSignal<string | undefined>(undefined);
+  const topics = () => topicFilters(app.topics());
+  const [chosen, setChosen] = createSignal<string | undefined>(undefined);
+  // A topic deleted meanwhile filters nothing out.
+  const topicId = createMemo(() => topics().find((topic) => topic.id === chosen())?.id);
 
   const fresh = createFreshCards(app, topicId);
   const order = createMemo(() =>
@@ -101,15 +105,16 @@ function SessionCard() {
 
   return (
     <Surface as="section" class={styles.session}>
-      <Show when={app.topics().length > 0}>
+      <Show when={topics().length > 0}>
         <ChipRow label="Topic" scroll>
-          <Chip pressed={topicId() === undefined} onClick={() => setTopicId(undefined)}>
+          <Chip pressed={topicId() === undefined} onClick={() => setChosen(undefined)}>
             All topics
           </Chip>
-          <For each={app.topics()}>
+          {/* Keyed: a topics update brings new objects, and a rebuilt chip would drop focus. */}
+          <For each={topics()} keyed={(topic) => topic.id}>
             {(topic) => (
-              <Chip pressed={topicId() === topic.id} onClick={() => setTopicId(topic.id)}>
-                {topic.name}
+              <Chip pressed={topicId() === topic().id} onClick={() => setChosen(topic().id)}>
+                {topic().name}
               </Chip>
             )}
           </For>

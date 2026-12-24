@@ -2,7 +2,7 @@ import type { DeviceStore } from '~/platform';
 import { isDenied, isTemporary } from './errors';
 
 /**
- * What the learner did, on its way to the server (ADR 0018). A save takes a few round trips, so
+ * What the learner did, on its way to the server (ADR 0020). A save takes a few round trips, so
  * no screen waits for one: an action is kept on this device, sent in the background, and leaves
  * the device once the server has it. Closing the app or losing the connection loses nothing:
  * the next start sends what is left.
@@ -43,10 +43,10 @@ export interface OutboxOptions<A> {
   /** Checks a stored entry; null when this version of Orbit does not know it. */
   parse: (stored: unknown) => Entry<A> | null;
   /**
-   * What an action must follow. Actions that share a lane are sent one after another, in the
-   * order they were taken; the others do not wait for each other.
+   * Actions with the same lane are sent one after another, in the order they were taken; the
+   * others do not wait for each other.
    */
-  lanes: (action: A) => readonly string[];
+  lane: (action: A) => string;
   /** Saves an entry. `again` is true when an earlier try may have been stored already. */
   send: (entry: Entry<A>, again: boolean) => Promise<void>;
   /** The server has an entry, which does not wait any more. */
@@ -113,13 +113,13 @@ export function createOutbox<A>(options: OutboxOptions<A>): Outbox<A> {
   const enqueue = (entry: Entry<A>, resumed: boolean): Promise<boolean> => {
     known.add(entry.id);
     waiting = [...waiting, entry];
-    const own = options.lanes(entry.action);
-    const before = own.flatMap((lane) => lanes.get(lane)?.sent ?? []);
+    const lane = options.lane(entry.action);
+    const before = lanes.get(lane)?.sent;
     const send = async () => {
-      await Promise.all(before);
+      await before;
       const answer = await deliver(entry, resumed);
       waiting = waiting.filter((each) => each !== entry);
-      for (const lane of own) if (lanes.get(lane)?.entry === entry) lanes.delete(lane);
+      if (lanes.get(lane)?.entry === entry) lanes.delete(lane);
       if (answer === 'stopped') return false;
       if (answer === 'saved') options.saved(entry);
       else options.refused(entry, answer.refused);
@@ -129,7 +129,7 @@ export function createOutbox<A>(options: OutboxOptions<A>): Outbox<A> {
       return answer === 'saved';
     };
     const sent = send();
-    for (const lane of own) lanes.set(lane, { entry, sent });
+    lanes.set(lane, { entry, sent });
     options.changed();
     return sent;
   };

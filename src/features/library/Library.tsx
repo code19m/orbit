@@ -18,6 +18,7 @@ import {
 import type { LibraryPage } from '~/data/items';
 import type { Card, Item } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
+import { topicFilters } from '~/domain/topics';
 import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -100,10 +101,8 @@ export function Library() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const filters = createMemo((): Filters => {
     const current = address();
-    // A topic deleted meanwhile filters nothing out.
-    const topic = app.topics().some((known) => known.id === current.topic)
-      ? current.topic
-      : undefined;
+    // A topic that is not offered, such as one deleted meanwhile, filters nothing out.
+    const topic = topicFilters(app.topics()).find(({ id }) => id === current.topic)?.id;
     return { ...current, topic, q: query() };
   });
   // Only another state is another list. A memo: each search is a new `filters` object.
@@ -258,6 +257,7 @@ function FilterChips(props: {
   onChoose: (name: FilterName, value: string | undefined) => void;
 }) {
   const app = useApp();
+  const topics = () => topicFilters(app.topics());
   return (
     <div id={props.id} class={styles.filters} data-open={props.open ? '' : undefined}>
       <ChipRow label="Kind" scroll>
@@ -296,7 +296,7 @@ function FilterChips(props: {
           )}
         </For>
       </ChipRow>
-      <Show when={app.topics().length > 0}>
+      <Show when={topics().length > 0}>
         <ChipRow label="Topic" scroll>
           <Chip
             pressed={props.filters.topic === undefined}
@@ -304,7 +304,7 @@ function FilterChips(props: {
           >
             All topics
           </Chip>
-          <For each={app.topics()} keyed={(topic) => topic.id}>
+          <For each={topics()} keyed={(topic) => topic.id}>
             {(topic) => (
               <Chip
                 pressed={props.filters.topic === topic().id}

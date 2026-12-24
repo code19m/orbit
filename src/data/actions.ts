@@ -16,11 +16,11 @@ import {
 } from './items';
 import type { Entry } from './outbox';
 import { type ReviewInput, recordReview } from './reviews';
-import type { Item, Topic } from './schemas';
+import type { Item } from './schemas';
 import type { UserStore } from './store';
 
 /**
- * What the learner does most, saved in the background (ADR 0018). An action is plain data, so
+ * What the learner does most, saved in the background (ADR 0020). An action is plain data, so
  * this device can keep it until the server has it (outbox.ts). One that changes shape in a
  * later version needs another `kind`: a device may still hold the old ones.
  */
@@ -33,9 +33,7 @@ export type Action =
       itemId: string;
       /** The item as the learner knows it, for a message about it. */
       title: string;
-      approval: Omit<Approval, 'newTopics'>;
-      /** Topics by name, which may not exist yet. */
-      newTopics: readonly string[];
+      approval: Approval;
       retention: Settings['retention'];
       /** Learn this too: words of its family, captured once the item is approved. */
       related: readonly Related[];
@@ -82,27 +80,16 @@ export function parseEntry(stored: unknown): Entry<Action> | null {
   return entry.success ? (entry.output as unknown as Entry<Action>) : null;
 }
 
-/**
- * What an action must follow: everything done earlier to the same item or card. Approvals also
- * follow each other, since two of them can name the same new topic, which only the first makes.
- */
-export function lanesOf(action: Action): string[] {
+/** The item or card an action changes. Actions on the same one are sent in order. */
+export function laneOf(action: Action): string {
   switch (action.kind) {
-    case 'approve':
-      return [action.itemId, 'approvals'];
     case 'related':
-      return [action.parent.id];
+      return action.parent.id;
     case 'grade':
-      return [action.review.card.id];
+      return action.review.card.id;
     default:
-      return [action.itemId];
+      return action.itemId;
   }
-}
-
-export interface SendContext {
-  /** The learner's topics as they are now. */
-  topics: () => Promise<readonly Topic[]>;
-  schedulers: () => Promise<Schedulers>;
 }
 
 /**
@@ -113,7 +100,7 @@ export async function sendAction(
   store: UserStore,
   { at, action }: Entry<Action>,
   again: boolean,
-  context: SendContext,
+  schedulers: () => Promise<Schedulers>,
 ): Promise<void> {
   try {
     switch (action.kind) {
@@ -127,11 +114,8 @@ export async function sendAction(
         await removeItem(store, action.itemId);
         return;
       case 'approve': {
-        const names = action.newTopics;
-        const newTopics = names.length > 0 ? { names, known: await context.topics() } : undefined;
-        const schedulers = await context.schedulers();
-        const approval = { ...action.approval, newTopics };
-        await approveItem(store, action.itemId, approval, action.retention, schedulers, at);
+        const { itemId, approval, retention } = action;
+        await approveItem(store, itemId, approval, retention, await schedulers(), at);
         return;
       }
       case 'related':
@@ -141,10 +125,10 @@ export async function sendAction(
         await discardItem(store, action.itemId, at);
         return;
       case 'restore':
-        await restoreItem(store, action.itemId, action.retention, await context.schedulers(), at);
+        await restoreItem(store, action.itemId, action.retention, await schedulers(), at);
         return;
       case 'grade': {
-        const scheduler = await (await context.schedulers()).get(action.retention);
+        const scheduler = await (await schedulers()).get(action.retention);
         await recordReview(store, action.review, scheduler, at);
         return;
       }

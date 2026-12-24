@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Action, lanesOf, parseEntry } from './actions';
+import { type Action, laneOf, parseEntry } from './actions';
 
 const entry = (action: object) => ({ id: 'e1', at: new Date('2026-12-24T09:00:00Z'), action });
 
@@ -16,24 +16,15 @@ describe('parseEntry', () => {
   });
 });
 
-describe('lanesOf', () => {
-  const share = (a: Action, b: Action) => lanesOf(a).some((lane) => lanesOf(b).includes(lane));
-  const discard = (itemId: string): Action => ({ kind: 'discard', itemId, title: '' });
-  const undo = (itemId: string): Action => ({ kind: 'uncapture', itemId });
-  const approve = (itemId: string) => ({ kind: 'approve', itemId }) as Action;
-  const related = (id: string) => ({ kind: 'related', parent: { id } }) as Action;
-  const grade = (id: string) => ({ kind: 'grade', review: { card: { id } } }) as Action;
-
-  it('keeps the actions on one item or card in order, and lets the others run', () => {
-    expect(share(discard('a'), undo('a'))).toBe(true);
-    expect(share(discard('a'), undo('b'))).toBe(false);
-    expect(share(approve('a'), related('a'))).toBe(true);
-    expect(share(grade('a'), grade('a'))).toBe(true);
-    expect(share(grade('a'), grade('b'))).toBe(false);
-  });
-
-  it('keeps approvals in order: two can name the same new topic, which only the first makes', () => {
-    expect(share(approve('a'), approve('b'))).toBe(true);
-    expect(share(approve('a'), discard('b'))).toBe(false);
+describe('laneOf', () => {
+  it('is the item or the card an action changes, so what is done to one stays in order', () => {
+    const lanes = [
+      { kind: 'capture', itemId: 'a' },
+      { kind: 'uncapture', itemId: 'a' },
+      { kind: 'approve', itemId: 'a' },
+      { kind: 'related', parent: { id: 'a' } },
+      { kind: 'grade', review: { card: { id: 'a-recall', itemId: 'a' } } },
+    ].map((action) => laneOf(action as Action));
+    expect(lanes).toEqual(['a', 'a', 'a', 'a', 'a-recall']);
   });
 });

@@ -227,7 +227,7 @@ export function Practice() {
 
   /**
    * Grades the card on screen and shows the next one at once. The session goes on with the new
-   * schedule worked out here, while the grade is saved in the background (ADR 0018).
+   * schedule worked out here, while the grade is saved in the background (ADR 0020).
    */
   const grade = async (turn: Turn, rating: Rating, exercise: Exercise, elapsedMs: number) => {
     if (session.grading || turn !== session.queue[0]) return;

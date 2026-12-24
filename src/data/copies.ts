@@ -2,7 +2,7 @@ import type { DeviceStore } from '~/platform';
 import { lasting, type Source } from './live';
 
 /**
- * What this device last saw of the learner's data (ADR 0018). Firebase needs several round
+ * What this device last saw of the learner's data (ADR 0020). Firebase needs several round
  * trips before a listener brings its first value: the account, its token, the connection and
  * the query. So each start shows the copies first, and the lists from the server take their
  * place when they arrive.

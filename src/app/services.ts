@@ -4,12 +4,12 @@ import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import { createCopies, listOf, type Seen } from '~/data/copies';
 import type { Services } from '~/data/firebase';
-import { itemsStream } from '~/data/items';
+import { inboxStream } from '~/data/items';
 import { live, type Source } from '~/data/live';
-import { parseCard, parseItem, parseTopic } from '~/data/schemas';
+import { parseCard, parseItem } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
-import { topicsStream } from '~/data/topics';
+import { parseTopicList, topicsStream } from '~/data/topics';
 import { createSchedulers } from '~/domain/scheduler';
 import { parseSettings } from '~/domain/settings';
 import { type AppServices, UnsavedError } from '~/features/context';
@@ -48,12 +48,12 @@ export function createAppServices(input: ServicesInput): AppServices {
     device: input.firebase.device,
     now,
     online: input.online,
-    context: { topics: () => resolve(liveTopics), schedulers: () => resolve(schedulers) },
+    schedulers: () => resolve(schedulers),
     openItem: input.openItem,
   });
 
   // Each shared list shows this device's copy until the server's arrives, and what the learner
-  // did since before the server has it (ADR 0018).
+  // did since before the server has it (ADR 0020).
   const seen: Accessor<Seen<unknown>>[] = [];
   const shared = <T>(source: () => Source<Seen<T>>): Accessor<Seen<T>> => {
     const list = live(source);
@@ -61,9 +61,9 @@ export function createAppServices(input: ServicesInput): AppServices {
     return list;
   };
   const settings = shared(() => copies.follow('settings', parseSettings, settingsStream(store)));
-  const topics = shared(() => copies.follow('topics', listOf(parseTopic), topicsStream(store)));
+  const topics = shared(() => copies.follow('topics', parseTopicList, topicsStream(store)));
   const inbox = shared(() =>
-    saves.inbox(copies.follow('inbox', listOf(parseItem), itemsStream(store, 'inbox'))),
+    saves.inbox(copies.follow('inbox', listOf(parseItem), inboxStream(store))),
   );
   const due = shared(() => {
     const until = new Date(horizon());
@@ -78,8 +78,6 @@ export function createAppServices(input: ServicesInput): AppServices {
     await created.ready();
     return created;
   });
-  // From the server: a topic missing from an old copy would be made a second time.
-  const liveTopics = createMemo(() => (topics().live ? topics().value : NEVER));
 
   return {
     account: input.account,

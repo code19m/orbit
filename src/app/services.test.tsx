@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import type { Services } from '~/data/firebase';
-import { itemsStream } from '~/data/items';
+import { inboxStream } from '~/data/items';
 import type { Source } from '~/data/live';
 import type { Topic } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
@@ -22,7 +22,7 @@ vi.mock('~/data/cards', async (original) => ({
 }));
 vi.mock('~/data/items', async (original) => ({
   ...(await original<typeof import('~/data/items')>()),
-  itemsStream: vi.fn(),
+  inboxStream: vi.fn(),
 }));
 vi.mock('~/data/settings', async (original) => ({
   ...(await original<typeof import('~/data/settings')>()),
@@ -33,7 +33,7 @@ vi.mock('~/data/topics', async (original) => ({
   topicsStream: vi.fn(),
 }));
 
-const topic = (name: string): Topic => ({ id: name, name, createdAt: new Date(0) });
+const topic = (name: string): Topic => ({ id: name, name });
 
 /** What the server answers with, once each list is asked for. */
 const answers: (() => void)[] = [];
@@ -53,7 +53,7 @@ beforeEach(() => {
   device = memoryDevice();
   vi.mocked(settingsStream).mockImplementation(waits(DEFAULT_SETTINGS));
   vi.mocked(topicsStream).mockImplementation(waits([topic('new')]));
-  vi.mocked(itemsStream).mockImplementation(waits([]));
+  vi.mocked(inboxStream).mockImplementation(waits([]));
   vi.mocked(dueCardsStream).mockImplementation(waits([]));
   vi.mocked(newCardsStream).mockImplementation(waits([]));
 });

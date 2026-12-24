@@ -10,6 +10,7 @@ import type { UserStore } from '~/data/store';
 import { LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS, type Settings } from '~/domain/settings';
+import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
@@ -29,6 +30,8 @@ vi.mock('~/data/items', () => ({ newItemId: () => 'item-1' }));
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
+const NETWORKING: Topic = { id: 'list-net', name: 'Networking' };
+
 function inboxItem(id: string, draft: Partial<Item['draft']>) {
   return { id, text: id, draft: { ...NEW_DRAFT, ...draft } } as Item;
 }
@@ -36,6 +39,7 @@ function inboxItem(id: string, draft: Partial<Item['draft']>) {
 interface Start {
   due?: Card[];
   fresh?: Card[];
+  /** The topics the learner added; English is always there. */
   topics?: Topic[];
   settings?: Settings;
   /** The card waits for this, as it waits for the scheduler to load. */
@@ -49,6 +53,7 @@ function setup(start: Start = {}) {
   const [inbox, setInbox] = createSignal<Item[]>([]);
   const [online, setOnline] = createSignal(true);
   const save = vi.fn<AppServices['save']>(async () => true);
+  const [added, setTopics] = createSignal(start.topics ?? []);
   const history = memoryHistory('/');
   const Router = createRouter({
     history,
@@ -74,7 +79,7 @@ function setup(start: Start = {}) {
       settings,
       showTheme: () => {},
       save,
-      topics: () => start.topics ?? [],
+      topics: () => [ENGLISH, ...added()],
       inbox,
       practice: { due, fresh, schedulers: loaded },
       synced: () => true,
@@ -87,7 +92,7 @@ function setup(start: Start = {}) {
       </AppContext>
     );
   });
-  return { history, save, setSettings, setInbox, setOnline };
+  return { history, save, setSettings, setInbox, setOnline, setTopics };
 }
 
 const FIELD = { name: 'Add a word, phrase or question' };
@@ -168,14 +173,10 @@ describe('Today: the session card', () => {
   });
 
   it('starts practice at any time, also when no card is due or new', async () => {
-    const topics = [
-      { id: 't1', name: 'Phrasal verbs', createdAt: NOW },
-      { id: 't2', name: 'Networking', createdAt: NOW },
-    ];
     vi.mocked(cardsAhead).mockImplementation(async (_store, _now, options) =>
-      options?.topicId === 't2' ? [] : [card('later', { due: minutes(60 * 24) })],
+      options?.topicId === NETWORKING.id ? [] : [card('later', { due: minutes(60 * 24) })],
     );
-    const { history } = setup({ topics });
+    const { history } = setup({ topics: [NETWORKING] });
 
     await vi.waitFor(() => expect(start()).not.toBeNull());
     expect(counts()).toEqual(['Due 0', 'New 0']);
@@ -185,15 +186,29 @@ describe('Today: the session card', () => {
     expect(await screen.findByText('No cards in this topic yet.')).toBeTruthy();
     expect(start()).toBeNull();
     expect(vi.mocked(cardsAhead)).toHaveBeenLastCalledWith(expect.anything(), NOW, {
-      topicId: 't2',
+      topicId: NETWORKING.id,
       max: 1,
     });
     press('s');
     expect(history.get()).toBe('/');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Phrasal verbs' }));
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Start practice' }));
-    await vi.waitFor(() => expect(history.get()).toBe('/practice?topic=t1'));
+    await vi.waitFor(() => expect(history.get()).toBe('/practice?topic=english'));
+  });
+
+  it('offers topics only when there are several, and goes back to all when one is deleted', async () => {
+    const inEnglish = card('a', { topicIds: [ENGLISH.id] });
+    const { setTopics } = setup({ due: [inEnglish, card('b')], topics: [NETWORKING] });
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 2', 'New 0']));
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    expect(counts()).toEqual(['Due 1', 'New 0']);
+
+    // Deleted on another device: with English alone there is nothing to choose, or to undo.
+    setTopics([]);
+    flush();
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 2', 'New 0']));
+    expect(screen.queryByRole('group', { name: 'Topic' })).toBeNull();
   });
 
   it('reads no card to know whether practice can start while one is listed', async () => {

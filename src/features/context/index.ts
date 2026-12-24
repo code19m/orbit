@@ -21,7 +21,7 @@ export interface AppServices {
   /** The signed-in Google account; its name and photo can change. */
   account: Accessor<Account>;
   store: UserStore;
-  /** What this device last saw of the learner's data (ADR 0018). */
+  /** What this device last saw of the learner's data (ADR 0020). */
   copies: Copies;
   /** The device clock. */
   now: () => Date;
@@ -39,19 +39,19 @@ export interface AppServices {
    */
   showTheme: (theme: Settings['theme'] | undefined) => void;
   /**
-   * Saves what the learner did in the background, also without a connection (ADR 0018): the
+   * Saves what the learner did in the background, also without a connection (ADR 0020): the
    * lists below show it at once, so the screen moves on without waiting. Resolves to false when
    * the server refused it, which a toast has explained by then. `at` is now unless given.
    */
   save: (action: Action, at?: Date) => Promise<boolean>;
-  /** Topics by name. */
+  /** The learner's list of topics: English first, then the others by name. */
   topics: Accessor<Topic[]>;
-  /** Inbox items, newest first. */
+  /** Inbox items, oldest first. */
   inbox: Accessor<Item[]>;
   practice: PracticeData;
   /**
    * Suspends until every list above has come from the server in this visit. Until then a list
-   * can be this device's copy from an earlier one (ADR 0018): fine to show, but it may be old.
+   * can be this device's copy from an earlier one (ADR 0020): fine to show, but it may be old.
    * So read this first where that matters: to act on a list, or to say that it is empty.
    */
   synced: Accessor<true>;

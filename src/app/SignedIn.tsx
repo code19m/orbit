@@ -18,6 +18,7 @@ import { Frame } from './Frame';
 import { createAppServices } from './services';
 import { PageSkeleton, ScreenFailed } from './states';
 import { followTheme } from './theme';
+import { startTopicCleanUp } from './topic-clean-up';
 
 /** How long the fake AI takes, so tests see the working states. */
 const FAKE_AI_DELAY_MS = 400;
@@ -55,6 +56,7 @@ export default function SignedIn(props: SignedInProps) {
     openItem: (itemId) => navigate(`/inbox/${encodeURIComponent(itemId)}`),
   });
   startDrafting(app);
+  startTopicCleanUp(app);
   // A toast's Undo writes to this account: it must not outlive the sign-out.
   onCleanup(clearToasts);
   followTheme(shownTheme, () => app.settings().theme);

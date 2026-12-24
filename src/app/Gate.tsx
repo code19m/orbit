@@ -29,7 +29,7 @@ export interface GateProps {
  * The address stays as it is, so the screen it names opens after signing in.
  *
  * On a device that remembers its account the app shows at once, with this device's copies of
- * the lists, while Firebase restores the session (ADR 0018).
+ * the lists, while Firebase restores the session (ADR 0020).
  */
 export default function Gate(props: GateProps) {
   const remembered = rememberedAccount();

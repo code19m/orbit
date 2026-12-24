@@ -29,7 +29,7 @@ const beingWritten = (count: number) =>
  */
 export const STATUS_PAUSE_MS = 2000;
 
-/** Inbox (screens.md §6, list): what was captured, newest first, with each draft's state. */
+/** Inbox (screens.md §6, list): what was captured, oldest first, with each draft's state. */
 export function Inbox() {
   const app = useApp();
   return (

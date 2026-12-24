@@ -186,7 +186,7 @@ describe('content schemas', () => {
   });
 
   it('rejects a proposal whose content does not match its kind', () => {
-    const mismatched = { kind: 'vocab', content: stateless, level: 'master', topics: [] };
+    const mismatched = { kind: 'vocab', content: stateless, level: 'master' };
     expect(parseOrNull(ProposalSchema, mismatched)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import {
+  doc,
   type Firestore,
   getDocFromServer,
   getDocsFromServer,
@@ -40,6 +41,16 @@ export function useStore() {
       return store;
     },
     schedulers: createSchedulers(),
+    /** Stores documents under users/alice as earlier valid writes would have, rules off. */
+    seed: (docs: Record<string, Record<string, unknown>>) =>
+      env().withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        const batch = writeBatch(db);
+        for (const [path, data] of Object.entries(docs)) {
+          batch.set(doc(db, `users/alice/${path}`), data);
+        }
+        await batch.commit();
+      }),
   };
 }
 
@@ -64,6 +75,11 @@ export async function storedItem(store: UserStore, itemId: string) {
   return readDoc(await getDocFromServer(itemRef(store, itemId)), parseItem);
 }
 
+/** A stored field of a document under the learner's data, read from the server. */
+export async function storedField(store: UserStore, path: string, field: string): Promise<unknown> {
+  return (await getDocFromServer(doc(store.db, `users/${store.uid}/${path}`))).get(field);
+}
+
 /**
  * Stores topics with these ids, named "Topic <id>". An item gets only topics that exist, so a
  * test that chooses topics by id stores them first.
@@ -74,11 +90,9 @@ export async function storeTopics(store: UserStore, ids: readonly string[]) {
   await batch.commit();
 }
 
-/** The learner's stored topics, by name. */
-export async function storedTopics(store: UserStore) {
-  const snapshot = await getDocsFromServer(topicsRef(store));
-  const topics = snapshot.docs.map((topic) => ({ id: topic.id, name: String(topic.get('name')) }));
-  return topics.sort((a, b) => a.name.localeCompare(b.name));
+/** The ids of the learner's stored topics, sorted. */
+export async function storedTopicIds(store: UserStore): Promise<string[]> {
+  return (await getDocsFromServer(topicsRef(store))).docs.map((topic) => topic.id).sort();
 }
 
 /** An item's stored cards by template. */

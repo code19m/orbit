@@ -41,7 +41,7 @@ function open() {
       const entry = stored as Entry<Step>;
       return /^[ab]\d$/.test(entry.action) ? entry : null;
     },
-    lanes: (action) => [action.charAt(0)],
+    lane: (action) => action.charAt(0),
     send,
     saved,
     refused,

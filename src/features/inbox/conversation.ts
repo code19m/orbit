@@ -101,19 +101,18 @@ function newsOf(outcome: Outcome | { state: 'failed'; message: string }): string
 }
 
 /**
- * The card as a draft, as `refine` takes it: with the AI's level and topics, or, for a card the
- * learner wrote, with none suggested. A change keeps only the content (screens.md §6).
+ * The card as a draft, as `refine` takes it: with what the AI suggested for it, or, for a card
+ * the learner wrote, with nothing suggested. A change keeps only the content (screens.md §6).
  */
 function proposalWith(base: Proposal | undefined, card: CardContent): Proposal {
   const level = base?.level ?? 'recognize';
-  const topics = base?.topics ?? [];
   switch (card.kind) {
     case 'vocab':
-      return { kind: 'vocab', content: card.content, level, topics };
+      return { kind: 'vocab', content: card.content, level };
     case 'grammar':
-      return { kind: 'grammar', content: card.content, level, topics };
+      return { kind: 'grammar', content: card.content, level };
     case 'question': {
-      const split = base?.kind === 'question' ? base.split : undefined;
+      const { topics, split } = base?.kind === 'question' ? base : { topics: [], split: undefined };
       return { kind: 'question', content: card.content, level, topics, split };
     }
   }
@@ -208,7 +207,6 @@ export function createConversation(options: ConversationOptions): Conversation {
         aboutMe: settings.aboutMe,
         proposal: proposalWith(draft, card),
         request: words,
-        topics: app.topics().map((topic) => topic.name),
       },
       { signal },
     );

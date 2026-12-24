@@ -50,7 +50,7 @@ async function hasAccess(services: Services, uid: string): Promise<boolean> {
  * Follows the session: sign-in, sign-out and the allowlist check. A slow check for an account
  * that has since signed out is ignored.
  *
- * The account this device remembers is signed in from the start (ADR 0018): its app shows while
+ * The account this device remembers is signed in from the start (ADR 0020): its app shows while
  * Firebase restores the session and checks the allowlist. That gives nothing away, as the rules
  * check both for every read and write. So a check that fails, for example without a connection,
  * changes nothing for it, and only another account waits for the check.

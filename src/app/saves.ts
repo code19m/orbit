@@ -1,5 +1,5 @@
 import { type Accessor, createEffect, onCleanup } from 'solid-js';
-import { type Action, lanesOf, parseEntry, type SendContext, sendAction } from '~/data/actions';
+import { type Action, laneOf, parseEntry, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
 import { capturedItem, DraftChangedError, NotInInboxError, relatedItems } from '~/data/items';
 import type { Source } from '~/data/live';
@@ -7,6 +7,7 @@ import { createOutbox, type Entry } from '~/data/outbox';
 import { ReviewedElsewhereError } from '~/data/reviews';
 import type { Card, Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
+import type { Schedulers } from '~/domain/scheduler';
 import { quoted, UNDO_FAILED } from '~/features/common';
 import type { DeviceStore } from '~/platform';
 import { showToast } from '~/ui';
@@ -16,13 +17,13 @@ export interface SavesInput {
   device: DeviceStore;
   now: () => Date;
   online: Accessor<boolean>;
-  context: SendContext;
+  schedulers: () => Promise<Schedulers>;
   /** Opens an item of the Inbox. */
   openItem: (itemId: string) => void;
 }
 
 /**
- * Saves what the learner does in the background (ADR 0018), and gives the server's lists as the
+ * Saves what the learner does in the background (ADR 0020), and gives the server's lists as the
  * learner left them: an approved item is out of the Inbox, and a graded card has its new
  * schedule, before the server says so.
  */
@@ -31,7 +32,7 @@ export interface Saves {
   save: (action: Action, at?: Date) => Promise<boolean>;
   /** Waits until everything is saved, at most `ms`; resolves to whether it is. */
   settled: (ms: number) => Promise<boolean>;
-  /** The items in the Inbox, newest first. */
+  /** The items in the Inbox, oldest first. */
   inbox: ListChange<Item>;
   /** Practised cards; one graded here is among them, whenever it is due. */
   due: ListChange<Card>;
@@ -59,8 +60,8 @@ export function createSaves(input: SavesInput): Saves {
     device: input.device,
     prefix: `${input.store.uid}/outbox/`,
     parse: parseEntry,
-    lanes: lanesOf,
-    send: (entry, again) => sendAction(input.store, entry, again, input.context),
+    lane: laneOf,
+    send: (entry, again) => sendAction(input.store, entry, again, input.schedulers),
     saved(entry) {
       const { action, at } = entry;
       const related = action.kind === 'approve' ? action.related : [];
@@ -195,7 +196,7 @@ const INBOX: Overlay<Item, Item | null> = {
       item === null || known.has(item.id) ? [] : [item],
     );
     const left = listed.filter((item) => changes.get(item.id) !== null);
-    return [...added, ...left].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    return [...left, ...added].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   },
 };
 

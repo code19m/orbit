@@ -2,7 +2,7 @@ import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Action, type ActionOf, type SendContext, sendAction } from '~/data/actions';
+import { type Action, type ActionOf, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
 import { DraftChangedError, NotInInboxError } from '~/data/items';
 import type { Source } from '~/data/live';
@@ -50,7 +50,6 @@ const approve = (itemId: string, change: Partial<ActionOf<'approve'>> = {}): Act
     topicIds: [],
     revision: 0,
   },
-  newTopics: [],
   retention,
   related: [],
   siblingKey: itemId,
@@ -99,7 +98,7 @@ function setup(start: Start = {}) {
       device: memoryDevice(start.values),
       now: () => NOW,
       online,
-      context: {} as SendContext,
+      schedulers: () => new Promise(() => {}),
       openItem,
     });
     return <ToastRegion />;
@@ -213,17 +212,17 @@ describe('the Inbox while changes are saved', () => {
     expect(saves.isLive()).toBe(true);
   });
 
-  it('shows a capture at once, newest first, and as one row all the time', async () => {
+  it('shows a capture at once, oldest first, and as one row all the time', async () => {
     const answer = answers();
-    const saves = setup({ inbox: [inboxItem('later', 5), inboxItem('old', -5)], copies: true });
+    const saves = setup({ inbox: [inboxItem('old', -5), inboxItem('later', 5)], copies: true });
     void saves.save(capture('new'));
-    expect(saves.inbox()).toEqual(['later', 'new', 'old']);
+    expect(saves.inbox()).toEqual(['old', 'new', 'later']);
     const row = saves.items()[1];
     expect(row).toMatchObject({ text: 'new', status: 'inbox', createdAt: NOW, siblingKey: 'new' });
 
     // Saved, but the list is still the old copy; other changes do not draw the row again.
     await answer.accept();
-    void saves.save(discard('old'));
+    void saves.save(discard('later'));
     expect(saves.items()[1]).toBe(row);
 
     const listed = inboxItem('new');

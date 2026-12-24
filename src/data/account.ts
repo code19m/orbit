@@ -19,7 +19,7 @@ const AccountSchema = v.object({
 });
 
 /**
- * The account that was signed in on this device last, or null (ADR 0018). A start shows its app
+ * The account that was signed in on this device last, or null (ADR 0020). A start shows its app
  * at once, while Firebase restores the session, which takes a few round trips. Local storage can
  * be read before the first frame. It can also be blocked or hold bad data: then there is none,
  * and the start waits for Firebase.

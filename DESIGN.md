@@ -246,9 +246,9 @@ Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px,
 A planet with its ring: an amber disc in a tilted white ring, on navy.
 
 - `public/favicon.svg` is the source, on its navy tile with rounded corners. `pnpm icons` draws the PNG icons from it; `Logo` (`src/features/auth`) draws the same shapes in the app, and a test compares the two.
-- On the navy shell the mark stands without its tile, with the planet centred over the icons below it. On the page (sign-in) it keeps the tile.
+- On the navy shell the mark stands without its tile, with the planet centred over the icons below it. On the page (sign-in) and in a contrast theme it keeps the tile.
 - It works from 16 px up. It is never recoloured, stretched, outlined or animated, and the name Orbit stands beside it, except on the rail and in the browser's tab.
-- A new mark gets new file names for the icons in the manifest: Chrome keeps the icon of an installed app until its address changes.
+- A new mark gets new file names for the icons in the manifest: Chrome looks for a new icon only when the icon's address changes, and then asks before it replaces the old one.
 
 ## Components
 

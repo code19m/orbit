@@ -13,8 +13,8 @@ const source = readFileSync(join(PUBLIC, 'favicon.svg'), 'utf8');
  * name, pixel size, corner radius (0 = full-bleed square, the platform applies its own mask),
  * glyph scale (maskable icons keep the glyph inside the central 80% safe zone).
  *
- * The manifest's icons are named after the mark: Chrome keeps the icon of an installed app until
- * its address changes, so a new mark needs new names here and in vite.config.ts.
+ * The manifest's icons are named after the mark: Chrome looks for a new icon for an installed app
+ * only when the icon's address changes, so a new mark needs new names here and in vite.config.ts.
  */
 const ICONS = [
   ['icon-planet-192.png', 192, 112, 1],

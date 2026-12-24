@@ -3,7 +3,6 @@ import type { AiClient } from '~/ai/client';
 import type { Account } from '~/data/auth';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
-import type { Exercise } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
 import type { DevicePrefs } from '~/platform';
@@ -49,16 +48,12 @@ export interface AppServices {
   signOut: () => Promise<void>;
 }
 
-/** What session planning reads (learning-model.md §7). */
+/** What practice chooses its cards from (learning-model.md §7). */
 export interface PracticeData {
   /** Practised cards due by the end of tomorrow, soonest first: some are not due yet. */
   due: Accessor<Card[]>;
   /** The first page of new cards, in approval order. */
   fresh: Accessor<Card[]>;
-  /** Seconds one card of an exercise takes, from the learner's recent reviews. */
-  estimate: Accessor<(exercise: Exercise) => number>;
-  /** Reads the recent reviews again, after a session added some. */
-  refreshEstimate: () => void;
   /** Ready to answer retrievability; schedulers for each memory target. */
   schedulers: Accessor<Schedulers>;
 }

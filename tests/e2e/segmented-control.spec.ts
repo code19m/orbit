@@ -22,7 +22,7 @@ const offset = (group: Locator) =>
     );
   });
 
-const CONTROLS = ['Session length', 'Accent', 'Kind'];
+const CONTROLS = ['New cards at once', 'Accent', 'Kind'];
 
 test('the segmented-control indicator covers the chosen option', async ({ page }) => {
   await page.goto('/?gallery');

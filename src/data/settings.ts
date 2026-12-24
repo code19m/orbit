@@ -36,7 +36,7 @@ export function settingsStream(store: UserStore): Source<Settings> {
   });
 }
 
-/** A change to some settings. Nested groups may be partial: `{ session: { minutes: 20 } }`. */
+/** A change to some settings. Nested groups may be partial: `{ session: { newCards: 20 } }`. */
 export type SettingsChange = {
   [K in keyof Settings]?: Settings[K] extends unknown[]
     ? Settings[K]

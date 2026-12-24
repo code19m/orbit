@@ -1,5 +1,5 @@
 import { createUniqueId, For, onSettled, Show } from 'solid-js';
-import { BottomBar, Button, ButtonLink, Surface } from '~/ui';
+import { BottomBar, ButtonLink, Surface } from '~/ui';
 import styles from './Summary.module.css';
 import type { Outcome } from './session';
 
@@ -7,9 +7,6 @@ export interface SummaryProps {
   outcome: Outcome;
   /** How long the session took. */
   elapsedMs: number;
-  /** Cards are left to practise; Practise more starts the next session with them. */
-  more: boolean;
-  onMore: () => void;
 }
 
 /**
@@ -67,13 +64,8 @@ export function Summary(props: SummaryProps) {
       </Surface>
       {/* At the bottom of the screen, where the card's actions were: toasts show above it. */}
       <BottomBar class={styles.actions}>
-        <Show when={props.more}>
-          <Button onClick={() => props.onMore()}>Practise more</Button>
-        </Show>
         {/* Done goes back to Today. */}
-        <ButtonLink href="/" variant={props.more ? 'secondary' : 'primary'}>
-          Done
-        </ButtonLink>
+        <ButtonLink href="/">Done</ButtonLink>
       </BottomBar>
     </div>
   );

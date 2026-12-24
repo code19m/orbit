@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, createSignal } from 'solid-js';
+import { type Accessor, createMemo } from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
@@ -6,12 +6,10 @@ import { createCopies, listOf, type Seen } from '~/data/copies';
 import type { Services } from '~/data/firebase';
 import { itemsStream } from '~/data/items';
 import { live, type Source } from '~/data/live';
-import { recentReviews } from '~/data/reviews';
 import { parseCard, parseItem, parseTopic } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
 import { topicsStream } from '~/data/topics';
-import { createEstimator } from '~/domain/estimate';
 import { createSchedulers } from '~/domain/scheduler';
 import { parseSettings } from '~/domain/settings';
 import type { AppServices } from '~/features/context';
@@ -40,7 +38,6 @@ export function createAppServices(input: ServicesInput): AppServices {
   // The due-card listener's horizon is fixed when it starts, so it starts again each day. It
   // reaches to the end of tomorrow: the copy a day later still holds every card due by then.
   const horizon = createMemo(() => endOfDay(clock(), 1).getTime());
-  const [reviewed, setReviewed] = createSignal(0);
 
   // Each shared list shows this device's copy until the server's arrives (ADR 0018).
   const copies = createCopies(input.firebase.device, input.uid, now);
@@ -69,11 +66,6 @@ export function createAppServices(input: ServicesInput): AppServices {
         return copies.follow('due', listOf(parseCard), dueCardsStream(store, until), until);
       }),
       fresh: shared(() => copies.follow('fresh', listOf(parseCard), newCardsStream(store))),
-      estimate: createMemo(async () => {
-        reviewed();
-        return createEstimator(await recentReviews(store));
-      }),
-      refreshEstimate: () => setReviewed((count) => count + 1),
       schedulers: createMemo(async () => {
         const schedulers = createSchedulers();
         await schedulers.ready();

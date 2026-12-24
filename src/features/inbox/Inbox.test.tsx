@@ -125,8 +125,6 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
-        estimate: () => () => 30,
-        refreshEstimate: () => {},
         schedulers: () => schedulers,
       },
       synced: () => true,

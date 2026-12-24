@@ -55,8 +55,6 @@ async function setup() {
       practice: {
         due: () => [card('a')],
         fresh: () => [],
-        estimate: () => () => 30,
-        refreshEstimate: () => {},
         schedulers: createMemo(async () => schedulers),
       },
       synced: () => true,
@@ -78,7 +76,7 @@ async function setup() {
       </AppContext>
     );
   });
-  await screen.findByText('1 card · about 1 min');
+  await screen.findByRole('button', { name: 'Start practice' });
   setListening(true);
   return { history, onCapture };
 }

@@ -1,4 +1,6 @@
 .root {
+  /* The current stop of a long line is placed by the line's own width (cqw). */
+  container-type: inline-size;
   position: relative;
   display: flex;
   align-items: center;
@@ -74,7 +76,16 @@
   background: var(--color-bg);
 }
 
+/* Opaque, so on a long line it covers the end it has just left or is about to reach. */
 .current::after {
+  background: var(--color-bg);
   opacity: 1;
   scale: 1;
+}
+
+.between {
+  position: absolute;
+  inset-inline-start: 0;
+  translate: calc(var(--progress, 0) * (100cqw - 100%));
+  transition: translate var(--duration-slow) var(--ease-smooth-out);
 }

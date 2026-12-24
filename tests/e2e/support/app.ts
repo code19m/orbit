@@ -145,13 +145,20 @@ export async function openInboxItem(page: Page, text: string): Promise<void> {
 
 // Practice ----------------------------------------------------------------------------------
 
-/** Today's line with the size of the session, such as "3 cards · about 2 min". */
-export const sessionSize = (page: Page, cards: number): Locator =>
-  page.getByText(new RegExp(`^${cards} cards? · about \\d+ min$`));
+/** Today's number of cards that wait under this label. */
+export const waitingCards = (page: Page, label: 'Due' | 'New'): Locator =>
+  page
+    .getByRole('main')
+    .locator('dl > div')
+    .filter({ has: page.getByRole('term').filter({ hasText: label }) })
+    .getByRole('definition');
 
-/** Starts the session from Today and waits for its first card. */
+export const startPractice = (page: Page): Locator =>
+  page.getByRole('button', { name: 'Start practice' });
+
+/** Starts a session from Today and waits for its first card. */
 export async function startSession(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Start' }).click();
+  await startPractice(page).click();
   await expect(exercise(page)).toBeVisible();
 }
 

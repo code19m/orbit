@@ -65,6 +65,20 @@ export function titleOf(turn: KindContent): string {
   }
 }
 
+/**
+ * Where the session is, for the route line. The cards that were due when it started have an
+ * end ("Card 3 of 12"); after the last of them, practice goes on without one ("Card 13").
+ * `dueAhead` counts the cards left up to that last one, with the card on the screen.
+ */
+export function positionLabel(done: number, dueAhead: number): string {
+  return dueAhead > 0 ? `Card ${positionText(done, dueAhead)}` : positionText(done, dueAhead);
+}
+
+/** The same beside the route line, where there is little room: "3 of 12", then "Card 13". */
+export function positionText(done: number, dueAhead: number): string {
+  return dueAhead > 0 ? `${done + 1} of ${done + dueAhead}` : `Card ${done + 1}`;
+}
+
 /** One stored grade. */
 export interface Graded {
   cardId: string;

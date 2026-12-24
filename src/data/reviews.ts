@@ -1,9 +1,8 @@
-import { doc, getDocs, increment, limit, orderBy, query, runTransaction } from 'firebase/firestore';
-import { HISTORY_SIZE } from '~/domain/estimate';
+import { doc, increment, runTransaction } from 'firebase/firestore';
 import type { Exercise, Rating } from '~/domain/model';
 import type { Schedule, Scheduler } from '~/domain/scheduler';
 import { readDoc } from './convert';
-import { type Card, type Device, parseCard, parseReview, type Review } from './schemas';
+import { type Card, type Device, parseCard, parseReview } from './schemas';
 import { cardRef, reviewsRef, type UserStore } from './store';
 
 export interface ReviewInput {
@@ -115,12 +114,4 @@ export async function recordReview(
     });
     return { rating: input.rating, schedule };
   });
-}
-
-/** The latest reviews, newest first, for duration estimates (learning-model.md §7.4). */
-export async function recentReviews(store: UserStore): Promise<Review[]> {
-  const snapshot = await getDocs(
-    query(reviewsRef(store), orderBy('reviewedAt', 'desc'), limit(HISTORY_SIZE)),
-  );
-  return snapshot.docs.flatMap((review) => readDoc(review, parseReview) ?? []);
 }

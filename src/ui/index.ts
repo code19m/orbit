@@ -25,5 +25,5 @@ export { Badge, Surface } from './Surface';
 export { Switch } from './Switch';
 export { Tag } from './Tag';
 export { TextField, type TextFieldProps } from './TextField';
-export { Tile } from './Tile';
+export { Tile, type TileProps } from './Tile';
 export { clearToasts, dismissToast, showToast, ToastRegion } from './Toast';

@@ -12,12 +12,11 @@ import {
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
 import type { Item } from '~/data/schemas';
-import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { topicFilters, topicIdsFor } from '~/domain/topics';
 import { letterOf, ownsKeys, saveCapture } from '~/features/common';
 import { type AppServices, useApp } from '~/features/context';
-import { InboxRow } from '~/features/inbox';
+import { draftView, InboxRow, WritingStatus } from '~/features/item-row';
 import { comingItems, countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
@@ -182,12 +181,15 @@ async function hasCards(app: AppServices, topicId: string | undefined): Promise<
 const hasTopic = ({ kind, topicIds }: Item, topicId: string) =>
   kind !== null && topicIdsFor(kind, topicIds).includes(topicId);
 
-/** The numbers and the button on their way, in their shape. */
+/** The numbers and the button while they load, in their shape, so that nothing moves. */
 function StartSkeleton() {
   return (
-    <div class={styles.start}>
-      <Skeleton width="var(--width-phrase)" height="var(--size-button)" />
-      <Skeleton height="var(--size-button)" class={styles.action} />
+    <div class={styles.start} aria-hidden="true">
+      <Stats>
+        <Stat label="Due" />
+        <Stat label="New" />
+      </Stats>
+      <Skeleton height="var(--size-button)" class={styles.actionSkeleton} />
     </div>
   );
 }
@@ -270,9 +272,11 @@ function CapturePanel() {
 function InboxPanel() {
   const app = useApp();
   const first = createMemo(() => app.inbox().slice(0, INBOX_ROWS));
-  // A draft whose last attempt was abandoned counts as failed, not as ready.
+  // Counted as the rows show them: a card that could not be read has failed.
   const ready = createMemo(
-    () => app.inbox().filter((item) => draftStatus(item.draft, app.clock()) === 'ready').length,
+    () =>
+      app.inbox().filter((item) => draftView(item, app.clock(), app.online()).state === 'ready')
+        .length,
   );
   return (
     <Show when={first().length > 0}>
@@ -291,6 +295,7 @@ function InboxPanel() {
         padding="none"
         class={styles.inbox}
       >
+        <WritingStatus />
         <Rows label="Inbox items">
           {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
           <For each={first()} keyed={(item) => item.id}>

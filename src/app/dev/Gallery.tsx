@@ -301,6 +301,7 @@ export default function Gallery() {
                 description={<ShimmerText live={false}>Writing the card</ShimmerText>}
               />
               <Row
+                href="#failed"
                 leading={<Tile icon="alert" />}
                 title="Second conditional"
                 description="The AI could not write this card."
@@ -391,15 +392,15 @@ export default function Gallery() {
           </Disclosure>
           <Surface>
             <EmptyState
-              icon="inbox"
-              title="Your Inbox is empty."
+              icon="library"
+              title="No cards to practise."
               action={
-                <Button variant="secondary" size="medium">
-                  Capture
+                <Button variant="secondary" size="medium" icon="arrow-left">
+                  Back to Today
                 </Button>
               }
             >
-              Capture a word or a question, and its card appears here.
+              Cards you approve in the Inbox appear here.
             </EmptyState>
           </Surface>
         </section>

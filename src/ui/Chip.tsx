@@ -22,7 +22,7 @@ export function Chip(props: ChipProps) {
       class={[styles.chip, props.class]}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} size="small" />}</Show>
-      {props.children}
+      <span class={styles.label}>{props.children}</span>
     </button>
   );
 }

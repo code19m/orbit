@@ -90,7 +90,7 @@
   transition: translate var(--duration-slow) var(--ease-smooth-out);
 }
 
-/* The line and the stop take their new place at once. */
+/* The line and its current stop are at their new place at once. */
 @media (prefers-reduced-motion: reduce) {
   .fill,
   .between {

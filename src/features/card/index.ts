@@ -8,7 +8,4 @@ export {
   type QuestionPart,
   type VocabPart,
 } from './CardView';
-export { Gloss } from './Gloss';
-export { KindTile } from './KindTile';
-export { KIND_LABELS } from './kinds';
 export { LEVEL_LABELS, LEVEL_OPTIONS, levelHint } from './levels';

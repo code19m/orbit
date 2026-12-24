@@ -4,7 +4,6 @@ import styles from './Columns.module.css';
 export interface ColumnsProps {
   /** What goes with the main column: choices about it, actions on it. */
   aside: JSX.Element;
-  class?: string | undefined;
   /** The main column. */
   children: JSX.Element;
 }
@@ -17,7 +16,7 @@ export interface ColumnsProps {
  */
 export function Columns(props: ColumnsProps) {
   return (
-    <div class={[styles.columns, props.class]}>
+    <div class={styles.columns}>
       <div class={styles.main}>{props.children}</div>
       <div class={styles.aside}>{props.aside}</div>
     </div>

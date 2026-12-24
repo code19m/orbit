@@ -15,7 +15,6 @@ export interface SelectProps<T extends string> {
   hideLabel?: boolean | undefined;
   /** Help beside the label: a `Hint`. */
   hint?: JSX.Element | undefined;
-  description?: string | undefined;
   options: readonly SelectOption<T>[];
   /** The chosen value; '' shows the placeholder. */
   value: T | '';
@@ -34,7 +33,6 @@ export interface SelectProps<T extends string> {
  */
 export function Select<T extends string>(props: SelectProps<T>) {
   const id = createUniqueId();
-  const descriptionId = `${id}-description`;
   return (
     <div class={[styles.root, props.class]}>
       <LabelRow hint={props.hint} hidden={props.hideLabel}>
@@ -51,7 +49,6 @@ export function Select<T extends string>(props: SelectProps<T>) {
           ref={props.ref}
           class={styles.control}
           disabled={props.disabled ?? false}
-          aria-describedby={props.description ? descriptionId : undefined}
           onChange={(event) => props.onChange(event.currentTarget.value as T)}
         >
           <Show when={props.placeholder}>
@@ -71,11 +68,6 @@ export function Select<T extends string>(props: SelectProps<T>) {
         </select>
         <Icon name="chevron-down" class={styles.chevron} />
       </div>
-      <Show when={props.description}>
-        <p id={descriptionId} class={styles.description}>
-          {props.description}
-        </p>
-      </Show>
     </div>
   );
 }

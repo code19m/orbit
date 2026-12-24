@@ -211,7 +211,7 @@ function YourData() {
           hint={
             <Hint
               about="Everything you saved"
-              text="One JSON file with your items, cards and reviews."
+              text="One JSON file with everything you saved: items, cards, reviews, topics and settings."
             />
           }
         >

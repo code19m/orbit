@@ -1,8 +1,11 @@
 import {
+  captureButton,
+  captureSheet,
   emptyInbox,
   goTo,
   inboxList,
   inboxRow,
+  navigation,
   noConnection,
   openInboxItem,
   quickCapture,
@@ -20,6 +23,20 @@ test('an unknown address says so and leads to Today', async ({ signedIn: page })
   await expectAccessible(page);
   await page.getByRole('link', { name: 'Go to Today' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+});
+
+test.describe('in a short window, as a laptop’s page zoomed to 200%', () => {
+  test.use({ viewport: { width: 683, height: 310 } });
+
+  test('every link and the field of the capture sheet are in view', async ({ signedIn: page }) => {
+    for (const name of ['Today', 'Inbox', 'Library', 'Settings']) {
+      await expect(navigation(page).getByRole('link', { name })).toBeInViewport({ ratio: 1 });
+    }
+    await captureButton(page).click();
+    const sheet = captureSheet(page);
+    await expect(sheet.getByRole('textbox', { name: 'Text' })).toBeInViewport({ ratio: 1 });
+    await expect(sheet.getByRole('button', { name: 'Save' })).toBeInViewport({ ratio: 1 });
+  });
 });
 
 test.describe('without a connection', () => {

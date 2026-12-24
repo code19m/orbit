@@ -54,11 +54,11 @@ test.describe('the capture sheet', () => {
     await expect(sheet).toBeHidden();
     await expect(toast(page, 'Saved 3 items. The AI is drafting the cards.')).toBeVisible();
     await goTo(page, 'Inbox');
-    // As they were pasted.
+    // As they were pasted. A row starts with its kind once the AI has found it.
     await expect(inboxList(page).getByRole('link')).toHaveText([
-      /^ubiquitous/,
-      /^ephemeral/,
-      /^resilient/,
+      /^(Word or phrase)?\s*ubiquitous/,
+      /^(Word or phrase)?\s*ephemeral/,
+      /^(Word or phrase)?\s*resilient/,
     ]);
   });
 });

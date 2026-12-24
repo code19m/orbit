@@ -511,6 +511,7 @@ function WayOut(props: { canStop: boolean; onStop: () => void }) {
         variant="ghost"
         size="small"
         icon="x"
+        shortcut="Esc"
         aria-keyshortcuts="Escape"
         class={styles.exit}
         onClick={() => props.onStop()}

@@ -198,6 +198,25 @@ describe('Shortcuts', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
+  it('shows ⌘ on a Mac, and says its name to screen readers', async () => {
+    const agent = vi
+      .spyOn(navigator, 'userAgent', 'get')
+      .mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)');
+    onTestFinished(() => agent.mockRestore());
+    await setup();
+
+    press('?', { shiftKey: true });
+    const sheet = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    const keyOf = (action: string) =>
+      within(sheet).getByText(action).closest('div')?.querySelector('kbd');
+    expect(Array.from(keyOf('Capture')?.children ?? [], (part) => part.textContent)).toEqual([
+      '⌘K',
+      'Command K',
+    ]);
+    expect(keyOf('Capture')?.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(keyOf('Approve')?.lastElementChild?.textContent).toBe('Command Enter');
+  });
+
   it('does nothing while the learner types or works in a sheet', async () => {
     const { history, onCapture } = await setup();
 

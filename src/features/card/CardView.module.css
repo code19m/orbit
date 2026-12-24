@@ -13,6 +13,16 @@
   overflow-wrap: break-word;
 }
 
+/* Text to read keeps a line that the eye can follow back, however wide the card is. */
+.definition,
+.equivalent,
+.lead,
+.points,
+.example,
+.notes {
+  max-width: var(--width-reading);
+}
+
 /* Title row: the term or title, with its register beside it. */
 
 .head {

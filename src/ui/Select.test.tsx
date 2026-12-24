@@ -11,7 +11,6 @@ describe('Select', () => {
     renderTest(() => (
       <Select
         label="Add a language"
-        description="New drafts use it."
         placeholder="Choose a language"
         options={[
           { value: 'de', label: 'German' },
@@ -23,7 +22,6 @@ describe('Select', () => {
     ));
     const select = screen.getByRole('combobox', { name: 'Add a language' }) as HTMLSelectElement;
     expect(select.selectedOptions[0]?.textContent).toBe('Choose a language');
-    expect(select.getAttribute('aria-describedby')).toBe(screen.getByText('New drafts use it.').id);
 
     await userEvent.selectOptions(select, 'Turkish');
     expect(value()).toBe('tr');

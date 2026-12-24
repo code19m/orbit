@@ -73,11 +73,6 @@
   pointer-events: none;
 }
 
-.description {
-  font-size: var(--text-meta);
-  color: var(--color-ink-2);
-}
-
 /* In a wide group of fields (Fields), the field stands at the end of the label's line. */
 @container (width >= 32rem) {
   .root {
@@ -90,9 +85,5 @@
 
   .field {
     flex: 0 1 var(--width-half);
-  }
-
-  .description {
-    flex-basis: 100%;
   }
 }

@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { Repeat, Show } from 'solid-js';
+import { Repeat } from 'solid-js';
 import { Icon } from './Icon';
 import styles from './Rows.module.css';
 import { Skeleton } from './Shimmer';
@@ -8,7 +8,6 @@ export interface RowsProps {
   /** The list's accessible name, such as "Inbox items". */
   label?: string | undefined;
   ref?: ((element: HTMLUListElement) => void) | undefined;
-  class?: string | undefined;
   /** `Row`s. */
   children: JSX.Element;
 }
@@ -20,7 +19,7 @@ export interface RowsProps {
  */
 export function Rows(props: RowsProps) {
   return (
-    <div class={[styles.box, props.class]}>
+    <div class={styles.box}>
       <ul class={styles.rows} aria-label={props.label} ref={(element) => props.ref?.(element)}>
         {props.children}
       </ul>
@@ -30,7 +29,7 @@ export function Rows(props: RowsProps) {
 
 export interface RowProps {
   /** Where the row leads. The whole row is the link. */
-  href?: string | undefined;
+  href: string;
   /** A Tile. */
   leading?: JSX.Element | undefined;
   title: JSX.Element;
@@ -46,26 +45,17 @@ export interface RowProps {
 
 /** One row of `Rows`. A part that is left out, or that shows nothing, takes no room (:empty). */
 export function Row(props: RowProps) {
-  const content = () => (
-    <>
-      <span class={styles.leading}>{props.leading}</span>
-      <span id={props.titleId} class={styles.title}>
-        {props.title}
-      </span>
-      <span class={styles.description}>{props.description}</span>
-      <span class={styles.values}>{props.values}</span>
-    </>
-  );
   return (
     <li class={styles.row}>
-      <Show when={props.href} fallback={<div class={styles.main}>{content()}</div>}>
-        {(href) => (
-          <a href={href()} class={[styles.main, styles.link]}>
-            {content()}
-            <Icon name="chevron-right" class={styles.chevron} />
-          </a>
-        )}
-      </Show>
+      <a href={props.href} class={[styles.main, styles.link]}>
+        <span class={styles.leading}>{props.leading}</span>
+        <span id={props.titleId} class={styles.title}>
+          {props.title}
+        </span>
+        <span class={styles.description}>{props.description}</span>
+        <span class={styles.values}>{props.values}</span>
+        <Icon name="chevron-right" class={styles.chevron} />
+      </a>
       <div class={styles.footer}>{props.footer}</div>
     </li>
   );

@@ -25,14 +25,33 @@
   /* As wide as the page, so the card passes under it whole, with its shadow. */
   margin-inline: calc(var(--page-gutter) * -1);
   padding: var(--space-3) var(--page-gutter);
+  border-top: var(--border-width) solid transparent;
   background: var(--color-bg);
-  box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
 }
 
-/* Beside another column: only as far as the card's shadow. */
+/*
+ * The hairline shows only while the bar sticks to the window's edge, with the fields scrolling
+ * under it (BottomBar sets data-stuck). At its place under the card it needs none.
+ */
+.bar[data-stuck] {
+  border-top-color: var(--color-border);
+}
+
+/* Without a tab bar below it, the bar reaches the window's edge, under a home indicator. */
+@media (min-width: 40rem) {
+  .bar {
+    bottom: 0;
+    padding-bottom: calc(var(--space-3) + var(--nav-bottom));
+  }
+}
+
+/*
+ * Beside another column it is as wide as the card with its shadow. Nothing follows it there, so
+ * it takes the free space under the content too, and stays in place at the end of the page.
+ */
 @media (min-width: 64rem) {
   .bar {
-    margin-inline: calc(var(--space-2) * -1);
+    margin: 0 calc(var(--space-2) * -1) calc((var(--page-end) + var(--nav-bottom)) * -1);
     padding-inline: var(--space-2);
   }
 }
@@ -140,6 +159,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1-5);
+  max-width: 100%;
+}
+
+/* A long name ends in an ellipsis (Tag), so it never runs out of the panel. */
+.names > li {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .none {

@@ -19,11 +19,10 @@ import {
   CardView,
   type FamilyMember,
   focusFirstIssue,
-  KIND_LABELS,
 } from '~/features/card';
 import { needsConnection } from '~/features/common';
+import { type DraftView, KIND_LABELS } from '~/features/item-row';
 import { Button, Icon, SegmentedControl, type SegmentOption, ShimmerText, Skeleton } from '~/ui';
-import type { DraftView } from './draft-view';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */

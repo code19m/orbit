@@ -1,9 +1,9 @@
-/* A touch screen has no keys to show. */
+/* A touch screen has no keys to show, and a narrow window has no room for them in a button. */
 .kbd {
   display: none;
 }
 
-@media (hover: hover) and (pointer: fine) {
+@media (min-width: 40rem) and (hover: hover) and (pointer: fine) {
   .kbd {
     display: inline-grid;
     place-items: center;

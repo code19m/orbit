@@ -44,7 +44,8 @@
   font-size: var(--text-small);
   text-wrap: pretty;
   transform-origin: var(--kb-popover-content-transform-origin);
-  outline: none;
+  /* Its edge with forced colours, which drop the shadow and the navy (Windows contrast themes). */
+  outline: var(--border-width) solid transparent;
   /* Kobalte 2 removes it at once on close, so only opening animates. */
   animation: hint-in var(--duration-fast) var(--ease-smooth-out);
 }

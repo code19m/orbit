@@ -1,9 +1,9 @@
 import type { JSX } from '@solidjs/web';
 import { Show } from 'solid-js';
 import type { ItemKind } from '~/domain/model';
+import { KIND_ICONS, KIND_LABELS } from '~/features/item-row';
 import { Surface, Tag } from '~/ui';
 import styles from './CardPanel.module.css';
-import { KIND_ICONS, KIND_LABELS } from './kinds';
 
 export interface CardPanelProps {
   /** A heading before the kind, such as "Draft". */

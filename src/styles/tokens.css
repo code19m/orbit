@@ -198,6 +198,9 @@
    * --nav-top and --nav-bottom are how much of the window's top and bottom edges the navigation
    * takes, with the safe areas. What sticks to the bottom (a bar of actions, a toast) stands on
    * it, and a control scrolled into view for focus stops clear of both.
+   *
+   * --page-head is how far below the navigation the content starts: from tablets up the page's
+   * title stands there. --page-end is the space left free under the content.
    */
   --page-gutter: var(--space-4);
   --page-gap: var(--space-4);
@@ -205,6 +208,8 @@
   --width-aside: 20rem;
   --nav-top: calc(var(--size-header) + var(--safe-top));
   --nav-bottom: calc(var(--size-tabbar) + var(--safe-bottom));
+  --page-head: var(--space-4);
+  --page-end: var(--space-8);
 }
 
 /* Tablets: a navigation rail on the left replaces the tab bar. */
@@ -215,6 +220,8 @@
     --panel-padding: var(--space-5);
     --nav-top: var(--safe-top);
     --nav-bottom: var(--safe-bottom);
+    --page-head: calc(var(--space-6) + var(--size-touch) + var(--space-4));
+    --page-end: var(--space-12);
   }
 }
 

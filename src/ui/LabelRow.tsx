@@ -9,7 +9,6 @@ export interface LabelRowProps {
   hint?: JSX.Element | undefined;
   /** Leave the label to screen readers. */
   hidden?: boolean | undefined;
-  class?: string | undefined;
   /** The label element. */
   children: JSX.Element;
 }
@@ -17,7 +16,7 @@ export interface LabelRowProps {
 /** A field's label and its info button, side by side: a label element must not hold a button. */
 export function LabelRow(props: LabelRowProps) {
   return (
-    <div class={[styles.row, props.hidden && 'visually-hidden', props.class]}>
+    <div class={[styles.row, props.hidden && 'visually-hidden']}>
       {props.children}
       {props.hint}
     </div>

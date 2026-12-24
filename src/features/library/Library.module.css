@@ -90,12 +90,12 @@
   .filters,
   .filters:not([data-open]) {
     position: sticky;
-    top: var(--page-gutter);
+    top: calc(var(--nav-top) + var(--page-gutter));
     grid-row: 1 / span 2;
     grid-column: 2;
     align-self: start;
     display: flex;
-    max-height: calc(100dvh - 2 * var(--page-gutter));
+    max-height: calc(100dvh - var(--nav-top) - var(--page-head) - var(--page-gutter));
     overflow-y: auto;
     scrollbar-width: thin;
   }

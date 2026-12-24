@@ -19,7 +19,6 @@ function setup(start: number, range: Range = {}) {
   renderTest(() => (
     <Stepper
       label="Target"
-      description="Higher means more reviews."
       value={value()}
       min={range.min ?? 0.7}
       max={range.max ?? 0.97}
@@ -43,7 +42,6 @@ describe('Stepper', () => {
     const { value, onChange, spin } = setup(0.85);
     expect(spin().value).toBe('85%');
     expect(spin().getAttribute('aria-valuetext')).toBe('85%');
-    expect(spin().getAttribute('aria-describedby')).toBeTruthy();
     // The start value is not a change.
     expect(onChange).not.toHaveBeenCalled();
 

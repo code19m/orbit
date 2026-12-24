@@ -5,7 +5,7 @@ import { fromShare, type SharedCapture } from '~/domain/capture';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { isAndroid, isDirectAppLaunch } from '~/platform';
-import { Button, ButtonLink, Surface, showToast } from '~/ui';
+import { Button, ButtonLink, type IconName, Surface, showToast, Tile } from '~/ui';
 import styles from './ShareTarget.module.css';
 
 /** The query the manifest's share_target sends (vite.config.ts). */
@@ -48,6 +48,16 @@ const TITLES: Readonly<Record<View['status'], string>> = {
   offline: needsConnection('Saving'),
   failed: SAVE_FAILED,
   saving: 'Saving to your Inbox.',
+};
+
+const ICONS: Readonly<Record<View['status'], IconName>> = {
+  review: 'inbox',
+  saved: 'check',
+  undone: 'undo',
+  empty: 'alert',
+  offline: 'wifi-off',
+  failed: 'alert',
+  saving: 'inbox',
 };
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -213,6 +223,12 @@ export function ShareTarget() {
         role="status"
         aria-busy={view().status === 'saving' ? 'true' : undefined}
       >
+        <Tile
+          icon={ICONS[view().status]}
+          tone={view().status === 'saved' ? 'accent' : 'quiet'}
+          busy={view().status === 'saving'}
+          class={styles.tile}
+        />
         <p
           ref={(node: HTMLParagraphElement) => {
             title = node;

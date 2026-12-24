@@ -3,7 +3,8 @@ import { Dynamic, type JSX } from '@solidjs/web';
 import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
 import { Logo } from '~/features/auth';
-import { Badge, Icon, IconButton, type IconName } from '~/ui';
+import { commandKey } from '~/platform';
+import { Badge, Icon, IconButton, type IconName, Kbd } from '~/ui';
 import styles from './Frame.module.css';
 
 interface Section {
@@ -116,9 +117,7 @@ export function Frame(props: FrameProps) {
               <button type="button" class={styles.sideCapture} onClick={() => capture()()}>
                 <Icon name="plus" />
                 <span class={styles.linkLabel}>Capture</span>
-                <kbd class={styles.kbd} aria-label="Command K">
-                  ⌘K
-                </kbd>
+                <Kbd class={styles.key}>{commandKey() === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>
               </button>
             )}
           </Show>

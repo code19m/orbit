@@ -1,4 +1,4 @@
-import { createSignal, For, Loading, Show } from 'solid-js';
+import { createSignal, Loading, Repeat, Show } from 'solid-js';
 import { exportData } from '~/data/export';
 import {
   NEW_CARD_LIMITS,
@@ -8,11 +8,11 @@ import {
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
 import { downloadFile } from '~/platform';
-import { Button, SegmentedControl, Skeleton, Stepper, Surface, showToast } from '~/ui';
+import { Button, Field, Fields, SegmentedControl, Stepper, showToast } from '~/ui';
 import { AboutMe } from './AboutMe';
 import { PERCENT } from './format';
 import { Pronunciation } from './Pronunciation';
-import { Section } from './Section';
+import { Section, SectionSkeleton } from './Section';
 import styles from './Settings.module.css';
 import { createSaver, type Saver } from './saver';
 import { Topics } from './Topics';
@@ -32,12 +32,6 @@ const THEME_OPTIONS: { value: SettingsValue['theme']; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
-/** What the chosen theme does. */
-const THEME_DESCRIPTIONS: Readonly<Record<SettingsValue['theme'], string>> = {
-  system: 'Orbit follows the light or dark setting of your device.',
-  light: "Orbit stays light, whatever your device's setting.",
-  dark: "Orbit stays dark, whatever your device's setting.",
-};
 
 /** Settings (screens.md §9): one page of groups, each change saved at once. */
 export function Settings() {
@@ -69,22 +63,11 @@ export function Settings() {
 /** Groups in the shape of the page, while the settings load. */
 function SettingsSkeleton() {
   return (
-    <div class={styles.skeleton} aria-busy="true">
+    <div class={styles.page} aria-busy="true">
       <span class="visually-hidden" role="status">
         Loading
       </span>
-      <For each={[0, 1, 2]}>
-        {() => (
-          <div class={styles.skeletonGroup}>
-            <Skeleton width="40%" height="var(--text-title)" />
-            <Surface class={styles.skeletonBody}>
-              <Skeleton width="55%" />
-              <Skeleton height="var(--size-touch)" class={styles.skeletonControl} />
-              <Skeleton width="75%" />
-            </Surface>
-          </div>
-        )}
-      </For>
+      <Repeat count={3}>{() => <SectionSkeleton />}</Repeat>
     </div>
   );
 }
@@ -98,17 +81,20 @@ function Practice(props: { saver: Saver }) {
       saved={props.saver.saved() === 'practice'}
       offline={needsConnection('Saving')}
     >
-      <SegmentedControl
-        label="New cards at once"
-        description="The next new cards come when you know these. 0 turns new cards off."
-        options={NEW_CARD_OPTIONS}
-        value={String(session().newCards)}
-        onChange={(value) => {
-          const newCards = NEW_CARD_LIMITS.find((option) => String(option) === value);
-          if (newCards !== undefined) void props.saver.save('practice', { session: { newCards } });
-        }}
-        disabled={!app.online()}
-      />
+      <Fields>
+        <SegmentedControl
+          label="New cards at once"
+          hint="The next new cards come when you know these. 0 turns new cards off."
+          options={NEW_CARD_OPTIONS}
+          value={String(session().newCards)}
+          onChange={(value) => {
+            const newCards = NEW_CARD_LIMITS.find((option) => String(option) === value);
+            if (newCards !== undefined)
+              void props.saver.save('practice', { session: { newCards } });
+          }}
+          disabled={!app.online()}
+        />
+      </Fields>
     </Section>
   );
 }
@@ -119,35 +105,34 @@ function MemoryTargets(props: { saver: Saver }) {
   return (
     <Section
       title="Memory targets"
+      hint="The chance that you still remember a card when it comes back. Higher means more reviews. A change applies to each card from its next review."
       saved={props.saver.saved() === 'memory'}
       offline={needsConnection('Saving')}
     >
-      <p class={styles.note}>
-        The chance that you still remember a card when it comes back. Higher means more reviews and
-        stronger memory. A change applies to every card from its next review.
-      </p>
-      <Stepper
-        label="Recognize"
-        description="Cards you want to understand when you meet them."
-        value={retention().recognize}
-        min={RETENTION_RANGE.min}
-        max={RETENTION_RANGE.max}
-        step={0.01}
-        formatOptions={PERCENT}
-        onChange={(recognize) => void props.saver.save('memory', { retention: { recognize } })}
-        disabled={!app.online()}
-      />
-      <Stepper
-        label="Master"
-        description="Cards you want to use or explain yourself."
-        value={retention().master}
-        min={RETENTION_RANGE.min}
-        max={RETENTION_RANGE.max}
-        step={0.01}
-        formatOptions={PERCENT}
-        onChange={(master) => void props.saver.save('memory', { retention: { master } })}
-        disabled={!app.online()}
-      />
+      <Fields>
+        <Stepper
+          label="Recognize"
+          hint="Cards you want to understand when you meet them."
+          value={retention().recognize}
+          min={RETENTION_RANGE.min}
+          max={RETENTION_RANGE.max}
+          step={0.01}
+          formatOptions={PERCENT}
+          onChange={(recognize) => void props.saver.save('memory', { retention: { recognize } })}
+          disabled={!app.online()}
+        />
+        <Stepper
+          label="Master"
+          hint="Cards you want to use or explain yourself."
+          value={retention().master}
+          min={RETENTION_RANGE.min}
+          max={RETENTION_RANGE.max}
+          step={0.01}
+          formatOptions={PERCENT}
+          onChange={(master) => void props.saver.save('memory', { retention: { master } })}
+          disabled={!app.online()}
+        />
+      </Fields>
     </Section>
   );
 }
@@ -162,14 +147,16 @@ function Appearance(props: { saver: Saver }) {
       saved={props.saver.saved() === 'appearance'}
       offline={needsConnection('Saving')}
     >
-      <SegmentedControl
-        label="Theme"
-        description={THEME_DESCRIPTIONS[theme()]}
-        options={THEME_OPTIONS}
-        value={theme()}
-        onChange={(value) => void props.saver.save('appearance', { theme: value })}
-        disabled={!app.online()}
-      />
+      <Fields>
+        <SegmentedControl
+          label="Theme"
+          hint="System follows the light or dark setting of your device."
+          options={THEME_OPTIONS}
+          value={theme()}
+          onChange={(value) => void props.saver.save('appearance', { theme: value })}
+          disabled={!app.online()}
+        />
+      </Fields>
     </Section>
   );
 }
@@ -208,28 +195,49 @@ function YourData() {
 
   return (
     <Section title="Your data" offline={needsConnection('Exporting')}>
-      <div class={styles.action}>
-        <Button
-          variant="secondary"
-          size="medium"
-          icon="download"
-          busy={exporting()}
-          disabled={!app.online()}
-          onClick={exportAll}
+      <Fields>
+        <Field
+          label="Everything you saved"
+          hint="One JSON file with your items, cards and reviews."
         >
-          Export all data
-        </Button>
-        <p class={styles.note}>A JSON file with everything you saved.</p>
-      </div>
-      {/* What the AI is sent (ai/client.ts), and what Google's terms for its free tier say:
-          ADR 0005, ADR 0012, https://aistudio.google.com/docs/terms ("Unpaid Services"). */}
-      <p class={styles.note}>
-        To write and check cards, Orbit sends Google's Gemini API the text you capture, About me,
-        your questions to the AI and the sentences you write in practice. To write down what you
-        say, it sends your voice clips. On the free tier that Orbit uses, Google uses all of this to
-        improve its products, and human reviewers may read it.
-      </p>
+          <Button
+            variant="secondary"
+            size="medium"
+            icon="download"
+            busy={exporting()}
+            disabled={!app.online()}
+            onClick={exportAll}
+          >
+            Export all data
+          </Button>
+        </Field>
+        <AiPrivacy />
+      </Fields>
     </Section>
+  );
+}
+
+/**
+ * What the AI is sent (ai/client.ts), and what Google's terms for its free tier say: ADR 0005,
+ * ADR 0012, https://aistudio.google.com/docs/terms ("Unpaid Services"). In view, not behind a
+ * hint: the learner should meet it without looking for it.
+ */
+function AiPrivacy() {
+  return (
+    <dl class={styles.privacy}>
+      <div class={styles.fact}>
+        <dt class={styles.term}>Sent to the AI</dt>
+        <dd>What you capture, About me, your questions, practice sentences, voice clips</dd>
+      </div>
+      <div class={styles.fact}>
+        <dt class={styles.term}>Received by</dt>
+        <dd>Google, Gemini API, free tier</dd>
+      </div>
+      <div class={styles.fact}>
+        <dt class={styles.term}>Used by Google</dt>
+        <dd>To improve its products; human reviewers may read it</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -256,26 +264,18 @@ function Account() {
 
   return (
     <Section title="Account">
-      <Show
-        when={app.account().email ?? app.account().name}
-        fallback={<p class={styles.account}>Signed in with Google.</p>}
-      >
-        {(who) => (
-          <p class={styles.account}>
-            Signed in as <span class={styles.email}>{who()}</span>
-          </p>
-        )}
-      </Show>
-      <div class={styles.action}>
-        <Button variant="secondary" size="medium" icon="log-out" busy={busy()} onClick={signOut}>
-          Sign out
-        </Button>
+      <Fields>
+        <Field label={app.account().email ?? app.account().name ?? 'Signed in with Google'}>
+          <Button variant="secondary" size="medium" icon="log-out" busy={busy()} onClick={signOut}>
+            Sign out
+          </Button>
+        </Field>
         <Show when={failed()}>
           <p class={styles.error} role="alert">
             {SIGN_OUT_FAILED}
           </p>
         </Show>
-      </div>
+      </Fields>
     </Section>
   );
 }

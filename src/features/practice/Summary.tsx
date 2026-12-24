@@ -1,5 +1,5 @@
 import { createUniqueId, For, onSettled, Show } from 'solid-js';
-import { BottomBar, ButtonLink, Surface } from '~/ui';
+import { BottomBar, ButtonLink, Stat, Stats, Surface } from '~/ui';
 import styles from './Summary.module.css';
 import type { Outcome } from './session';
 
@@ -9,27 +9,16 @@ export interface SummaryProps {
   elapsedMs: number;
 }
 
-/**
- * "14 cards. You remembered 11." None counts when the learner stopped before the first grade,
- * when every card was skipped (practised on another device, or unreadable), or when a grade was
- * not saved.
- */
-function numbers(outcome: Outcome): string {
-  if (outcome.cards === 0) return 'No cards were counted.';
-  const cards = outcome.cards === 1 ? '1 card' : `${outcome.cards} cards`;
-  return `${cards}. You remembered ${outcome.remembered}.`;
-}
-
-/** "It took 8 minutes." */
-function duration(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  if (minutes < 1) return 'It took less than a minute.';
-  return minutes === 1 ? 'It took 1 minute.' : `It took ${minutes} minutes.`;
+/** Whole minutes, or "<1" for a shorter session. */
+function minutes(ms: number): string {
+  const whole = Math.round(ms / 60_000);
+  return whole < 1 ? '<1' : String(whole);
 }
 
 /**
- * The end of a session (screens.md §7): the numbers in plain words, the time, and the cards
- * graded Forgot. No praise and no score colours: the numbers are information, not a verdict.
+ * The end of a session (screens.md §7): the numbers, the time, and the cards graded Forgot. No
+ * praise and no score colours: the numbers are information, not a verdict. A session stopped
+ * before its first grade shows zeros.
  */
 export function Summary(props: SummaryProps) {
   const listId = createUniqueId();
@@ -41,18 +30,24 @@ export function Summary(props: SummaryProps) {
 
   return (
     <div class={styles.summary}>
-      <Surface as="section" class={styles.card}>
-        <h2 ref={heading} class={styles.title} tabindex={-1}>
-          Session done.
-        </h2>
-        <div class={styles.facts}>
-          <p class={styles.numbers}>{numbers(props.outcome)}</p>
-          <p class={styles.time}>{duration(props.elapsedMs)}</p>
+      <Surface as="section" padding="none" class={styles.card}>
+        <div class={styles.head}>
+          <h2 ref={heading} class={styles.title} tabindex={-1}>
+            Session done
+          </h2>
+          <Stats>
+            <Stat
+              label={props.outcome.cards === 1 ? 'Card' : 'Cards'}
+              value={props.outcome.cards}
+            />
+            <Stat label="Remembered" value={props.outcome.remembered} />
+            <Stat label="Time" value={minutes(props.elapsedMs)} unit="min" />
+          </Stats>
         </div>
         <Show when={props.outcome.forgot.length > 0}>
           <section class={styles.forgot} aria-labelledby={listId}>
             <h3 id={listId} class={styles.label}>
-              Forgot this time
+              Forgot
             </h3>
             <ul class={styles.list}>
               <For each={props.outcome.forgot}>
@@ -62,7 +57,7 @@ export function Summary(props: SummaryProps) {
           </section>
         </Show>
       </Surface>
-      {/* At the bottom of the screen, where the card's actions were: toasts show above it. */}
+      {/* Where the card's actions were: toasts show above it. */}
       <BottomBar class={styles.actions}>
         {/* Done goes back to Today. */}
         <ButtonLink href="/">Done</ButtonLink>

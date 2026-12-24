@@ -77,10 +77,10 @@ export function Translations(props: { saver: Saver }) {
   return (
     <Section
       title="Translations"
+      hint={`Up to ${LIMITS.translationLanguages} languages, in the order cards show them. New drafts use them; existing cards keep theirs.`}
       saved={props.saver.saved() === 'translations'}
       offline={needsConnection('Saving')}
     >
-      <p class={styles.note}>New drafts use these languages. Existing cards keep theirs.</p>
       <Show
         when={languages().length > 0}
         fallback={<p class={styles.empty}>No languages. New drafts will have no translations.</p>}
@@ -127,18 +127,12 @@ export function Translations(props: { saver: Saver }) {
           </For>
         </ol>
       </Show>
-      <Show
-        when={!full()}
-        fallback={
-          <p class={styles.empty}>
-            You can have up to {LIMITS.translationLanguages} languages. Remove one to add another.
-          </p>
-        }
-      >
+      <Show when={!full()}>
         <form class={styles.add} onSubmit={add}>
           <Select
             label="Add a language"
-            placeholder="Choose a language"
+            hideLabel
+            placeholder="Add a language"
             options={languagesToAdd(languages())}
             value={choice()}
             onChange={setChoice}

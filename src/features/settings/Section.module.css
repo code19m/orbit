@@ -1,24 +1,25 @@
 .section {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-tag);
   padding: 0 var(--space-1);
 }
 
 .title {
-  font-size: var(--text-title);
+  font-size: var(--text-lead);
   letter-spacing: var(--tracking-tight);
 }
 
 .status {
   flex-shrink: 0;
+  margin-inline-start: auto;
   font-size: var(--text-meta);
   color: var(--color-ink-2);
 }
@@ -38,7 +39,40 @@
 }
 
 .body {
+  min-width: 0;
+}
+
+.coming {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
+}
+
+/*
+ * Wide screens: the titles in a column of their own, so the page reads as a list of groups. The
+ * status goes under the title, on the line that the card's first row leaves free.
+ */
+@media (min-width: 64rem) {
+  .section {
+    grid-template-columns: var(--width-term) minmax(0, var(--width-form));
+    column-gap: var(--page-gap);
+    align-items: start;
+  }
+
+  .head {
+    flex-wrap: wrap;
+    padding: var(--panel-padding) 0 0;
+  }
+
+  /* As tall as a control, so the title stands on the line of the card's first row. */
+  .title {
+    display: flex;
+    align-items: center;
+    min-height: var(--size-control);
+  }
+
+  .status {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+  }
 }

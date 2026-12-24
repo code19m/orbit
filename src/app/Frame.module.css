@@ -240,15 +240,15 @@
   transform: scale(var(--scale-small));
 }
 
-.kbd {
-  display: none;
+.key {
   margin-inline-start: auto;
-  padding: var(--space-0-5) var(--space-1-5);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 var(--border-width) var(--color-shell-line);
-  color: var(--color-on-shell-2);
-  font-family: var(--font-ui);
-  font-size: var(--text-caption);
+}
+
+/* The rail has room for the icon and its label only. */
+@media (width < 80rem) {
+  .sideCapture .key {
+    display: none;
+  }
 }
 
 .sideLinks {
@@ -460,10 +460,6 @@
   .sideCapture {
     justify-content: flex-start;
     padding-inline: var(--space-3);
-  }
-
-  .kbd {
-    display: block;
   }
 
   .sideLink {

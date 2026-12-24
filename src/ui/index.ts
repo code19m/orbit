@@ -5,7 +5,7 @@ export { Chip, ChipRow } from './Chip';
 export { Columns } from './Columns';
 export { Disclosure } from './Disclosure';
 export { EmptyState } from './EmptyState';
-export { Fields } from './Fields';
+export { Field, type FieldProps, Fields } from './Fields';
 export { Hint } from './Hint';
 export { Icon, type IconName } from './Icon';
 export { IconButton } from './IconButton';

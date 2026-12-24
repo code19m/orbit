@@ -86,6 +86,14 @@
   transition: color var(--duration-quick) var(--ease-smooth-out);
 }
 
+/* The narrowest phones: four short words still stand on one line each. */
+@media (width < 22.5rem) {
+  .itemLabel {
+    padding-inline: var(--space-0-5);
+    font-size: var(--text-meta);
+  }
+}
+
 .item[data-checked] .itemLabel {
   color: var(--color-ink);
   font-weight: var(--weight-semibold);

@@ -38,6 +38,7 @@
   --color-shell-fill: light-dark(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.05));
   --color-shell-hover: light-dark(rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.08));
   --color-scrim: light-dark(rgb(15 28 43 / 0.42), rgb(5 10 16 / 0.6));
+  --color-bg-dimmed: light-dark(#91989d, #0e151d); /* bg as it looks under the scrim */
   --color-highlight: light-dark(rgb(214 226 238 / 0.7), rgb(51 70 90 / 0.9));
   /* The app icon's own colours, the same in both themes (public/favicon.svg mirrors them). */
   --color-brand: #0e2a47;
@@ -128,12 +129,18 @@
   --width-reading: 40rem;
   --width-layout: 80rem;
   --width-stage: 46rem; /* a practice card */
+  --height-stage: clamp(20rem, 56dvh, 40rem); /* the least a practice card takes, from tablets up */
   --width-half: 18rem; /* the least room for a panel next to another */
   --width-sheet: 35rem;
+  --width-sheet-wide: 56rem;
   --width-menu: 13rem;
   --width-hint: 17rem;
   --width-action: 15rem; /* a primary button beside other content */
+  --width-actions: 32rem; /* the buttons under a practice card */
   --width-panel: 27rem; /* one short form in the middle of the window, such as sign-in */
+  --width-label: 9rem; /* a column of short names in a list of facts */
+  --width-term: 13rem; /* a column of names beside what they name */
+  --width-form: 46rem; /* a card of settings */
   --width-prose-short: 32ch; /* empty-state sentence */
   --width-phrase: 6em; /* a short phrase on a line of text ("Due in 5 days"), while it loads */
   --height-dialog-max: 50rem;

@@ -1,7 +1,6 @@
 import { createEffect, createSignal, Match, Show, Switch, untrack } from 'solid-js';
 import { captureItem, removeItem } from '~/data/items';
-import { ITEM_KINDS, type ItemKind, LIMITS } from '~/domain/model';
-import { KIND_LABELS } from '~/features/card';
+import { type ItemKind, LIMITS } from '~/domain/model';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
@@ -11,10 +10,14 @@ import { createPasteMany, PasteMany, PasteManySave } from './PasteMany';
 
 type KindChoice = 'auto' | ItemKind;
 
+/** Short words, so the four fit side by side on a phone. */
 const KINDS: readonly SegmentOption<KindChoice>[] = [
-  { value: 'auto', label: 'Let the AI decide' },
-  ...ITEM_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] })),
+  { value: 'auto', label: 'Auto' },
+  { value: 'vocab', label: 'Word' },
+  { value: 'grammar', label: 'Grammar' },
+  { value: 'question', label: 'Question' },
 ];
+const KIND_HINT = 'Auto lets the AI decide. Word is also for phrases.';
 
 /** The form the footer's Save button submits; the sheet is on the page once. */
 const FORM_ID = 'capture-form';
@@ -147,6 +150,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
               type="submit"
               form={FORM_ID}
               block
+              shortcut="↵"
               busy={saving()}
               disabled={blank() || !app.online()}
             >
@@ -164,7 +168,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
           <form id={FORM_ID} class={styles.form} onSubmit={save}>
             <VoiceTextField
               label="Text"
-              placeholder="A word, phrase, rule or question"
+              placeholder="Word, phrase, rule or question"
               value={text()}
               onChange={setText}
               ref={(node) => {
@@ -178,7 +182,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
               <div class={styles.context}>
                 <VoiceTextField
                   label="Sentence"
-                  description="The sentence it came from."
+                  placeholder="The sentence it came from"
                   value={sentence()}
                   onChange={setSentence}
                   maxLength={LIMITS.contextSentence}
@@ -186,7 +190,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
                 />
                 <VoiceTextField
                   label="Source"
-                  description="A page or a book."
+                  placeholder="A page or a book"
                   value={source()}
                   onChange={setSource}
                   maxLength={LIMITS.contextSource}
@@ -194,7 +198,13 @@ export function CaptureSheet(props: CaptureSheetProps) {
                 />
               </div>
             </Disclosure>
-            <SegmentedControl label="Kind" options={KINDS} value={kind()} onChange={setKind} />
+            <SegmentedControl
+              label="Kind"
+              hint={KIND_HINT}
+              options={KINDS}
+              value={kind()}
+              onChange={setKind}
+            />
             <Show when={failure()}>
               {(message) => (
                 <p class={styles.failure} role="alert">

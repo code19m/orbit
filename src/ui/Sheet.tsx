@@ -16,8 +16,8 @@ export interface SheetProps {
   description?: string | undefined;
   /** Sticky area under the scrolling body, for the main action or a composer. */
   footer?: JSX.Element | undefined;
-  /** tall: fills most of a phone screen (chat). */
-  size?: 'default' | 'tall' | undefined;
+  /** tall: fills most of a phone screen (chat). wide: room for two columns on laptops. */
+  size?: 'default' | 'tall' | 'wide' | undefined;
   /** Element to focus on open; defaults to the first focusable element. */
   onOpenAutoFocus?: ((event: Event) => void) | undefined;
   /**
@@ -200,7 +200,7 @@ export function Sheet(props: SheetProps) {
                 setShown(el);
               }}
               inert={!isOpen()}
-              class={[styles.content, props.size === 'tall' && styles.tall]}
+              class={[styles.content, styles[props.size ?? 'default']]}
               // The focus trap moves focus inside two animation frames after the sheet opens
               // (Kobalte's Dialog uses @solid-primitives/focus, which waits for `afterPaint`),
               // and does so even when the sheet has closed by then. A closed sheet takes no

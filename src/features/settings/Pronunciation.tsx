@@ -3,7 +3,16 @@ import { ACCENTS, type Accent, SPEECH_RATE_RANGE } from '~/domain/settings';
 import { needsConnection } from '~/features/common';
 import { useApp } from '~/features/context';
 import { chooseVoice, createVoices, isSpeechSupported, speak, stopSpeaking } from '~/platform';
-import { Button, SegmentedControl, Select, Skeleton, Stepper, showToast } from '~/ui';
+import {
+  Field,
+  Fields,
+  IconButton,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Stepper,
+  showToast,
+} from '~/ui';
 import { PERCENT } from './format';
 import styles from './Pronunciation.module.css';
 import { Section } from './Section';
@@ -11,6 +20,9 @@ import type { Saver } from './saver';
 
 const ACCENT_NAMES: Readonly<Record<Accent, string>> = { us: 'US', uk: 'UK' };
 const ACCENT_OPTIONS = ACCENTS.map((accent) => ({ value: accent, label: ACCENT_NAMES[accent] }));
+
+const FROM_THIS_DEVICE = 'Voices come from this device, and your choice is saved on it only.';
+const ADD_A_VOICE = "You can add a voice in the device's speech settings.";
 
 /** What Play a sample says. */
 const SAMPLE = 'This is how Orbit says your words.';
@@ -58,25 +70,22 @@ export function Pronunciation(props: { saver: Saver }) {
       saved={props.saver.saved() === 'pronunciation'}
       offline={needsConnection('Saving')}
     >
-      <SegmentedControl
-        label="Accent"
-        description="Orbit plays words in this accent first."
-        options={ACCENT_OPTIONS}
-        value={props.saver.shown.accent}
-        onChange={(accent) => void props.saver.save('pronunciation', { accent })}
-        disabled={!app.online()}
-      />
-      <Show
-        when={supported}
-        fallback={
-          <p class={styles.note}>
-            This browser cannot play words aloud, so pronunciation is not available here.
-          </p>
-        }
-      >
-        <div class={styles.voices}>
+      <Fields>
+        <SegmentedControl
+          label="Accent"
+          hint="Orbit plays words in this accent first."
+          options={ACCENT_OPTIONS}
+          value={props.saver.shown.accent}
+          onChange={(accent) => void props.saver.save('pronunciation', { accent })}
+          disabled={!app.online()}
+        />
+        <Show
+          when={supported}
+          fallback={<p class={styles.note}>This browser cannot play words aloud.</p>}
+        >
           <For each={ACCENTS}>
             {(accent) => {
+              const name = `${ACCENT_NAMES[accent]} voice`;
               const list = () => voices()[accent];
               const chosen = () => chooseVoice(list(), app.prefs.voices()[accent]);
               return (
@@ -85,24 +94,19 @@ export function Pronunciation(props: { saver: Saver }) {
                   fallback={
                     <Show
                       when={listed()}
-                      fallback={
-                        <div class={styles.voiceLoading} aria-hidden="true">
-                          <Skeleton width="30%" height="var(--text-small)" />
-                          <Skeleton height="var(--size-control)" class={styles.fieldSkeleton} />
-                        </div>
-                      }
+                      fallback={<Skeleton height="var(--size-control)" class={styles.coming} />}
                     >
-                      <p class={styles.note}>
-                        This device has no {ACCENT_NAMES[accent]} English voice. You can add one in
-                        the device's speech settings.
-                      </p>
+                      <Field label={name} hint={ADD_A_VOICE}>
+                        None on this device
+                      </Field>
                     </Show>
                   }
                 >
                   {(voice) => (
                     <div class={styles.voice}>
                       <Select
-                        label={`${ACCENT_NAMES[accent]} voice`}
+                        label={name}
+                        hint={FROM_THIS_DEVICE}
                         options={list().map((option) => ({
                           value: option.voiceURI,
                           label: option.name,
@@ -112,38 +116,33 @@ export function Pronunciation(props: { saver: Saver }) {
                           app.prefs.setVoice(accent, uri);
                           props.saver.savedHere('pronunciation');
                         }}
-                        class={styles.voicePicker}
+                        class={styles.picker}
                       />
-                      <Button
-                        variant="secondary"
-                        size="medium"
+                      <IconButton
                         icon="volume"
-                        aria-label={`Play a sample of the ${ACCENT_NAMES[accent]} voice`}
+                        variant="soft"
+                        label={`Play a sample of the ${name}`}
                         onClick={() => play(accent)}
                         class={styles.play}
-                      >
-                        Play a sample
-                      </Button>
+                      />
                     </div>
                   )}
                 </Show>
               );
             }}
           </For>
-          <p class={styles.note}>Voices come from this device and are saved on it only.</p>
-        </div>
-        <Stepper
-          label="Speed"
-          description="100% is normal speed."
-          value={props.saver.shown.speechRate}
-          min={SPEECH_RATE_RANGE.min}
-          max={SPEECH_RATE_RANGE.max}
-          step={0.1}
-          formatOptions={PERCENT}
-          onChange={(speechRate) => void props.saver.save('pronunciation', { speechRate })}
-          disabled={!app.online()}
-        />
-      </Show>
+          <Stepper
+            label="Speed"
+            value={props.saver.shown.speechRate}
+            min={SPEECH_RATE_RANGE.min}
+            max={SPEECH_RATE_RANGE.max}
+            step={0.1}
+            formatOptions={PERCENT}
+            onChange={(speechRate) => void props.saver.save('pronunciation', { speechRate })}
+            disabled={!app.online()}
+          />
+        </Show>
+      </Fields>
     </Section>
   );
 }

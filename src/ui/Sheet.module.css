@@ -100,8 +100,16 @@
   background: var(--color-bg);
 }
 
-/* Wider screens: a centred dialog (modal open 250 ms, close 150 ms). */
-@media (min-width: 48rem) {
+/*
+ * The room a page keeps for its scrollbar (base.css) is outside the overlay: it takes the
+ * dimmed colour itself, or it would stay bright beside the dimmed page.
+ */
+:global(html):has(.overlay:not([data-closed])) {
+  background: var(--color-bg-dimmed);
+}
+
+/* From tablets up: a centred dialog (modal open 250 ms, close 150 ms). */
+@media (min-width: 40rem) {
   .positioner {
     align-items: center;
     padding: var(--space-8);
@@ -120,6 +128,10 @@
 
   .tall {
     height: min(calc(100dvh - var(--space-12) * 2), var(--height-dialog-max));
+  }
+
+  .wide {
+    width: min(100%, var(--width-sheet-wide));
   }
 
   .handle {

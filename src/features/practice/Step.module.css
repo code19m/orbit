@@ -1,8 +1,7 @@
 /*
  * One practice card (screens.md §7): what to do, the exercise, then the answer, with the
- * actions in a bar below. On phones the step fills the height the page leaves, so the bar sits
- * at the bottom, within thumb reach, even when the card is short. On laptops it follows the
- * card.
+ * actions in a bar below. The answer has room on the card before it shows, so for most cards
+ * neither the exercise nor the buttons move when it appears.
  */
 
 .step {
@@ -13,6 +12,7 @@
 }
 
 .card {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -24,7 +24,10 @@
 
 @media (min-width: 40rem) {
   .card {
-    padding: var(--space-8);
+    flex: none;
+    gap: var(--space-6);
+    min-height: var(--height-stage);
+    padding: var(--space-10);
   }
 }
 
@@ -70,12 +73,6 @@
   text-wrap: balance;
 }
 
-@media (min-width: 40rem) {
-  .display {
-    font-size: var(--text-display);
-  }
-}
-
 .sentence {
   font-size: var(--text-lead);
   line-height: var(--leading-relaxed);
@@ -83,6 +80,17 @@
 
 .lead {
   font-size: var(--text-lead);
+}
+
+@media (min-width: 40rem) {
+  .display {
+    font-size: var(--text-display);
+  }
+
+  .sentence,
+  .lead {
+    font-size: var(--text-title);
+  }
 }
 
 .question {
@@ -177,29 +185,28 @@
   position: sticky;
   bottom: var(--safe-bottom);
   z-index: var(--layer-sticky);
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: var(--space-2);
-  margin-top: auto;
   padding-block: var(--space-3);
-  border-top: var(--border-width) solid var(--color-border);
+  border-top: var(--border-width) solid transparent;
   background: var(--color-bg);
   box-shadow: 0 var(--safe-bottom) 0 var(--color-bg);
 }
 
 /*
- * Laptops: the actions follow the card, so a short card does not leave them far below it, at
- * the bottom of a tall window. There nothing scrolls under them, so the hairline shows only
- * while the bar sticks to the bottom under a card taller than the window (BottomBar sets
- * data-stuck). Its colour goes, not its width, so the bar keeps its height.
+ * The hairline shows only while the bar sticks to the bottom edge, with a card taller than the
+ * window scrolling under it (BottomBar sets data-stuck). Its colour comes and goes, not its
+ * width, so the bar keeps its height.
  */
-@media (min-width: 64rem) {
-  .bar {
-    margin-top: 0;
-  }
+.bar[data-stuck] {
+  border-top-color: var(--color-border);
+}
 
-  .bar:not([data-stuck]) {
-    border-top-color: transparent;
+/* In the middle under the card: a button as wide as the card is too far across for a mouse. */
+@media (min-width: 40rem) {
+  .bar {
+    justify-content: center;
+    grid-template-columns: minmax(0, var(--width-actions));
   }
 }
 

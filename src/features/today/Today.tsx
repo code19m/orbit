@@ -235,7 +235,7 @@ function CapturePanel() {
         <VoiceTextField
           label="Add a word, phrase or question"
           hideLabel
-          placeholder="Word, phrase or question"
+          placeholder="Word or question"
           value={text()}
           onChange={setText}
           ref={(node) => {

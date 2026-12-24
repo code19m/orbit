@@ -3,6 +3,8 @@
 .list {
   display: flex;
   flex-direction: column;
+  /* A row is taller than its buttons need: the card's own padding starts at them. */
+  margin-block: calc(var(--space-1) * -1);
 }
 
 .row {

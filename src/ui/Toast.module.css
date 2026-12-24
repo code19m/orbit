@@ -1,5 +1,5 @@
 /*
- * Toasts sit above the tab bar on phones (`--base`). When the screen's bottom bar reaches
+ * Toasts sit near the window's bottom edge, above the tab bar on phones (`--base`). When the screen's bottom bar reaches
  * higher, the region is lifted above it with `translate`, which the compositor moves without
  * layout. `--bottom-bar-inset` is how far that bar's top edge is above the bottom of the
  * viewport (BottomBar.tsx; ToastRegion sets it on the region); without a bar it is unset.
@@ -11,7 +11,7 @@
  * margin moves nothing, as the region is fixed by its bottom; BottomBar reads it as that space.
  */
 .region {
-  --base: calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-3));
+  --base: calc(var(--nav-bottom) + var(--space-3));
   --above-bar: calc(var(--bottom-bar-inset, 0px) + var(--space-3));
   position: fixed;
   inset-inline: 0;
@@ -90,10 +90,10 @@
   outline-color: var(--color-on-shell);
 }
 
-/* Desktop: no tab bar, so toasts sit near the bottom edge, or above the screen's bottom bar. */
-@media (min-width: 64rem) {
+/* No tab bar here: a little more room to the window's edge. */
+@media (min-width: 40rem) {
   .region {
-    --base: calc(var(--space-6) + var(--safe-bottom));
+    --base: calc(var(--nav-bottom) + var(--space-6));
   }
 }
 

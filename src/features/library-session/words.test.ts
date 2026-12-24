@@ -56,25 +56,19 @@ describe('nextDue', () => {
 });
 
 describe('cardState', () => {
-  it('says when a card in practice is next reviewed', () => {
-    expect(cardState(due(at(17)), false, NOON)).toBe('Next review in 12 days');
-    expect(cardState(due(at(5, 9)), false, NOON)).toBe('Due now');
-    expect(cardState({ ...card('c', { fresh: true }) }, false, NOON)).toBe(
-      'New, not practised yet',
-    );
+  it('says when a card in practice comes back', () => {
+    expect(cardState(due(at(17)), NOON)).toBe('In 12 days');
+    expect(cardState(due(at(6, 9)), NOON)).toBe('In 21 hours');
+    expect(cardState(due(at(6, 18)), NOON)).toBe('Tomorrow');
+    expect(cardState(due(at(5, 9)), NOON)).toBe('Now');
+    expect(cardState({ ...card('c', { fresh: true }) }, NOON)).toBe('New');
     const learning = due(at(5, 12, 10));
-    expect(cardState({ ...learning, fsrs: { ...learning.fsrs, state: 1 } }, false, NOON)).toBe(
-      'Learning',
-    );
-    expect(cardState({ ...learning, fsrs: { ...learning.fsrs, state: 3 } }, false, NOON)).toBe(
-      'Learning',
-    );
+    expect(cardState({ ...learning, fsrs: { ...learning.fsrs, state: 1 } }, NOON)).toBe('Learning');
+    expect(cardState({ ...learning, fsrs: { ...learning.fsrs, state: 3 } }, NOON)).toBe('Learning');
   });
 
-  it('says why a card is paused', () => {
-    expect(cardState(due(at(17), { suspended: true }), true, NOON)).toBe('Paused while archived');
-    expect(cardState(due(at(17), { suspended: true }), false, NOON)).toBe(
-      'Paused at the Recognize level',
-    );
+  it('says that a card is paused, whatever its schedule', () => {
+    expect(cardState(due(at(17), { suspended: true }), NOON)).toBe('Paused');
+    expect(cardState({ ...card('c', { fresh: true }), suspended: true }, NOON)).toBe('Paused');
   });
 });

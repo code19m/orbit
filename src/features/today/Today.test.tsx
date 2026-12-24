@@ -1,5 +1,5 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen } from '@testing-library/dom';
+import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -275,24 +275,38 @@ describe('Today: quick capture', () => {
   });
 });
 
-describe('Today: the Inbox row', () => {
-  it('counts cards ready to check apart from drafts being written', async () => {
+describe('Today: the Inbox', () => {
+  const rows = () =>
+    within(screen.getByRole('region', { name: 'Inbox' }))
+      .getAllByRole('listitem')
+      .map((row) => row.textContent);
+
+  it('shows the first items with their state, and how many are ready', async () => {
     const { setInbox } = setup();
     const abandoned = {
       state: 'generating' as const,
       attempts: MAX_ATTEMPTS,
       leaseUntil: new Date(NOW.getTime() - LEASE_MS),
     };
+    expect(screen.queryByRole('region', { name: 'Inbox' })).toBeNull();
     setInbox([
-      inboxItem('a', { state: 'ready' }),
-      inboxItem('b', { state: 'ready' }),
-      inboxItem('c', { state: 'pending' }),
-      inboxItem('d', abandoned),
+      inboxItem('a', { state: 'pending' }),
+      inboxItem('b', abandoned),
+      inboxItem('c', { state: 'ready' }),
+      inboxItem('d', { state: 'ready' }),
+      inboxItem('e', { state: 'ready' }),
     ]);
 
-    const row = await screen.findByRole('link', { name: /2 cards ready to check/ });
-    expect(row.getAttribute('href')).toBe('/inbox');
+    const inbox = await screen.findByRole('region', { name: 'Inbox' });
+    // All that are ready count, also the one that is not shown.
+    expect(within(inbox).getByText('3 ready')).toBeTruthy();
+    expect(rows()).toHaveLength(4);
+    expect(rows()[0]).toContain('Writing the card');
     // The abandoned draft failed: it is not being written.
-    expect(row.textContent).toContain('1 being written');
+    expect(rows()[1]).toContain('The AI could not write this card.');
+    expect(within(inbox).getByRole('link', { name: /^a/ }).getAttribute('href')).toBe('/inbox/a');
+    expect(within(inbox).getByRole('link', { name: 'Open Inbox' }).getAttribute('href')).toBe(
+      '/inbox',
+    );
   });
 });

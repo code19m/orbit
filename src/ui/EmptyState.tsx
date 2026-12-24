@@ -25,12 +25,9 @@ export function EmptyState(props: EmptyStateProps) {
       <Dynamic component={props.heading ? 'h1' : 'p'} class={styles.title}>
         {props.title}
       </Dynamic>
-      <Show when={props.children}>
-        <p class={styles.text}>{props.children}</p>
-      </Show>
-      <Show when={props.action}>
-        <div class={styles.action}>{props.action}</div>
-      </Show>
+      {/* Read once each: every read creates the elements again. Without content, they hide. */}
+      <p class={styles.text}>{props.children}</p>
+      <div class={styles.action}>{props.action}</div>
     </div>
   );
 }

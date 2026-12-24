@@ -184,7 +184,6 @@ describe('Shortcuts', () => {
     expect(settings?.querySelector('dd')?.textContent).toBe('G then S');
     const capture = within(sheet).getByText('Capture').closest('div');
     expect([...(capture?.querySelectorAll('kbd') ?? [])].map((key) => key.textContent)).toEqual([
-      '⌘KCommand K',
       'Ctrl+K',
       'C',
     ]);

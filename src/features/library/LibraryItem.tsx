@@ -176,6 +176,7 @@ function Approved(props: { item: Item }) {
   const library = useLibrary();
   const writes = useWrites();
   const hintId = createUniqueId();
+  const topicsId = createUniqueId();
 
   // Each change shows at once and saves in the background (choice.ts).
   const level = createChoice<Level>({
@@ -320,12 +321,14 @@ function Approved(props: { item: Item }) {
                     disabled={!app.online()}
                   />
                   <div class={styles.topics}>
-                    <p class={styles.fieldLabel}>Topics</p>
+                    <p id={topicsId} class={styles.fieldLabel}>
+                      Topics
+                    </p>
                     <Show
                       when={topicNames().length > 0}
                       fallback={<p class={styles.none}>No topics yet.</p>}
                     >
-                      <ul class={styles.names}>
+                      <ul class={styles.names} aria-labelledby={topicsId}>
                         <For each={topicNames()} keyed={(name) => name}>
                           {(name) => (
                             <li>

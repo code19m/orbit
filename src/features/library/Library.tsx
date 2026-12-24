@@ -70,6 +70,12 @@ const ADDRESS_PAUSE_MS = 300;
 
 type FilterName = 'kind' | 'level' | 'topic' | 'state';
 
+/** Names what the button of an empty result clears. */
+function clearLabel(filters: Filters): string {
+  if (filters.q.trim() === '') return 'Clear filters';
+  return chosenFilters(filters) > 0 ? 'Clear search and filters' : 'Clear search';
+}
+
 const STATES: readonly SegmentOption<LibraryStatus>[] = [
   { value: 'active', label: 'Active' },
   { value: 'archived', label: 'Archived' },
@@ -217,7 +223,7 @@ export function Library() {
             <VoiceTextField
               label="Search the Library"
               hideLabel
-              placeholder="Search your cards"
+              placeholder="Search"
               value={query()}
               onChange={(q) => search(q)}
               ref={(node) => {
@@ -289,14 +295,6 @@ function FilterPanel(props: {
   onClear: () => void;
 }) {
   const app = useApp();
-  const chip = (name: 'kind' | 'level' | 'topic', value: string, label: JSX.Element) => {
-    const pressed = () => props.filters[name] === value;
-    return (
-      <Chip pressed={pressed()} onClick={() => props.onChoose(name, pressed() ? undefined : value)}>
-        {label}
-      </Chip>
-    );
-  };
   return (
     <section
       id={props.id}
@@ -305,15 +303,41 @@ function FilterPanel(props: {
       aria-label="Filters"
     >
       <FilterGroup title="Kind">
-        <For each={ITEM_KINDS}>{(kind) => chip('kind', kind, KIND_LABELS[kind])}</For>
+        <For each={ITEM_KINDS}>
+          {(kind) => (
+            <FilterChip name="kind" value={kind} filters={props.filters} onChoose={props.onChoose}>
+              {KIND_LABELS[kind]}
+            </FilterChip>
+          )}
+        </For>
       </FilterGroup>
       <FilterGroup title="Level">
-        <For each={LEVELS}>{(level) => chip('level', level, LEVEL_LABELS[level])}</For>
+        <For each={LEVELS}>
+          {(level) => (
+            <FilterChip
+              name="level"
+              value={level}
+              filters={props.filters}
+              onChoose={props.onChoose}
+            >
+              {LEVEL_LABELS[level]}
+            </FilterChip>
+          )}
+        </For>
       </FilterGroup>
       <Show when={app.topics().length > 0}>
         <FilterGroup title="Topic">
           <For each={app.topics()} keyed={(topic) => topic.id}>
-            {(topic) => chip('topic', topic().id, topic().name)}
+            {(topic) => (
+              <FilterChip
+                name="topic"
+                value={topic().id}
+                filters={props.filters}
+                onChoose={props.onChoose}
+              >
+                {topic().name}
+              </FilterChip>
+            )}
           </For>
         </FilterGroup>
       </Show>
@@ -324,11 +348,35 @@ function FilterPanel(props: {
         onChange={(state) => props.onChoose('state', state === 'archived' ? state : undefined)}
       />
       <Show when={props.chosen > 0}>
-        <Button variant="secondary" size="medium" onClick={() => props.onClear()}>
+        <Button
+          variant="secondary"
+          size="medium"
+          class={styles.clear}
+          onClick={() => props.onClear()}
+        >
           Clear filters
         </Button>
       </Show>
     </section>
+  );
+}
+
+/** A chip that chooses one value of a filter, or lets it go when it is the chosen one. */
+function FilterChip(props: {
+  name: 'kind' | 'level' | 'topic';
+  value: string;
+  filters: Filters;
+  onChoose: (name: FilterName, value: string | undefined) => void;
+  children: JSX.Element;
+}) {
+  const pressed = () => props.filters[props.name] === props.value;
+  return (
+    <Chip
+      pressed={pressed()}
+      onClick={() => props.onChoose(props.name, pressed() ? undefined : props.value)}
+    >
+      {props.children}
+    </Chip>
   );
 }
 
@@ -433,14 +481,19 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
             when={filtered()}
             fallback={<EmptyLibrary onShowArchived={() => props.onShowArchived()} />}
           >
-            <EmptyState
-              title={NOTHING_MATCHES}
-              action={
-                <Button variant="secondary" onClick={() => props.onClear()}>
-                  Clear filters
-                </Button>
-              }
-            />
+            {/* Without a search, the button does what Clear filters in the panel does: one is
+                enough (Library.module.css). */}
+            <div class={props.filters.q.trim() === '' ? styles.nothing : undefined}>
+              <EmptyState
+                icon="search"
+                title={NOTHING_MATCHES}
+                action={
+                  <Button variant="secondary" onClick={() => props.onClear()}>
+                    {clearLabel(props.filters)}
+                  </Button>
+                }
+              />
+            </div>
           </Show>
         </Match>
         <Match when={true}>

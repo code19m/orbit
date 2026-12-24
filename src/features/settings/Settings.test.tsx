@@ -264,16 +264,14 @@ describe('Settings: saving', () => {
   it('shows a new theme at once, even while its write waits for an earlier one', async () => {
     const { writes, showTheme } = setup({ hold: true });
     const user = userEvent.setup();
-    const description = () =>
-      within(group('Appearance')).getByText(/^Orbit (follows|stays)/).textContent;
-    expect(description()).toBe('Orbit follows the light or dark setting of your device.');
+    expect(radio('System').checked).toBe(true);
 
     await user.click(radio('20'));
     await user.click(radio('Dark'));
 
     expect(writes).toHaveLength(1);
     expect(showTheme).toHaveBeenLastCalledWith('dark');
-    expect(description()).toBe("Orbit stays dark, whatever your device's setting.");
+    expect(radio('Dark').checked).toBe(true);
 
     writes[0]?.land();
     await vi.waitFor(() => expect(writes).toHaveLength(2));
@@ -348,9 +346,10 @@ describe('Settings: translations', () => {
       NOW,
     );
     expect(languageNames()).toEqual(['Uzbek (Latin script)', 'Russian', 'German']);
+    // The list is full: the picker goes, and the group's hint says why.
     expect(screen.queryByRole('combobox', { name: 'Add a language' })).toBeNull();
     expect(
-      screen.getByText('You can have up to 3 languages. Remove one to add another.'),
+      screen.getByRole('button', { name: 'About Translations', description: /^Up to 3 languages/ }),
     ).toBeTruthy();
     // The picker is gone, so focus moves to the new row.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move German up' }));
@@ -637,6 +636,12 @@ function speechWith(voices: SpeechSynthesisVoice[]) {
 }
 
 describe('Settings: pronunciation', () => {
+  /** The accents this device has no voice for, by the label of their row. */
+  const missing = () =>
+    screen
+      .queryAllByText('None on this device')
+      .map((value) => value.parentElement?.querySelector('span')?.textContent);
+
   it('chooses a voice on this device and plays a sample with it', async () => {
     const synth = speechWith([
       voice('samantha', 'en-US'),
@@ -689,27 +694,25 @@ describe('Settings: pronunciation', () => {
   it('waits for the device to list its voices before saying an accent has none', () => {
     const synth = speechWith([]);
     setup();
-    const missing = () => screen.queryByText(/^This device has no (US|UK) English voice/);
-    expect(missing()).toBeNull();
+    expect(missing()).toEqual([]);
 
     synth.voices = [voice('samantha', 'en-US')];
     synth.emit('voiceschanged', undefined);
     flush();
 
     expect(screen.getByRole('combobox', { name: 'US voice' })).toBeTruthy();
-    expect(missing()?.textContent).toContain('UK English');
+    expect(missing()).toEqual(['UK voice']);
   });
 
   it('says the device has no voices once it has had time to list them', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     speechWith([]);
     setup();
-    const missing = () => screen.queryAllByText(/^This device has no (US|UK) English voice/);
 
     await vi.advanceTimersByTimeAsync(1999);
-    expect(missing()).toHaveLength(0);
+    expect(missing()).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(missing()).toHaveLength(2);
+    expect(missing()).toEqual(['US voice', 'UK voice']);
   });
 
   it('explains an accent the device has no voice for', () => {
@@ -719,21 +722,19 @@ describe('Settings: pronunciation', () => {
     expect(screen.getByRole('combobox', { name: 'US voice' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'UK voice' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Play a sample of the UK voice' })).toBeNull();
+    expect(missing()).toEqual(['UK voice']);
     expect(
-      screen.getByText(
-        "This device has no UK English voice. You can add one in the device's speech settings.",
-      ),
+      screen.getByRole('button', {
+        name: 'About UK voice',
+        description: "You can add a voice in the device's speech settings.",
+      }),
     ).toBeTruthy();
   });
 
   it('hides voices, speed and samples when the browser cannot speak', () => {
     setup();
 
-    expect(
-      screen.getByText(
-        'This browser cannot play words aloud, so pronunciation is not available here.',
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText('This browser cannot play words aloud.')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'US voice' })).toBeNull();
     expect(screen.queryByRole('spinbutton', { name: 'Speed' })).toBeNull();
     // The accent is the account's choice, so it stays.

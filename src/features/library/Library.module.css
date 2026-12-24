@@ -102,3 +102,8 @@
 .page:has(.empty) :is(.toggle, .filters) {
   display: none;
 }
+
+/* Nothing matches the filters: the message has the button that clears them. */
+.page:has(.nothing) .clear {
+  display: none;
+}

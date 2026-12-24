@@ -52,7 +52,7 @@ beforeAll(() => schedulers.ready());
 const STORE = {} as UserStore;
 const MEANING = 'Very careful about every small detail.';
 const NOT_STARTED = 'Could not start the session.';
-const DONE = { name: 'Session done.' };
+const DONE = { name: 'Session done' };
 const RECOGNIZE = 'What does it mean in this sentence?';
 /** Firestore could not reach its server: offline, or not reconnected yet. */
 const unavailable = Object.assign(new Error('Failed to get documents from server.'), {
@@ -191,6 +191,23 @@ const SHOWN = { ignore: '.visually-hidden, script, style' };
 const findShown = (text: string) => screen.findByText(text, SHOWN);
 const shown = (text: string) => screen.queryByText(text, SHOWN);
 
+/** The summary's numbers by their labels, such as `{ Cards: '2', Time: '<1 min' }`. */
+const numbers = () => {
+  const summary = screen.queryByRole('heading', DONE)?.closest('section');
+  const stats = Array.from(summary?.querySelectorAll('dl > div') ?? []);
+  return Object.fromEntries(
+    stats.map((stat) => [
+      stat.querySelector('dt')?.textContent,
+      stat.querySelector('dd')?.textContent,
+    ]),
+  );
+};
+/** What the summary counts: `[cards, remembered]`. */
+const counted = () => {
+  const { Card, Cards = Card, Remembered } = numbers();
+  return [Number(Cards), Number(Remembered)];
+};
+
 /** What the screen's hidden live regions say. */
 const announced = () =>
   Array.from(document.querySelectorAll('.visually-hidden[role="status"]'))
@@ -285,9 +302,9 @@ describe('Practice: a session', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Remembered' }));
 
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('2 cards. You remembered 2.')).toBeTruthy();
-    expect(shown('It took less than a minute.')).toBeTruthy();
-    expect(shown('Forgot this time')).toBeNull();
+    expect(counted()).toEqual([2, 2]);
+    expect(numbers()).toMatchObject({ Time: '<1 min' });
+    expect(screen.queryByRole('region', { name: 'Forgot' })).toBeNull();
 
     const reviews = vi.mocked(recordReview).mock.calls;
     expect(reviews[0]).toEqual([
@@ -339,8 +356,8 @@ describe('Practice: a session', () => {
     const first = await vi.mocked(recordReview).mock.results[0]?.value;
     expect(vi.mocked(recordReview).mock.calls[4]?.[1].card.fsrs).toEqual(first.schedule);
     // A card counts once, by its first grade.
-    expect(shown('5 cards. You remembered 4.')).toBeTruthy();
-    const forgot = screen.getByRole('region', { name: 'Forgot this time' });
+    expect(counted()).toEqual([5, 4]);
+    const forgot = screen.getByRole('region', { name: 'Forgot' });
     expect(forgot.querySelectorAll('li')).toHaveLength(1);
     expect(forgot.textContent).toContain('candid');
   });
@@ -399,7 +416,7 @@ describe('Practice: a session', () => {
 
     // Every card was shown once.
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('4 cards. You remembered 4.')).toBeTruthy();
+    expect(counted()).toEqual([4, 4]);
     expect(grades().map(([id]) => id)).toEqual(['due', 'new', 'fading', 'fresh-in-mind']);
   });
 
@@ -440,8 +457,8 @@ describe('Practice: a session', () => {
     // It builds on the schedule its first grade stored, and counts once.
     const first = await vi.mocked(recordReview).mock.results[0]?.value;
     expect(vi.mocked(recordReview).mock.calls[3]?.[1].card.fsrs).toEqual(first.schedule);
-    expect(shown('3 cards. You remembered 3.')).toBeTruthy();
-    expect(shown('It took 10 minutes.')).toBeTruthy();
+    expect(counted()).toEqual([3, 3]);
+    expect(numbers()).toMatchObject({ Time: '10 min' });
   });
 });
 
@@ -718,7 +735,7 @@ describe('Practice: saving and stopping', () => {
     });
     press('1');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('1 card. You remembered 1.')).toBeTruthy();
+    expect(counted()).toEqual([1, 1]);
     expect(grades()).toEqual([
       ['a', Rating.Remembered],
       ['a', Rating.Forgot],
@@ -817,7 +834,7 @@ describe('Practice: saving and stopping', () => {
     await userEvent.click(button('Stop'));
 
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('1 card. You remembered 1.')).toBeTruthy();
+    expect(counted()).toEqual([1, 1]);
     expect(recordReview).toHaveBeenCalledOnce();
     // One way on: back to Today, where practice starts again whenever the learner wants.
     expect(screen.getByRole('link', { name: 'Done' }).getAttribute('href')).toBe('/');
@@ -840,7 +857,7 @@ describe('Practice: saving and stopping', () => {
 
     press('Escape');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('No cards were counted.')).toBeTruthy();
+    expect(counted()).toEqual([0, 0]);
     expect(recordReview).not.toHaveBeenCalled();
   });
 
@@ -857,10 +874,10 @@ describe('Practice: saving and stopping', () => {
     await recognize('diligent', '2');
     press('Escape');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('1 card. You remembered 1.')).toBeTruthy();
+    expect(counted()).toEqual([1, 1]);
 
     write.settle({ rating: Rating.Remembered, schedule: practiceCard('b').fsrs });
-    expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
+    await vi.waitFor(() => expect(counted()).toEqual([2, 2]));
   });
 
   it('says when a grade that was saving at the stop is not saved', async () => {
@@ -875,7 +892,7 @@ describe('Practice: saving and stopping', () => {
     write.fail(new Error('unavailable'));
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(shown('No cards were counted.')).toBeTruthy();
+    expect(counted()).toEqual([0, 0]);
     consoleError.mockRestore();
   });
 
@@ -903,7 +920,7 @@ describe('Practice: saving and stopping', () => {
     expect(await route('Card 1 of 1')).toBeTruthy();
     await recognize('diligent', '2');
 
-    expect(await findShown('1 card. You remembered 1.')).toBeTruthy();
+    await vi.waitFor(() => expect(counted()).toEqual([1, 1]));
     // The data layer reports a damaged card; the screen does not report it again.
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
@@ -1010,7 +1027,7 @@ describe('Practice: which cards come', () => {
     await vi.waitFor(() => expect(itemReads()[1]).toEqual(ids.slice(10)));
     for (const id of ids.slice(6)) await recognize(`term ${id}`, '2');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('12 cards. You remembered 12.')).toBeTruthy();
+    expect(counted()).toEqual([12, 12]);
   });
 
   it('reads the cards that are not due yet a page at a time', async () => {
@@ -1100,7 +1117,7 @@ describe('Practice: a read that fails during the session', () => {
     await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(2));
     await recognize('term b', '2');
     await recognize('term x', '2');
-    expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+    await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
     expect(consoleError).not.toHaveBeenCalled();
   });
 
@@ -1119,7 +1136,7 @@ describe('Practice: a read that fails during the session', () => {
     await userEvent.click(button('Try again'));
     expect(await route('Card 3')).toBeTruthy();
     await recognize('term x', '2');
-    expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+    await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
   });
 
   it('lets the learner stop there, with the grades so far', async () => {
@@ -1135,7 +1152,7 @@ describe('Practice: a read that fails during the session', () => {
     await userEvent.click(button('Stop'));
 
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(shown('2 cards. You remembered 1.')).toBeTruthy();
+    expect(counted()).toEqual([2, 1]);
   });
 });
 
@@ -1337,7 +1354,7 @@ describe('Practice: states', () => {
       expect(vi.mocked(cardsAhead).mock.calls[2]?.[2]?.after?.id).toBe('c');
       first.settle([page[0] as Card]);
       for (const id of ['a', 'b', 'c']) await recognize(`term ${id}`, '2');
-      expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+      await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
       expect(cardsAhead).toHaveBeenCalledTimes(3);
     });
 

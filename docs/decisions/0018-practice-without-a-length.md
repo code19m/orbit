@@ -19,10 +19,10 @@ The plan did protect two things that matter: new cards did not all come at once,
 ## Decision
 
 - **There is one way to practise.** *Start practice* on Today starts, and practice goes on until the learner stops or every card was shown. The session length, *Practise more* and *Practise ahead* are gone, with the time estimates behind them.
-- **Order takes the place of the length:** due cards, then new ones, then cards that are not due yet, then the new cards over the limit, then learning steps taken early ([learning-model.md §7](../learning-model.md)). Within due cards and cards that are not due yet, the ones closest to being forgotten come first.
+- **Order takes the place of the length:** due cards, then new ones, then cards that are not due yet, then the new cards over the limit, then learning steps taken early ([learning-model.md §7](../learning-model.md)). Within each group of reviews, the cards closest to being forgotten come first.
 - **New cards are paced, not limited.** *New cards at once* (0, 5, 10 or 20) says how many may be in their first learning steps at a time. It uses the stored field of the old per-session limit, `session.newCards`, so nobody has to choose again.
 - **A card comes once in a session**, and so does its sibling group. It comes back only for its learning steps.
-- **Cards are read as the session goes:** their items ten at a time, and cards that are not due yet a hundred at a time.
+- **Cards are read as the session goes:** their items ten at a time, and cards that are not due yet a hundred at a time, soonest due first. So among those, the ones closest to being forgotten come first within each hundred, not across the whole library.
 
 ## Alternatives considered
 

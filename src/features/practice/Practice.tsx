@@ -289,6 +289,14 @@ export function Practice() {
     }
   };
 
+  // Offline, the lists wait for the server, so the start would wait without end. Say so at
+  // once; the start goes on by itself when the connection returns.
+  const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
+  // The way out is Stop, which shows the summary, while a card is on screen or one was graded.
+  // Before that it leads back to Today.
+  const canStop = () =>
+    view() === 'running' || (grades().length > 0 && (view() === 'loading' || view() === 'failed'));
+
   // Escape stops at once, also while typing an answer (screens.md §1); not in a layer above.
   const onEscape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
@@ -296,22 +304,20 @@ export function Practice() {
     event.preventDefault();
     finish();
   };
-  createEffect(
-    () => phase() === 'running',
-    (running) => {
-      if (!running) return;
-      document.addEventListener('keydown', onEscape);
-      return () => document.removeEventListener('keydown', onEscape);
-    },
-  );
+  createEffect(canStop, (listening) => {
+    if (!listening) return;
+    document.addEventListener('keydown', onEscape);
+    return () => document.removeEventListener('keydown', onEscape);
+  });
 
-  // Offline, the lists wait for the server, so the start would wait without end. Say so at
-  // once; the start goes on by itself when the connection returns.
-  const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
-  // Back online, a start that waited or failed starts again, with a few more tries while
-  // Firestore reconnects.
+  // Back online, a read of cards that waited or failed starts again, with a few more tries
+  // while Firestore reconnects. With cards left in the queue, the next card reads more.
+  const waiting = () =>
+    phase() === 'loading' ||
+    phase() === 'failed' ||
+    (phase() === 'running' && queue().length === 0);
   createEffect(
-    () => ({ online: app.online(), waiting: phase() === 'loading' || phase() === 'failed' }),
+    () => ({ online: app.online(), waiting: waiting() }),
     (now, before) => {
       if (now.online && now.waiting && before?.online === false) {
         queueMicrotask(() => void start(RECONNECT_DELAYS));
@@ -338,13 +344,17 @@ export function Practice() {
       </p>
       <Switch>
         <Match when={view() === 'loading'}>
-          <SessionSkeleton />
+          <TopBar>
+            <WayOut canStop={canStop()} onStop={finish} />
+            <div class={styles.route}>
+              <Skeleton height="var(--space-0-5)" />
+            </div>
+          </TopBar>
+          <CardSkeleton />
         </Match>
         <Match when={view() === 'failed'}>
           <TopBar>
-            <Show when={grades().length > 0} fallback={<BackToToday />}>
-              <Stop onClick={finish} />
-            </Show>
+            <WayOut canStop={canStop()} onStop={finish} />
           </TopBar>
           <EmptyState
             icon="alert"
@@ -373,7 +383,7 @@ export function Practice() {
         </Match>
         <Match when={view() === 'running'}>
           <TopBar>
-            <Stop onClick={finish} />
+            <WayOut canStop={canStop()} onStop={finish} />
             <div class={styles.route}>
               {/* Past the due cards the line has no end: one more stop is always ahead. */}
               <RouteLine
@@ -415,41 +425,28 @@ function TopBar(props: { children: JSX.Element }) {
   return <div class={styles.top}>{props.children}</div>;
 }
 
-function Stop(props: { onClick: () => void }) {
+/** Stop, or the link to Today while there is nothing to stop. */
+function WayOut(props: { canStop: boolean; onStop: () => void }) {
   return (
-    <Button
-      variant="ghost"
-      size="small"
-      icon="x"
-      aria-keyshortcuts="Escape"
-      class={styles.exit}
-      onClick={() => props.onClick()}
+    <Show
+      when={props.canStop}
+      fallback={
+        <ButtonLink href="/" variant="ghost" size="small" icon="arrow-left" class={styles.exit}>
+          Today
+        </ButtonLink>
+      }
     >
-      Stop
-    </Button>
-  );
-}
-
-function BackToToday() {
-  return (
-    <ButtonLink href="/" variant="ghost" size="small" icon="arrow-left" class={styles.exit}>
-      Today
-    </ButtonLink>
-  );
-}
-
-/** The session while it starts. The page's live region says so. */
-function SessionSkeleton() {
-  return (
-    <>
-      <TopBar>
-        <BackToToday />
-        <div class={styles.route}>
-          <Skeleton height="var(--space-0-5)" />
-        </div>
-      </TopBar>
-      <CardSkeleton />
-    </>
+      <Button
+        variant="ghost"
+        size="small"
+        icon="x"
+        aria-keyshortcuts="Escape"
+        class={styles.exit}
+        onClick={() => props.onStop()}
+      >
+        Stop
+      </Button>
+    </Show>
   );
 }
 

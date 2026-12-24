@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
-import { cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
+import { type CardsPage, cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
 import { readItems } from '~/data/items';
 import {
   CardUnavailableError,
@@ -30,8 +30,7 @@ vi.mock('~/data/cards', () => ({
   cardsAhead: vi.fn(),
   newCardsAfter: vi.fn(),
   newCardsStream: vi.fn(),
-  // Small pages, so a test can fill them.
-  AHEAD_PAGE: 3,
+  // A small page, so a test can fill it.
   NEW_CARDS_LIMIT: 2,
 }));
 // features/ cannot make a Firestore error, so an error with Firestore's code stands in for one.
@@ -101,6 +100,9 @@ function practiceCard(id: string, change: CardChange = {}): Card {
   };
 }
 
+/** A page of cards, and how the page behind it is read when there is one. */
+const pageOf = (cards: Card[], next?: CardsPage['next']): CardsPage => ({ cards, next });
+
 /** A word whose example sentences do not use it, so it shows only once. */
 const word = (term: string): KindContent => ({ kind: 'vocab', content: { ...VOCAB, term } });
 const meticulous: KindContent = { kind: 'vocab', content: VOCAB };
@@ -117,7 +119,8 @@ interface Start {
 }
 
 function setup(start: Start = {}) {
-  const [due, setDue] = createSignal(start.due ?? []);
+  const [dueCards, setDue] = createSignal(start.due ?? []);
+  const [newDay, setNewDay] = createSignal<Promise<Card[]>>();
   const [fresh, setFresh] = createSignal(start.fresh ?? []);
   const [online, setOnline] = createSignal(start.online ?? true);
   // The device's time moves with `wait`.
@@ -151,6 +154,7 @@ function setup(start: Start = {}) {
       await start.loading;
       return schedulers;
     });
+    const due = createMemo(() => newDay() ?? dueCards());
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
@@ -179,6 +183,8 @@ function setup(start: Start = {}) {
     checkSentence,
     settings,
     unmount,
+    /** Midnight passes: the due cards of the new day are read. */
+    startDay: (cards: Promise<Card[]>) => setNewDay(cards),
     /** Moves the device's time on. */
     wait: (ms: number) => {
       time += ms;
@@ -263,8 +269,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   let reviews = 0;
   vi.mocked(newReviewId).mockImplementation(() => `r${++reviews}`);
-  vi.mocked(cardsAhead).mockResolvedValue([]);
-  vi.mocked(newCardsAfter).mockResolvedValue([]);
+  vi.mocked(cardsAhead).mockResolvedValue(pageOf([]));
+  vi.mocked(newCardsAfter).mockResolvedValue(pageOf([]));
   vi.mocked(newCardsStream).mockReturnValue((next) => {
     next([]);
     return () => {};
@@ -398,7 +404,7 @@ describe('Practice: a session', () => {
       practiceCard('fresh-in-mind', { due: minutes(60 * 24), stability: 90 }),
       practiceCard('fading', { due: minutes(60 * 48), stability: 2 }),
     ];
-    vi.mocked(cardsAhead).mockResolvedValue(ahead);
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf(ahead));
     setup({
       due: [practiceCard('due')],
       fresh: [practiceCard('new', { fresh: true })],
@@ -421,24 +427,18 @@ describe('Practice: a session', () => {
   });
 
   it('starts with cards that are not due yet when nothing else waits', async () => {
-    vi.mocked(cardsAhead).mockResolvedValue([practiceCard('x', { due: minutes(60) })]);
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
     setup({ items: [item('x', word('candid'))] });
 
     expect(await findShown('candid')).toBeTruthy();
     expect(await route('Card 1')).toBeTruthy();
-    // From the server, so the list is whole or the start fails and tries again.
-    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, {
-      topicId: undefined,
-      after: undefined,
-      fromServer: true,
-    });
+    expect(cardsAhead).toHaveBeenCalledExactlyOnceWith(STORE, NOW, { topicId: undefined });
   });
 
   it('brings a new card back when its next learning step is due', async () => {
-    vi.mocked(cardsAhead).mockResolvedValue([
-      practiceCard('x', { due: minutes(60) }),
-      practiceCard('y', { due: minutes(90) }),
-    ]);
+    vi.mocked(cardsAhead).mockResolvedValue(
+      pageOf([practiceCard('x', { due: minutes(60) }), practiceCard('y', { due: minutes(90) })]),
+    );
     const { wait } = setup({
       fresh: [practiceCard('n', { fresh: true })],
       items: [item('n', word('candid')), item('x', word('diligent')), item('y', word('frugal'))],
@@ -1030,30 +1030,64 @@ describe('Practice: which cards come', () => {
     expect(counted()).toEqual([12, 12]);
   });
 
+  it('keeps every card when grades are stored while the next ones are read', async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `c${String(index).padStart(2, '0')}`);
+    setup({
+      due: ids.map((id, index) => practiceCard(id, { due: minutes(-50 + index) })),
+      items: ids.map((id) => item(id, word(`term ${id}`))),
+    });
+    for (const id of ids.slice(0, 5)) await recognize(`term ${id}`, '2');
+
+    // The sixth grade starts the next read, and two more are stored before it answers.
+    const read = deferred<Item[]>();
+    vi.mocked(readItems).mockReturnValueOnce(read.promise);
+    await recognize('term c05', '2');
+    await vi.waitFor(() => expect(itemReads()[1]).toEqual(ids.slice(10)));
+    for (const id of ['c06', 'c07']) await recognize(`term ${id}`, '2');
+    read.settle(ids.slice(10).map((id) => item(id, word(`term ${id}`))));
+
+    for (const id of ids.slice(8)) await recognize(`term ${id}`, '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(grades().map(([id]) => id)).toEqual(ids);
+  });
+
+  it('goes on with the cards of the new day when midnight passes', async () => {
+    const { startDay } = setup({
+      due: [practiceCard('a')],
+      items: [item('a', word('candid')), item('b', word('diligent'))],
+    });
+    await findShown('candid');
+    const today = deferred<Card[]>();
+    startDay(today.promise);
+
+    await recognize('candid', '2');
+    // The session does not end before the new day's cards are known.
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    today.settle([practiceCard('b')]);
+    await recognize('diligent', '2');
+    await vi.waitFor(() => expect(counted()).toEqual([2, 2]));
+  });
+
   it('reads the cards that are not due yet a page at a time', async () => {
     const page = ['a', 'b', 'c'].map((id, index) =>
       practiceCard(id, { due: minutes(60 + index), stability: 3 + index }),
     );
-    const last = practiceCard('d', { due: minutes(90), stability: 9 });
-    vi.mocked(cardsAhead).mockResolvedValueOnce(page).mockResolvedValueOnce([last]);
+    // Every card of the second page is damaged; more cards still follow it.
+    const third = vi.fn(async () => pageOf([practiceCard('d', { due: minutes(90) })]));
+    const second = vi.fn(async () => pageOf([], third));
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf(page, second));
     setup({ items: ['a', 'b', 'c', 'd'].map((id) => item(id, word(`term ${id}`))) });
 
     for (const id of ['a', 'b', 'c', 'd']) await recognize(`term ${id}`, '2');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    // The second page starts after the first one's last card. It is not full, so it is the end.
-    expect(vi.mocked(cardsAhead).mock.calls.map(([, , options]) => options?.after?.id)).toEqual([
-      undefined,
-      'c',
-    ]);
+    for (const read of [cardsAhead, second, third]) expect(read).toHaveBeenCalledOnce();
   });
 
   it('reads more pages of new cards while siblings fill them', async () => {
     const sibling = (id: string) => practiceCard(id, { fresh: true, siblingKey: 'g' });
     const first = [sibling('n1'), sibling('n2')];
-    const second = [sibling('n3'), sibling('n4')];
-    vi.mocked(newCardsAfter)
-      .mockResolvedValueOnce(second)
-      .mockResolvedValueOnce([practiceCard('n5', { fresh: true })]);
+    const third = vi.fn(async () => pageOf([practiceCard('n5', { fresh: true })]));
+    vi.mocked(newCardsAfter).mockResolvedValue(pageOf([sibling('n3'), sibling('n4')], third));
     setup({
       fresh: first,
       items: ['n1', 'n2', 'n3', 'n4', 'n5'].map((id) => item(id, word(`term ${id}`))),
@@ -1061,10 +1095,25 @@ describe('Practice: which cards come', () => {
 
     await findShown('term n1');
     await vi.waitFor(() => expect(itemReads()).toEqual([['n1'], ['n5']]));
-    expect(vi.mocked(newCardsAfter).mock.calls).toEqual([
-      [STORE, first[1], { topicId: undefined, limit: 2 }],
-      [STORE, second[1], { topicId: undefined, limit: 2 }],
-    ]);
+    expect(newCardsAfter).toHaveBeenCalledExactlyOnceWith(STORE, first[1], { topicId: undefined });
+    expect(third).toHaveBeenCalledOnce();
+  });
+
+  it('goes on without new cards when four more pages hold only siblings', async () => {
+    const sibling = (id: string) => practiceCard(id, { fresh: true, siblingKey: 'g' });
+    // Every page leads to another one like it.
+    const more = vi.fn(async () => pageOf([sibling('n3')], more));
+    vi.mocked(newCardsAfter).mockImplementation(more);
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    setup({
+      fresh: [sibling('n1'), sibling('n2')],
+      items: ['n1', 'x'].map((id) => item(id, word(`term ${id}`))),
+    });
+
+    await recognize('term n1', '2');
+    await recognize('term x', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(more).toHaveBeenCalledTimes(4);
   });
 
   it('shows no new cards, and reads none, when they are turned off', async () => {
@@ -1109,7 +1158,7 @@ describe('Practice: a read that fails during the session', () => {
   it('does not disturb the learner while cards are left; the next card tries again', async () => {
     vi.mocked(cardsAhead)
       .mockRejectedValueOnce(unavailable)
-      .mockResolvedValue([practiceCard('x', { due: minutes(60) })]);
+      .mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
     start();
 
     await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
@@ -1132,7 +1181,7 @@ describe('Practice: a read that fails during the session', () => {
     expect(announced()).toContain('Could not load the next card.');
     expect(consoleError).toHaveBeenCalledWith('Orbit:', failure);
 
-    vi.mocked(cardsAhead).mockResolvedValue([practiceCard('x', { due: minutes(60) })]);
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
     await userEvent.click(button('Try again'));
     expect(await route('Card 3')).toBeTruthy();
     await recognize('term x', '2');
@@ -1153,6 +1202,54 @@ describe('Practice: a read that fails during the session', () => {
 
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(counted()).toEqual([2, 1]);
+  });
+
+  it('stops on Escape there', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
+    start();
+
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await findShown('Could not load the next card.');
+    press('Escape');
+    await vi.waitFor(() => expect(counted()).toEqual([2, 2]));
+  });
+
+  it('keeps Stop and Escape while it tries again', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
+    start();
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await findShown('Could not load the next card.');
+
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
+    await userEvent.click(button('Try again'));
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    // A link to Today would leave without the summary.
+    expect(button('Stop')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Today' })).toBeNull();
+    press('Escape');
+    await vi.waitFor(() => expect(counted()).toEqual([2, 2]));
+  });
+
+  it('reads again when the connection returns and no card is left', async () => {
+    const lost = deferred<CardsPage>();
+    vi.mocked(cardsAhead)
+      .mockReturnValueOnce(lost.promise)
+      .mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    const { setOnline } = start();
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+
+    // A short drop: the read that ran through it fails only after the connection is back.
+    setOnline(false);
+    flush();
+    setOnline(true);
+    await findShown('term x');
+    lost.fail(unavailable);
+    await recognize('term x', '2');
+    await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
   });
 });
 
@@ -1334,11 +1431,11 @@ describe('Practice: states', () => {
       const page = ['a', 'b', 'c'].map((id, index) =>
         practiceCard(id, { due: minutes(60 + index), stability: 3 + index }),
       );
-      const first = deferred<Card[]>();
+      const first = deferred<CardsPage>();
+      const second = vi.fn(async () => pageOf([]));
       vi.mocked(cardsAhead)
         .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce(page)
-        .mockResolvedValueOnce([]);
+        .mockResolvedValueOnce(pageOf(page, second));
       const { setOnline } = setup({
         items: ['a', 'b', 'c'].map((id) => item(id, word(`term ${id}`))),
       });
@@ -1348,14 +1445,15 @@ describe('Practice: states', () => {
       flush();
       setOnline(true);
       await findShown('term a');
-      // The replaced start's read answers late, with fewer cards. The next page still starts
-      // after the last card of the full one.
-      await waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(3));
-      expect(vi.mocked(cardsAhead).mock.calls[2]?.[2]?.after?.id).toBe('c');
-      first.settle([page[0] as Card]);
+      await waitFor(() => expect(second).toHaveBeenCalledOnce());
+      // The replaced start's read answers late, as if more cards followed: nobody listens.
+      const late = vi.fn(async () => pageOf([]));
+      first.settle(pageOf([page[0] as Card], late));
       for (const id of ['a', 'b', 'c']) await recognize(`term ${id}`, '2');
       await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
-      expect(cardsAhead).toHaveBeenCalledTimes(3);
+      expect(cardsAhead).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledOnce();
+      expect(late).not.toHaveBeenCalled();
     });
 
     it('leaves no try waiting after a newer start, or after leaving the screen', async () => {

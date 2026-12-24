@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
-import { cardsAhead, newCardsStream } from '~/data/cards';
+import { type CardsPage, cardsAhead, newCardsStream } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
@@ -31,6 +31,9 @@ const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const NETWORKING: Topic = { id: 'list-net', name: 'Networking' };
+
+/** A page of cards ahead, with no page behind it. */
+const pageOf = (...cards: Card[]): CardsPage => ({ cards, next: undefined });
 
 function inboxItem(id: string, draft: Partial<Item['draft']>) {
   return { id, text: id, draft: { ...NEW_DRAFT, ...draft } } as Item;
@@ -107,7 +110,7 @@ const counts = () =>
   );
 
 beforeEach(() => {
-  vi.mocked(cardsAhead).mockResolvedValue([]);
+  vi.mocked(cardsAhead).mockResolvedValue(pageOf());
   vi.mocked(newCardsStream).mockReturnValue((next) => {
     next([]);
     return () => {};
@@ -170,7 +173,9 @@ describe('Today: the session card', () => {
 
   it('starts practice at any time, also when no card is due or new', async () => {
     vi.mocked(cardsAhead).mockImplementation(async (_store, _now, options) =>
-      options?.topicId === NETWORKING.id ? [] : [card('later', { due: minutes(60 * 24) })],
+      options?.topicId === NETWORKING.id
+        ? pageOf()
+        : pageOf(card('later', { due: minutes(60 * 24) })),
     );
     const { history } = setup({ topics: [NETWORKING] });
 
@@ -205,6 +210,69 @@ describe('Today: the session card', () => {
     flush();
     await vi.waitFor(() => expect(counts()).toEqual(['Due 2', 'New 0']));
     expect(screen.queryByRole('group', { name: 'Topic' })).toBeNull();
+  });
+
+  it('leaves the rest of the screen usable while it looks for a card to practise', async () => {
+    let answer: (page: CardsPage) => void = () => {};
+    vi.mocked(cardsAhead).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { history } = setup();
+
+    await userEvent.type(await findField(), 'ubiquitous');
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', false);
+    expect(start()).toBeNull();
+    press('s');
+    expect(history.get()).toBe('/');
+
+    answer(pageOf(card('later', { due: minutes(60 * 24) })));
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(field()).toHaveProperty('value', 'ubiquitous');
+  });
+
+  it('marks a chosen topic at once, and S practises it while its cards still load', async () => {
+    const { history } = setup({ due: [card('a')], topics: [NETWORKING] });
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 1', 'New 0']));
+
+    // The topic's own new cards take a moment.
+    vi.mocked(newCardsStream).mockReturnValue(() => () => {});
+    const chip = screen.getByRole('button', { name: 'Networking' });
+    await userEvent.click(chip);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    // Never the numbers of the topic before.
+    expect(counts()).toEqual(['Due ', 'New ']);
+    press('s');
+    await vi.waitFor(() => expect(history.get()).toBe('/practice?topic=list-net'));
+  });
+
+  it('starts practice when the one card it read is damaged, as others may follow', async () => {
+    vi.mocked(cardsAhead).mockResolvedValue({ cards: [], next: async () => pageOf() });
+    setup();
+
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+  });
+
+  it('never says there are no cards when it could not look, and looks again online', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(new Error('offline'));
+    const { setOnline } = setup({ topics: [NETWORKING] });
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+
+    setOnline(false);
+    flush();
+    await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf());
+    setOnline(true);
+    expect(await screen.findByText('No cards in this topic yet.')).toBeTruthy();
+    // An answer stands when the connection drops: it is read again only once it returns.
+    setOnline(false);
+    flush();
+    expect(screen.getByText('No cards in this topic yet.')).toBeTruthy();
+    expect(cardsAhead).toHaveBeenCalledTimes(3);
   });
 
   it('reads no card to know whether practice can start while one is listed', async () => {

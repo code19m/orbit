@@ -1,17 +1,17 @@
 import {
   documentId,
-  getDocs,
   getDocsFromServer,
   limit,
   orderBy,
+  type Query,
   type QueryConstraint,
+  type QueryStartAtConstraint,
   query,
   startAfter,
   where,
 } from 'firebase/firestore';
 import { NEW_CARD_LIMITS } from '~/domain/settings';
-import { readDoc } from './convert';
-import { queryStream, type Source } from './live';
+import { parseDocs, queryStream, type Source } from './live';
 import { type Card, parseCard } from './schemas';
 import { cardsRef, type UserStore } from './store';
 
@@ -84,54 +84,66 @@ export function newCardsStream(store: UserStore, topicId?: string): Source<Card[
   );
 }
 
+/** A page of cards, read once and not followed. */
+export interface CardsPage {
+  /** Its cards, in the order asked for. A damaged one is left out. */
+  cards: Card[];
+  /** Reads the page behind this one; undefined when this is the last. */
+  next: (() => Promise<CardsPage>) | undefined;
+}
+
 /**
- * The next new cards after `after`, in the order and with the filters of
- * {@link newCardsStream}. Read once, not followed: practice calls it when the first page is
- * full and holds no card it can show.
+ * Reads at most `max` of `cards`, from the first one or from `start`. A damaged document counts
+ * as read, so a page that lost cards to it still leads to the next one. From the server:
+ * offline, the cache may hold only some of the cards, so the read fails instead of answering
+ * with a partial page.
  */
-export async function newCardsAfter(
+async function readPage(
+  cards: Query,
+  max: number,
+  start?: QueryStartAtConstraint,
+): Promise<CardsPage> {
+  const { docs } = await getDocsFromServer(query(cards, ...(start ? [start] : []), limit(max)));
+  const last = docs.length < max ? undefined : docs.at(-1);
+  return {
+    cards: parseDocs(docs, parseCard),
+    next: last && (() => readPage(cards, max, startAfter(last))),
+  };
+}
+
+/**
+ * The new cards after `after`, in the order and with the filters of {@link newCardsStream}.
+ * Practice reads them when the first page is full and holds no card it can show.
+ */
+export function newCardsAfter(
   store: UserStore,
   after: Card,
-  options: { topicId?: string | undefined; limit: number },
-): Promise<Card[]> {
-  const snapshot = await getDocs(
-    query(
-      cardsRef(store),
-      ...newCards(options.topicId),
-      startAfter(after.createdAt, after.id),
-      limit(options.limit),
-    ),
-  );
-  return snapshot.docs.flatMap((doc) => readDoc(doc, parseCard) ?? []);
+  options: { topicId?: string | undefined; max?: number } = {},
+): Promise<CardsPage> {
+  const { topicId, max = NEW_CARDS_LIMIT } = options;
+  const cards = query(cardsRef(store), ...newCards(topicId));
+  return readPage(cards, max, startAfter(after.createdAt, after.id));
 }
 
 /**
  * How many cards that are not due yet practice reads at once, soonest due first. Within a
  * page, the cards closest to being forgotten come first.
  */
-export const AHEAD_PAGE = 100;
+const AHEAD_PAGE = 100;
 
 /**
- * A page of cards that are not due yet, soonest first; only a topic's own with `topicId`, and
- * the page behind the card `after`. Read once, not followed. Practice goes on with them once no
- * due or new card is left. Today asks for one card (`max: 1`) to know whether there is
- * anything to practise. A session reads `fromServer`: offline, the cache may hold only some of
- * the cards, so the read fails instead of answering with a partial list.
+ * Cards that are not due yet, soonest first; only a topic's own with `topicId`. Practice goes
+ * on with them once no due or new card is left. Today asks for one card (`max: 1`) to know
+ * whether there is anything to practise.
  */
-export async function cardsAhead(
+export function cardsAhead(
   store: UserStore,
   now: Date,
-  options: {
-    topicId?: string | undefined;
-    after?: Card | undefined;
-    max?: number;
-    fromServer?: boolean;
-  } = {},
-): Promise<Card[]> {
-  const { topicId, after, max = AHEAD_PAGE, fromServer = false } = options;
+  options: { topicId?: string | undefined; max?: number } = {},
+): Promise<CardsPage> {
+  const { topicId, max = AHEAD_PAGE } = options;
   const topic = topicId === undefined ? [] : [where('topicIds', 'array-contains', topicId)];
-  const read = fromServer ? getDocsFromServer : getDocs;
-  const snapshot = await read(
+  return readPage(
     query(
       cardsRef(store),
       where('suspended', '==', false),
@@ -140,11 +152,9 @@ export async function cardsAhead(
       orderBy('fsrs.dueAt'),
       // Cards can share a due time; the id orders them, so a page can start after any card.
       orderBy(documentId()),
-      ...(after === undefined ? [] : [startAfter(after.fsrs.dueAt, after.id)]),
-      limit(max),
     ),
+    max,
   );
-  return snapshot.docs.flatMap((doc) => readDoc(doc, parseCard) ?? []);
 }
 
 /**

@@ -481,6 +481,8 @@ function ItemScreen(props: { id: string }) {
       // The revision on screen: approval is refused if the stored draft has moved on since.
       revision: item.draft.revision,
     };
+    // Read now, as the learner may leave this screen while the approval is saved.
+    const related = relatedTerms(check.card).map((term) => ({ id: newItemId(app.store), term }));
     setLeaving(true);
     const done = await attempt('approve', async () => {
       const schedulers = await resolve(() => app.practice.schedulers());
@@ -498,7 +500,6 @@ function ItemScreen(props: { id: string }) {
       return;
     }
     leave(before, item.id);
-    const related = relatedTerms(check.card).map((term) => ({ id: newItemId(app.store), term }));
     if (related.length > 0) void addRelated(item, related);
   };
 

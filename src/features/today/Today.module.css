@@ -49,6 +49,11 @@
   opacity: var(--opacity-disabled);
 }
 
+/* The button's corners, over the placeholder's own. */
+.start > .actionSkeleton {
+  border-radius: var(--radius-lg);
+}
+
 @media (min-width: 40rem) {
   .start {
     flex-direction: row;
@@ -57,7 +62,8 @@
     margin-top: var(--space-2);
   }
 
-  .action {
+  .action,
+  .actionSkeleton {
     flex: 0 1 var(--width-action);
   }
 }

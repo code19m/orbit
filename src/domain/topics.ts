@@ -26,12 +26,15 @@ export function isListedTopic(topicId: string): boolean {
   return topicId === ENGLISH.id || topicId.startsWith(LISTED_PREFIX);
 }
 
+/** The kinds that teach English. */
+export const ENGLISH_KINDS: readonly ItemKind[] = ['vocab', 'grammar'];
+
 /**
  * The topics an item gets. Words and grammar rules are English and nothing else; a study
  * question gets the topics chosen for it, which can be none.
  */
 export function topicIdsFor(kind: ItemKind, chosen: readonly string[]): string[] {
-  return kind === 'question' ? [...chosen] : [ENGLISH.id];
+  return ENGLISH_KINDS.includes(kind) ? [ENGLISH.id] : [...chosen];
 }
 
 /** The topics to filter by. With only one on the list there is nothing to choose between. */

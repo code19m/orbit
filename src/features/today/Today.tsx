@@ -80,10 +80,16 @@ function PracticePanel() {
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them: without one there, a single card is read to know.
   const noneListed = createMemo(() => order().length === 0);
+  // Goes up when the connection returns, so a read that failed without it is tried again.
+  const connections = createMemo<number>((count = 0) => (app.online() ? count + 1 : count));
   const startable = createMemo((): boolean | Promise<boolean> => {
     if (!noneListed()) return true;
+    connections();
     return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
-      (cards) => cards.length > 0,
+      // The card is left out when it is damaged, but others may follow it.
+      ({ cards, next }) => cards.length > 0 || next !== undefined,
+      // Not known, such as offline: practice can be tried, and says there what is wrong.
+      () => true,
     );
   });
   // New cards wait, but the learner turned them off.
@@ -137,8 +143,9 @@ function PracticePanel() {
         </ChipRow>
       </Show>
 
-      <div class={styles.start} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
-        <Loading fallback={<StartSkeleton />}>
+      {/* Another topic shows its own numbers, or that they load, never the last topic's. */}
+      <Loading on={topicId()} fallback={<StartSkeleton />}>
+        <div class={styles.start} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
           <Show
             when={startable()}
             fallback={<NoCards inTopic={topicId() !== undefined} newCardsOff={newCardsOff()} />}
@@ -151,19 +158,22 @@ function PracticePanel() {
               Start practice
             </Button>
           </Show>
-        </Loading>
-      </div>
+        </div>
+      </Loading>
     </Panel>
   );
 }
 
-/** The numbers and the button on their way, in their shape. */
+/** The numbers and the button while they load, in their shape, so that nothing moves. */
 function StartSkeleton() {
   return (
-    <>
-      <Skeleton width="var(--width-phrase)" height="var(--size-button)" />
-      <Skeleton height="var(--size-button)" class={styles.action} />
-    </>
+    <div class={styles.start} aria-hidden="true">
+      <Stats>
+        <Stat label="Due" />
+        <Stat label="New" />
+      </Stats>
+      <Skeleton height="var(--size-button)" class={styles.actionSkeleton} />
+    </div>
   );
 }
 

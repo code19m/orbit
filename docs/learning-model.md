@@ -121,12 +121,12 @@ Some exercises grade themselves:
 | Exercise | Graded by | Rule |
 |---|---|---|
 | Fill the gap (typed) | The client | Matches the answer or an accepted alternative after normalisation (case, whitespace, punctuation, curly quotes and apostrophes). One typo is allowed inside one word of 5+ letters and is shown as "Accepted, check the spelling". A known look-alike is never a typo: a word from the card's word family or its common mistakes, such as *affect* for *effect*. |
-| Use it in a sentence | The AI (online only) | `correct` or `minor issue` → Remembered; `wrong` → Forgot. The correction is always shown. |
+| Use it in a sentence | The AI (needs a connection) | `correct` or `minor issue` → Remembered; `wrong` → Forgot. The correction is always shown. |
 | Everything else | The learner | Two buttons. |
 
 **Feedback is always shown** after an answer. Retrieval without feedback lets errors persist (Butler & Roediger, 2008).
 
-**A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, the card is skipped with a short notice, and the summary does not count it. A grade saved again after a lost answer is stored once, with the rating it was stored with first.
+**A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, a short notice says so, and the summary does not count it. A grade counts from the moment the learner gave it, also when it is saved later, such as after the connection was gone. It is stored once, however often it is sent.
 
 ## 7. Practice
 
@@ -160,6 +160,8 @@ These rules hold in every session:
 - **Siblings:** at most one card of a sibling group (§3). The others are not rescheduled.
 - **Interleave:** neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the order above is kept. A card passed over twice is taken next, so no card drifts far from its place. Mixing types helps learning (Rohrer & Taylor, 2007).
 - **Forgot:** the card comes back after at least three other cards, following FSRS short-term steps.
+- **The first card** is the first one whose content this device keeps, if it comes for the same reason as the card the order puts first. So a session opens at once, and due cards still come before new ones.
+- **Without a connection,** practice goes on with the cards whose content this device keeps, in the same order. It then stops before the last two groups: they come only when no other card is left, which the device cannot know.
 - **The end:** the learner stops at any card, or every card was shown. Then the summary appears. Nothing is lost: a card that was not graded stays as it was.
 
 ## 8. Exercises grow with memory strength
@@ -169,7 +171,7 @@ The exercise for a card depends on its current stability S:
 | Card | S < 7 days | 7 ≤ S < 30 days | S ≥ 30 days |
 |---|---|---|---|
 | Vocab `recognize` | See the word **in a sentence** → recall the meaning | Same, with a different example each time | Same |
-| Vocab `recall` (Master) | See the definition and translation → recall the word | **Fill the gap** (typed) | **Use it in a sentence** (AI-checked; falls back to fill the gap if the check fails) |
+| Vocab `recall` (Master) | See the definition and translation → recall the word | **Fill the gap** (typed) | **Use it in a sentence** (AI-checked; fill the gap instead when the check fails or there is no connection) |
 | Grammar `apply` | Practice prompt → answer → check | Same, a different prompt each time | Same |
 | Question `answer` | Question → answer from memory → check against the key points | Same | Same |
 

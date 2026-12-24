@@ -1,6 +1,6 @@
 # 0016. Keep the first grade when two devices grade the same card
 
-- Status: Accepted
+- Status: Accepted. Amended by [0020](0020-keep-what-the-learner-waits-for.md)
 - Date: 2026-12-05
 
 ## Context

@@ -73,7 +73,7 @@ export default defineConfig({
         },
       },
       workbox: {
-        // Precache the app only. Orbit is online-only and caches no data (ADR 0008).
+        // Precache the app only. What a device keeps of the data is not here (ADR 0020).
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         navigateFallback: '/index.html',
         // Firebase Hosting serves the auth handler under /__/; the service worker must not answer it.

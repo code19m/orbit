@@ -265,7 +265,8 @@ AI Logic does not check Orbit's list of allowed accounts. Anyone who signs in on
 
 1. In the Firebase console, open **Security** > **App Check**, and the **Apps** tab.
 2. Choose your web app, choose **reCAPTCHA Enterprise**, and paste the same key ID.
-3. Keep the other settings as they are, and click **Save**. On the Spark plan, the risk threshold can only be 0.1, 0.3, 0.5, 0.7 or 0.9; the default, 0.5, is fine.
+3. Set the token's **time to live** (TTL) to 7 days. The default is 1 hour. A device keeps its token, and Google has to check the browser again only when that token is too old, which slows the start of Orbit. With 7 days, a device you use every few days gets its next token in the background and never waits for it. The price: a stolen token works for longer too. Your data stays safe, as only accounts with access can read it, and AI requests use single-use tokens of their own. ([App Check with reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider))
+4. Keep the other settings as they are, and click **Save**. On the Spark plan, the risk threshold can only be 0.1, 0.3, 0.5, 0.7 or 0.9; the default, 0.5, is fine.
 
 ### Enforce App Check
 
@@ -506,13 +507,13 @@ When something fails, open the browser's developer tools and read the console. O
 | "Could not sign in. Try again in a moment." | Google sign-in is off, the address is not an authorized domain, or the API key does not allow this website | Check [step 3](#3-sign-in-with-google) and [step 7](#7-restrict-the-api-key). Open Orbit at `https://<site-id>.web.app` |
 | Google's page shows "Error 400: redirect_uri_mismatch" | The OAuth client does not list `https://<site-id>.web.app/__/auth/handler` | Add it ([step 3](#use-the-hosting-domain-as-the-auth-domain)). A change can take from 5 minutes to a few hours |
 | "Could not sign in. Check your connection and try again." | The browser could not reach Google | Check your connection, then try again |
-| "Orbit could not start." | Orbit could not read the account's access: no connection, or no Firestore database | Check your connection. Check that the database exists ([step 4](#4-the-database)) |
-| "This screen could not be shown." | Often an index that is missing or still building, just after a deploy | Run `pnpm exec firebase deploy --only firestore`, wait until the **Indexes** tab shows the indexes are ready, then click **Try again** |
+| "Orbit could not start." | Orbit could not read the account's access, often because there is no Firestore database | Check that the database exists ([step 4](#4-the-database)) |
+| "Could not open this screen." or "Could not load the Library." | Often an index that is missing or still building, just after a deploy | Run `pnpm exec firebase deploy --only firestore`, wait until the **Indexes** tab shows the indexes are ready, then click **Try again** |
 | "The AI could not answer. Try again later." | App Check refused the request, AI Logic is not set up, the API key does not allow the Firebase AI Logic API, or Gemini refused the request | Check [steps 5 to 7](#5-the-ai), then [step 9](#9-check-the-ai-once) |
 | "The AI has reached its limit for now. Try again in a few minutes." | The per-person limit (20 a minute), or the Gemini free tier for the day, is used up | Wait. Daily limits reset at midnight Pacific time. See [What it costs](#what-it-costs) |
 | "Could not reach the AI. Check your connection." | The request did not reach Google | Check your connection |
 | "The AI is busy. Try again later." | Google's server had a problem, or did not answer within 60 seconds | Try again later |
-| "No connection. Orbit will continue when you are back online." | The device is offline. Orbit needs the internet ([ADR 0008](decisions/0008-online-only.md)) | It goes away by itself when the connection returns |
+| "No connection" | The device is offline, or the server cannot be reached. You can still capture, approve and practise the cards on this device ([ADR 0020](decisions/0020-keep-what-the-learner-waits-for.md)); the rest needs the internet | It goes away by itself when the connection returns, and Orbit then saves what waits |
 
 ### Problems while deploying
 
@@ -539,4 +540,4 @@ After that, App Check most likely cannot give out new tokens. Firestore, which e
 1. In the Firebase console, open **Security** > **App Check** > **APIs**, open the **Cloud Firestore** row, and choose **Unenforce**. Within about 15 minutes, Orbit works again for you. The security rules and the allowlist still protect your data: only accounts with an `access` document can read or write it. The AI most likely keeps failing until the 1st.
 2. On the 1st of the next month, when reCAPTCHA works again, **Enforce** Cloud Firestore again, as in [step 6](#enforce-app-check).
 
-Keep replay protection on: Firebase recommends it, and without it a copied token could send many AI requests. To use fewer assessments in normal use, you can make App Check tokens last longer: in **Security** > **App Check** > **Apps**, your web app's reCAPTCHA Enterprise settings have a **time to live** (TTL), from 30 minutes to 7 days; the default is 1 hour. The app gets a new token at about half the TTL, so a longer TTL means fewer refreshes, but a stolen token also works for longer. A longer TTL does not change what AI requests use. ([App Check with reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider))
+Keep replay protection on: Firebase recommends it, and without it a copied token could send many AI requests. A long token **time to live** ([step 6](#register-the-web-app-with-app-check)) also uses fewer assessments in normal use, as the app gets a new token at about half of it. It does not change what AI requests use. ([App Check with reCAPTCHA Enterprise](https://firebase.google.com/docs/app-check/web/recaptcha-enterprise-provider))

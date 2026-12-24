@@ -353,7 +353,7 @@ The bar of actions at the bottom of a screen, such as Approve or the grade butto
 
 ### Banner and empty state
 
-- **Banner:** a calm full-width notice (update ready, no connection). It slides in and stays until resolved.
+- **Banner:** a calm notice (update ready, no connection): an icon, one short sentence, and at the end of the line a short value or one action. On phones it is a strip under the header, as wide as the screen. From tablets up it stands in the page with rounded corners, as wide as the content; in Practice, as wide as the card. It slides in and stays until resolved.
 - **Empty state:** a tile with the icon of what the screen is about (an alert when something failed), a short title, one sentence and one action, centred in its column at the top of its room. Never apologetic, never guilt.
 
 ### Shimmer and skeleton

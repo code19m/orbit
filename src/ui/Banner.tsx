@@ -13,7 +13,7 @@ export interface BannerProps {
 }
 
 /**
- * A quiet, full-width notice under the header: "No connection", "A new version is ready".
+ * A quiet notice above the content, as wide as it: "No connection", "A new version is ready".
  * Its text is a polite status region; it never steals focus.
  */
 export function Banner(props: BannerProps) {

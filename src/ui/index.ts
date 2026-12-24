@@ -26,4 +26,4 @@ export { Switch } from './Switch';
 export { Tag } from './Tag';
 export { TextField, type TextFieldProps } from './TextField';
 export { Tile, type TileProps } from './Tile';
-export { clearToasts, dismissToast, showToast, ToastRegion } from './Toast';
+export { clearToasts, dismissToast, showToast, type ToastOptions, ToastRegion } from './Toast';

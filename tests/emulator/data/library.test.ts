@@ -1,17 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { itemsCardsStream } from '~/data/cards';
-import {
-  approveItem,
-  archiveItem,
-  captureItem,
-  discardItem,
-  itemStream,
-  libraryStream,
-} from '~/data/items';
+import { approveItem, archiveItem, discardItem, itemStream, libraryStream } from '~/data/items';
 import type { VocabContent } from '~/domain/content';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, card, NOW, vocabContent } from '../fixtures';
-import { nextValue, useStore } from './store';
+import { captureNew, nextValue, useStore } from './store';
 
 const { store, schedulers, seed } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -31,7 +24,7 @@ async function seedItems(count: number, change: Record<string, unknown> = {}, pr
 }
 
 async function approvedItem(text: string, at: Date) {
-  const id = await captureItem(store(), { text, source: 'text' }, at);
+  const id = await captureNew(store(), { text, source: 'text' }, at);
   const approval = {
     approved: { kind: 'vocab' as const, content: vocabContent() as VocabContent },
     level: 'master' as const,
@@ -106,7 +99,7 @@ describe('Library pages', () => {
   });
 
   it('lists a discarded Inbox item with the archived ones', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     await discardItem(store(), id, later(1));
     const archived = await nextValue(libraryStream(store(), 'archived', 30));
     expect(ids(archived.items)).toEqual([id]);

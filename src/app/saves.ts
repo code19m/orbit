@@ -1,25 +1,23 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from 'solid-js';
 import { type Action, laneOf, parseEntry, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
-import { capturedItem, DraftChangedError, NotInInboxError, relatedItems } from '~/data/items';
+import { capturedItem, NotInInboxError, relatedItems } from '~/data/items';
 import type { Source } from '~/data/live';
 import { createOutbox, type Entry } from '~/data/outbox';
-import { ReviewedElsewhereError } from '~/data/reviews';
 import type { Card, Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
-import { quoted, UNDO_FAILED } from '~/features/common';
 import type { DeviceStore } from '~/platform';
-import { showToast } from '~/ui';
+import { createRefusals, type RefusalsInput } from './refusals';
 
-export interface SavesInput {
+export interface SavesInput extends Pick<RefusalsInput, 'openInbox'> {
   store: UserStore;
   device: DeviceStore;
   now: () => Date;
   online: Accessor<boolean>;
   schedulers: () => Promise<Schedulers>;
-  /** Opens an item of the Inbox. */
-  openItem: (itemId: string) => void;
+  /** Resolves once the session has a valid token, which every save needs. */
+  validToken: () => Promise<void>;
 }
 
 /**
@@ -32,8 +30,17 @@ export interface Saves {
   save: (action: Action, at?: Date) => Promise<boolean>;
   /** How many actions the server does not have yet. */
   unsaved: Accessor<number>;
-  /** Waits until everything is saved, at most `ms`; resolves to how many actions are not. */
+  /** Whether the server has not taken one of them for a while. */
+  failing: Accessor<boolean>;
+  /**
+   * Waits until everything on this device is saved, also from other tabs, at most `ms`.
+   * Resolves to how many actions are not.
+   */
   settled: (ms: number) => Promise<number>;
+  /** Resolves once the server has what was done to an item: to false when it was refused. */
+  sent: (itemId: string) => Promise<boolean>;
+  /** Removes the actions that are not saved: the learner gave them up. */
+  drop: () => Promise<void>;
   /** The items in the Inbox, oldest first. */
   inbox: ListChange<Item>;
   /** Practised cards; one graded here is among them, whenever it is due. */
@@ -58,96 +65,61 @@ export function createSaves(input: SavesInput): Saves {
   /** The lists on screen: each hears what was saved, then that something changed. */
   const lists = new Set<{ saved: (entry: Entry<Action>) => void; show: () => void }>();
   const [unsaved, setUnsaved] = createSignal(0);
+  const [failing, setFailing] = createSignal(false);
 
-  const outbox = createOutbox<Action>({
+  /** The server has this, whatever its lists still say. */
+  const known = (entry: Entry<Action>) => {
+    for (const list of lists) list.saved(entry);
+  };
+  /** The server says that this item is not in the Inbox. */
+  const leftInbox = (entry: Entry<Action>, itemId: string) =>
+    known({ ...entry, action: { kind: 'discard', itemId, title: '' } });
+
+  const outbox = createOutbox<Action, readonly string[]>({
     device: input.device,
-    prefix: `${input.store.uid}/outbox/`,
+    uid: input.store.uid,
     parse: parseEntry,
     lane: laneOf,
-    send: (entry, again) => sendAction(input.store, entry, again, input.schedulers),
-    saved(entry) {
+    async send(entry) {
+      await input.validToken();
+      return sendAction(input.store, entry, input.schedulers);
+    },
+    saved(entry, left) {
       const { action, at } = entry;
-      const related = action.kind === 'approve' ? action.related : [];
-      if (action.kind !== 'approve' || related.length === 0) {
-        for (const list of lists) list.saved(entry);
-        return;
+      if (action.kind === 'approve' && action.related.length > 0) {
+        // The related words are not saved yet: from here on they are an action of their own.
+        known({ ...entry, action: { ...action, related: [] } });
+        const parent = { id: action.itemId, siblingKey: action.siblingKey };
+        void outbox.add({ kind: 'related', parent, related: action.related }, at);
+      } else {
+        known(entry);
+        for (const itemId of left) leftInbox(entry, itemId);
       }
-      // The related words are not saved yet: from here on they are an action of their own.
-      const approved = { ...entry, action: { ...action, related: [] } };
-      for (const list of lists) list.saved(approved);
-      const parent = { id: action.itemId, siblingKey: action.siblingKey };
-      void outbox.add({ kind: 'related', parent, related }, at);
     },
     refused(entry, error) {
       console.error('Orbit:', error);
-      explain(entry.action, error);
+      if (error instanceof NotInInboxError) leftInbox(entry, laneOf(entry.action));
+      refusals.add(entry, error);
     },
     changed() {
       setUnsaved(outbox.waiting().length);
+      setFailing(outbox.failing());
       for (const list of lists) list.show();
     },
     now: input.now,
   });
+  const refusals = createRefusals({
+    again: (entries) => {
+      for (const { action, at } of entries) void outbox.add(action, at);
+    },
+    openInbox: input.openInbox,
+  });
+  onCleanup(refusals.stop);
   void outbox.resume();
   createEffect(input.online, (online) => {
     if (online) outbox.retry();
   });
   onCleanup(outbox.stop);
-
-  // A card practised on two devices without a connection keeps the grade that arrives first.
-  // After such a session many are refused at once: one toast counts them.
-  let elsewhere: string[] = [];
-  let telling: ReturnType<typeof setTimeout> | undefined;
-  const practisedElsewhere = (title: string) => {
-    elsewhere.push(title);
-    clearTimeout(telling);
-    telling = setTimeout(() => {
-      const count = elsewhere.length;
-      elsewhere = [];
-      showToast({
-        message:
-          count === 1
-            ? `${quoted(title)} was practised on another device.`
-            : `${count} cards were practised on another device.`,
-      });
-    }, TOGETHER_MS);
-  };
-  onCleanup(() => clearTimeout(telling));
-
-  /** Says what was not saved, and offers the way on. */
-  const explain = (action: Action, error: unknown) => {
-    const again = { label: 'Try again', onAction: () => void outbox.add(action) };
-    switch (action.kind) {
-      case 'capture':
-        showToast({ message: notSaved(action.capture.text), action: again });
-        return;
-      case 'related':
-        showToast({ message: 'Could not add the related words to your Inbox.', action: again });
-        return;
-      case 'uncapture':
-        showToast({ message: UNDO_FAILED });
-        return;
-      case 'restore':
-        showToast({ message: 'Could not undo. You can restore the item in the Library.' });
-        return;
-      case 'grade':
-        if (error instanceof ReviewedElsewhereError) practisedElsewhere(action.title);
-        else showToast({ message: notSaved(action.title) });
-        return;
-      case 'approve':
-      case 'discard':
-        if (error instanceof NotInInboxError) {
-          showToast({ message: `${quoted(action.title)} was handled on another device.` });
-        } else if (error instanceof DraftChangedError) {
-          showToast({
-            message: `${quoted(action.title)} changed on another device.`,
-            action: { label: 'Open', onAction: () => input.openItem(action.itemId) },
-          });
-        } else {
-          showToast({ message: notSaved(action.title), action: again });
-        }
-    }
-  };
 
   const overlay =
     <T extends { id: string }, C>({ add, has, apply }: Overlay<T, C>): ListChange<T> =>
@@ -183,10 +155,14 @@ export function createSaves(input: SavesInput): Saves {
   return {
     save: outbox.add,
     unsaved,
+    failing,
     async settled(ms) {
+      await outbox.resume();
       await Promise.race([outbox.settled(), new Promise((done) => setTimeout(done, ms))]);
       return outbox.waiting().length;
     },
+    sent: outbox.sent,
+    drop: outbox.drop,
     inbox: overlay(INBOX),
     due: overlay(DUE),
     fresh: overlay(FRESH),
@@ -272,8 +248,3 @@ function newItems({ action, at }: Entry<Action>): Item[] {
       return [];
   }
 }
-
-const notSaved = (title: string) => `Could not save ${quoted(title)}.`;
-
-/** How long after the last of several refused grades one toast tells of them. */
-const TOGETHER_MS = 500;

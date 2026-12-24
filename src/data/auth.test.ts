@@ -9,7 +9,7 @@ import {
 } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Account, type Session, sessionStream, signIn } from './auth';
+import { type Account, type Session, sessionStream, signIn, validToken } from './auth';
 import type { Services } from './firebase';
 
 /**
@@ -137,8 +137,12 @@ describe('sessionStream on a device that remembers its account', () => {
     expect(sessions).toHaveLength(2);
   });
 
-  it('stays signed in when the allowlist cannot be read', async () => {
-    fake.access.set('alice', failed('unavailable'));
+  it.each([
+    ['cannot be read', 'unavailable'],
+    // App Check without a valid token gets this answer to everything.
+    ['is refused', 'permission-denied'],
+  ])('stays signed in when the allowlist %s', async (_, code) => {
+    fake.access.set('alice', failed(code));
     const { sessions, errors, signInAs } = follow(alice);
     signInAs(user('alice'));
     await settled();
@@ -175,6 +179,26 @@ describe('sessionStream on a device that remembers its account', () => {
     await settled();
     expect(sessions).toHaveLength(1);
     expect(errors).toHaveLength(1);
+  });
+});
+
+describe('validToken', () => {
+  it('waits for the session, and fails when its token cannot be renewed', async () => {
+    const restored = deferred<void>();
+    const getIdToken = vi.fn(async () => 'token');
+    const auth = { authStateReady: () => restored.promise, currentUser: { getIdToken } };
+    const heard = vi.fn();
+    const token = validToken({ ...services, auth: auth as unknown as Auth }).then(heard);
+    await settled();
+    expect(getIdToken).not.toHaveBeenCalled();
+    restored.resolve();
+    await token;
+    expect(heard).toHaveBeenCalledOnce();
+
+    const offline = new FirebaseError(AuthErrorCodes.NETWORK_REQUEST_FAILED, 'Offline');
+    getIdToken.mockRejectedValue(offline);
+    const again = validToken({ ...services, auth: auth as unknown as Auth });
+    await expect(again).rejects.toBe(offline);
   });
 });
 

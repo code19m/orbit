@@ -1,18 +1,20 @@
 import { createEffect, onCleanup, untrack } from 'solid-js';
 import { createDraftWorker } from '~/ai/worker';
 import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
-import type { AppServices } from '~/features/context';
+import type { SignedInServices } from './services';
 
 /**
  * Runs the draft worker (architecture.md §5) while the app is open: it drafts Inbox items in
- * the background, as the Inbox listener reports them. It starts once the learner's settings
- * and topics are known, since every draft uses them.
+ * the background, as the Inbox shows them. It starts once the learner's settings and topics are
+ * known, since every draft uses them.
  */
-export function startDrafting(app: AppServices): void {
+export function startDrafting(app: SignedInServices): void {
   const { store } = app;
   const worker = createDraftWorker({
     store: {
-      claim: (itemId, claimId, now) => claimDraft(store, itemId, claimId, now),
+      // The Inbox shows a capture before the server has it, and only a stored one can be claimed.
+      claim: async (itemId, claimId, now) =>
+        (await app.saves.sent(itemId)) ? claimDraft(store, itemId, claimId, now) : null,
       complete: (itemId, claimId, proposal, provenance, now) =>
         completeDraft(store, itemId, claimId, proposal, provenance, now),
       fail: (itemId, claimId, error, now) => failDraft(store, itemId, claimId, error, now),

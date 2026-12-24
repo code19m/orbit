@@ -1,6 +1,6 @@
 import { disableNetwork, enableNetwork, type Firestore, onSnapshot } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
-import { captureItem, inboxStream, itemStream } from '~/data/items';
+import { captureMany, inboxStream, itemStream } from '~/data/items';
 import type { Source } from '~/data/live';
 import { settingsStream, updateSettings } from '~/data/settings';
 import { type UserStore, userRef } from '~/data/store';
@@ -10,8 +10,9 @@ import { nextValue, useStore } from './store';
 
 const { env, store } = useStore();
 const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
-const capture = (text: string, at: Date, device = store()) =>
-  captureItem(device, { text, source: 'text' }, at);
+/** A plain write, which this device's own listeners show at once. */
+const capture = async (text: string, at: Date, device = store()) =>
+  (await captureMany(device, [text], at))[0] as string;
 
 /** The same learner on a second device, with its own local cache. */
 function otherDevice(): UserStore {

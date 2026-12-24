@@ -16,6 +16,7 @@ import type { Connection, DevicePrefs } from '~/platform';
 import { clearToasts } from '~/ui';
 import { startDrafting } from './drafting';
 import { Frame } from './Frame';
+import type { Saves } from './saves';
 import { createAppServices } from './services';
 import { PageSkeleton } from './states';
 import { followTheme } from './theme';
@@ -38,7 +39,7 @@ export interface SignedInProps {
   account: Accessor<Account>;
   connection: Connection;
   prefs: DevicePrefs;
-  banners: (unsaved?: Accessor<number>) => JSX.Element;
+  banners: (saves?: Pick<Saves, 'unsaved' | 'failing'>) => JSX.Element;
   children?: JSX.Element;
 }
 
@@ -54,7 +55,8 @@ export default function SignedIn(props: SignedInProps) {
     prefs: props.prefs,
     ai: createAi(),
     showTheme: (theme) => setShownTheme(theme),
-    openItem: (itemId) => navigate(`/inbox/${encodeURIComponent(itemId)}`),
+    openInbox: (itemId) =>
+      navigate(itemId === undefined ? '/inbox' : `/inbox/${encodeURIComponent(itemId)}`),
   });
   startDrafting(app);
   startTopicCleanUp(app);
@@ -76,7 +78,7 @@ export default function SignedIn(props: SignedInProps) {
         account={props.account()}
         inboxCount={readyCount}
         onCapture={capture}
-        banners={props.banners(app.unsaved)}
+        banners={props.banners(app.saves)}
       >
         {/* The Library's listeners stay open while signed in (architecture.md §3, reads). */}
         <LibraryProvider>

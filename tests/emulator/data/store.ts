@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { beforeEach } from 'vitest';
 import { readDoc } from '~/data/convert';
+import { type Capture, captureItem, newItemId } from '~/data/items';
 import type { Source } from '~/data/live';
 import { type Card, parseCard, parseItem, parseReview } from '~/data/schemas';
 import { cardsRef, itemRef, reviewsRef, topicRef, topicsRef, type UserStore } from '~/data/store';
@@ -52,6 +53,13 @@ export function useStore() {
         await batch.commit();
       }),
   };
+}
+
+/** Saves a capture under a new id, which it returns. */
+export async function captureNew(store: UserStore, capture: Capture, now: Date): Promise<string> {
+  const itemId = newItemId(store);
+  await captureItem(store, itemId, capture, now);
+  return itemId;
 }
 
 /** The first value from a source that passes `accept`; the subscription then ends. */

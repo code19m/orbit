@@ -10,10 +10,12 @@ import {
   signInWithRedirect,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { getDoc } from 'firebase/firestore';
 import type { Account } from './account';
+import { isDenied } from './errors';
 import type { Services } from './firebase';
 import type { Source } from './live';
+import { accessRef } from './store';
 
 export type { Account } from './account';
 
@@ -37,13 +39,8 @@ const code = (error: unknown): string | null =>
   error instanceof FirebaseError ? error.code : null;
 
 /** True when the allowlist entry access/{uid} exists. Rules deny reading anyone else's. */
-async function hasAccess(services: Services, uid: string): Promise<boolean> {
-  try {
-    return (await getDoc(doc(services.db, 'access', uid))).exists();
-  } catch (error) {
-    if (code(error) === 'permission-denied') return false;
-    throw error;
-  }
+async function hasAccess({ db }: Services, uid: string): Promise<boolean> {
+  return (await getDoc(accessRef({ db, uid }))).exists();
 }
 
 /**
@@ -52,8 +49,9 @@ async function hasAccess(services: Services, uid: string): Promise<boolean> {
  *
  * The account this device remembers is signed in from the start (ADR 0020): its app shows while
  * Firebase restores the session and checks the allowlist. That gives nothing away, as the rules
- * check both for every read and write. So a check that fails, for example without a connection,
- * changes nothing for it, and only another account waits for the check.
+ * check both for every read and write. So a check that fails changes nothing for it, without a
+ * connection or while App Check has no valid token; only the answer that it is not on the list
+ * does. Another account waits for the check, and has no access when it is refused.
  */
 export function sessionStream(
   services: Services,
@@ -73,16 +71,16 @@ export function sessionStream(
       const account = toAccount(user);
       const known = user.uid === shown;
       if (known) next({ status: 'signed-in', account });
-      hasAccess(services, user.uid).then(
-        (allowed) => {
-          if (check !== latest || (known && allowed)) return;
-          shown = allowed ? user.uid : undefined;
-          next({ status: allowed ? 'signed-in' : 'no-access', account });
-        },
-        (failure: unknown) => {
-          if (check === latest && !known) error(failure);
-        },
-      );
+      const answer = (allowed: boolean) => {
+        if (check !== latest || (known && allowed)) return;
+        shown = allowed ? user.uid : undefined;
+        next({ status: allowed ? 'signed-in' : 'no-access', account });
+      };
+      hasAccess(services, user.uid).then(answer, (failure: unknown) => {
+        if (check !== latest || known) return;
+        if (isDenied(failure)) answer(false);
+        else error(failure);
+      });
     });
     return () => {
       latest = Number.NaN;
@@ -155,4 +153,14 @@ export async function redirectFailure(services: Services): Promise<SignInError |
 
 export function signOut(services: Services): Promise<void> {
   return firebaseSignOut(services.auth);
+}
+
+/**
+ * Resolves once the session has a token that is still valid; renews one that has run out. Asked
+ * for before a transaction: without a connection the renewal fails here, where it does no harm.
+ * Inside a transaction Firestore never answers after that failure.
+ */
+export async function validToken({ auth }: Services): Promise<void> {
+  await auth.authStateReady();
+  await auth.currentUser?.getIdToken();
 }

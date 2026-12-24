@@ -215,6 +215,7 @@ function setup(start: Start = {}) {
       },
       synced: () => true,
       whenSynced: () => true,
+      keeps: () => true,
       save: async () => true,
       signOut: async () => {},
     };

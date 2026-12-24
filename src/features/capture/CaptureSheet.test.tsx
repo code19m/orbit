@@ -17,7 +17,7 @@ import { CaptureSheet } from './CaptureSheet';
 
 vi.mock('~/data/items', () => ({ captureMany: vi.fn(), newItemId: () => 'item-1' }));
 
-function setup() {
+function setup({ keeps = true } = {}) {
   const [online, setOnline] = createSignal(true);
   const [open, setOpen] = createSignal(false);
   const store = { uid: 'u1' } as UserStore;
@@ -38,6 +38,7 @@ function setup() {
       practice: {} as AppServices['practice'],
       synced: () => true,
       whenSynced: () => true,
+      keeps: () => keeps,
       signOut: async () => {},
       showTheme: () => {},
       save,
@@ -148,8 +149,12 @@ describe('CaptureSheet: one item', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('saves without a connection, and says where', async () => {
-    const { save, setOnline } = setup();
+  it.each([
+    [true, 'Saved on this device.'],
+    // A private window, or a full disk: the item is lost with the tab.
+    [false, 'Not saved yet. Keep Orbit open until you are back online.'],
+  ])('saves without a connection, and says where: %s', async (keeps, message) => {
+    const { save, setOnline } = setup({ keeps });
     const user = userEvent.setup();
     await openSheet(user);
     await user.type(field('Text'), 'regardless');
@@ -159,7 +164,7 @@ describe('CaptureSheet: one item', () => {
 
     await user.click(saveButton());
     expect(save).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Saved on this device.')).toBeTruthy();
+    expect(screen.getByText(message)).toBeTruthy();
   });
 });
 

@@ -62,6 +62,7 @@ async function setup() {
       },
       synced: () => true,
       whenSynced: () => true,
+      keeps: () => true,
       save: async () => true,
       signOut: async () => {},
       showTheme: () => {},

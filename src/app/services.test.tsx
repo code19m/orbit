@@ -2,7 +2,7 @@ import { flush, Loading } from 'solid-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { sendAction } from '~/data/actions';
-import { signOut } from '~/data/auth';
+import { signOut, validToken } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import { firestoreServer } from '~/data/connection';
 import type { Services } from '~/data/firebase';
@@ -11,6 +11,7 @@ import type { Source } from '~/data/live';
 import type { Topic } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
 import { topicsStream } from '~/data/topics';
+import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { UnsavedError } from '~/features/context';
 import type { Connection, DevicePrefs, DeviceStore } from '~/platform';
@@ -22,7 +23,7 @@ vi.mock('~/data/actions', async (original) => ({
   ...(await original<typeof import('~/data/actions')>()),
   sendAction: vi.fn(),
 }));
-vi.mock('~/data/auth', () => ({ signOut: vi.fn() }));
+vi.mock('~/data/auth', () => ({ signOut: vi.fn(), validToken: vi.fn(async () => {}) }));
 vi.mock('~/data/cards', async (original) => ({
   ...(await original<typeof import('~/data/cards')>()),
   dueCardsStream: vi.fn(),
@@ -41,13 +42,21 @@ vi.mock('~/data/topics', async (original) => ({
   ...(await original<typeof import('~/data/topics')>()),
   topicsStream: vi.fn(),
 }));
+vi.mock('~/domain/scheduler', async (original) => {
+  const scheduler = await original<typeof import('~/domain/scheduler')>();
+  return { ...scheduler, createSchedulers: vi.fn(scheduler.createSchedulers) };
+});
 
 const topic = (name: string): Topic => ({ id: name, name });
 
 const SERVER = vi.hoisted(() => ({ follow: () => () => {}, reconnect: () => {} }));
 const unfollow = vi.fn();
 let online = true;
-const connection: Connection = { online: () => online, follow: vi.fn(() => unfollow) };
+const connection: Connection = {
+  online: () => online,
+  stuck: () => false,
+  follow: vi.fn(() => unfollow),
+};
 
 /** What the server answers with, once each list is asked for. */
 const answers: (() => void)[] = [];
@@ -60,12 +69,14 @@ const waits =
     return () => {};
   };
 
+let values: Map<string, unknown>;
 let device: DeviceStore;
 
 beforeEach(() => {
   online = true;
   answers.length = 0;
-  device = memoryDevice();
+  values = new Map();
+  device = memoryDevice(values);
   vi.mocked(settingsStream).mockImplementation(waits(DEFAULT_SETTINGS));
   vi.mocked(topicsStream).mockImplementation(waits([topic('new')]));
   vi.mocked(inboxStream).mockImplementation(waits([]));
@@ -85,7 +96,7 @@ function setup() {
       prefs: {} as DevicePrefs,
       ai: {} as AiClient,
       showTheme: () => {},
-      openItem: () => {},
+      openInbox: () => {},
     });
     const { topics, whenSynced } = app;
     return (
@@ -122,18 +133,87 @@ describe('createAppServices', () => {
     expect(unfollow).toHaveBeenCalledOnce();
   });
 
-  it('signs out only when nothing would be lost, or when the learner wants to anyway', async () => {
-    vi.mocked(sendAction).mockReturnValue(new Promise(() => {}));
-    online = false;
-    const { app } = setup();
-    for (const itemId of ['a', 'b']) void app.save({ kind: 'discard', itemId, title: itemId });
-    flush();
-    expect(app.unsaved()).toBe(2);
+  describe('signOut', () => {
+    const kept = () => [...values.keys()].filter((key) => key.startsWith('outbox/u1/'));
+    const save = (app: SignedInServices, itemId: string) =>
+      void app.save({ kind: 'discard', itemId, title: itemId });
 
-    await expect(app.signOut()).rejects.toEqual(new UnsavedError(2));
-    expect(signOut).not.toHaveBeenCalled();
-    await app.signOut(true);
-    expect(signOut).toHaveBeenCalledOnce();
+    beforeEach(() => {
+      vi.mocked(signOut).mockReset().mockResolvedValue();
+      vi.mocked(sendAction).mockReset().mockResolvedValue([]);
+      vi.mocked(validToken).mockReset().mockResolvedValue();
+    });
+
+    it('waits until everything is saved, also what another tab has added', async () => {
+      const { app } = setup();
+      save(app, 'a');
+      const at = new Date();
+      const action = { kind: 'discard', itemId: 'b', title: 'b' };
+      await device.write('outbox/u1/b', { id: 'b', at, action });
+      await app.signOut();
+      const sent = vi.mocked(sendAction).mock.calls.map(([, entry]) => entry.action);
+      expect(sent).toMatchObject([{ itemId: 'a' }, { itemId: 'b' }]);
+      expect(signOut).toHaveBeenCalledOnce();
+    });
+
+    it('stops when changes would be lost', async () => {
+      vi.mocked(sendAction).mockReturnValue(new Promise(() => {}));
+      online = false;
+      const { app } = setup();
+      for (const itemId of ['a', 'b']) save(app, itemId);
+      flush();
+      expect(app.saves.unsaved()).toBe(2);
+      await expect(app.signOut()).rejects.toEqual(new UnsavedError(2));
+      expect(signOut).not.toHaveBeenCalled();
+      expect(kept()).toHaveLength(2);
+    });
+
+    it('removes the changes when the learner signs out anyway, and only once that worked', async () => {
+      vi.mocked(sendAction).mockReturnValue(new Promise(() => {}));
+      const { app } = setup();
+      save(app, 'a');
+      vi.mocked(signOut).mockRejectedValueOnce(new Error('No.'));
+      await expect(app.signOut(true)).rejects.toThrow('No.');
+      expect(kept()).toHaveLength(1);
+      await app.signOut(true);
+      expect(kept()).toEqual([]);
+    });
+  });
+
+  it('saves nothing before the session has a valid token', async () => {
+    vi.mocked(sendAction).mockReset().mockResolvedValue([]);
+    let restore = () => {};
+    vi.mocked(validToken)
+      .mockReset()
+      .mockReturnValueOnce(
+        new Promise((done) => {
+          restore = done;
+        }),
+      );
+    const { app } = setup();
+    const saved = app.save({ kind: 'discard', itemId: 'a', title: 'a' });
+    await settled();
+    expect(sendAction).not.toHaveBeenCalled();
+    restore();
+    expect(await saved).toBe(true);
+    expect(sendAction).toHaveBeenCalledOnce();
+  });
+
+  it('loads the schedulers again for a change when they did not load for the screens', async () => {
+    const failed = new TypeError('Failed to fetch dynamically imported module');
+    const broken = { ...createSchedulers(), ready: () => Promise.reject(failed) };
+    vi.mocked(createSchedulers).mockReturnValueOnce(broken);
+    vi.mocked(sendAction)
+      .mockReset()
+      .mockImplementation(async (_store, _entry, schedulers) => {
+        await schedulers();
+        return [];
+      });
+    const { app } = setup();
+    await settled();
+    const { retention } = DEFAULT_SETTINGS;
+    expect(await app.save({ kind: 'restore', itemId: 'a', retention })).toBe(true);
+    expect(sendAction).toHaveBeenCalledOnce();
   });
 
   it('is synced once every list has come from the server', async () => {

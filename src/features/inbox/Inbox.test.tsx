@@ -147,6 +147,7 @@ function setup(start: Start = {}) {
       },
       synced,
       whenSynced: () => true,
+      keeps: () => true,
       signOut: async () => {},
       showTheme: () => {},
       save(action) {

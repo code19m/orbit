@@ -140,6 +140,62 @@ describe('createConnection', () => {
       expect(online(connection)).toBe(true);
     });
 
+    describe('that stays out of reach', () => {
+      const stuck = (connection: Connection) => {
+        flush();
+        return connection.stuck();
+      };
+
+      it.each([
+        ['never answered', undefined],
+        ['was lost', false],
+      ])('is stuck after half a minute on a working network, when it %s', (_, answer) => {
+        const { connection, tell } = follow(new FakeWindow());
+        if (answer === false) {
+          tell(true);
+          tell(false);
+        }
+        vi.advanceTimersByTime(29_999);
+        expect(stuck(connection)).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(stuck(connection)).toBe(true);
+        // The same answer again changes nothing.
+        tell(false);
+        vi.advanceTimersByTime(5_000);
+        expect(online(connection)).toBe(false);
+
+        tell(true);
+        expect(stuck(connection)).toBe(false);
+        vi.advanceTimersByTime(60_000);
+        expect(stuck(connection)).toBe(false);
+      });
+
+      it('counts from the last answer, also when it is told again and again', () => {
+        const { connection, tell } = follow(new FakeWindow());
+        tell(false);
+        vi.advanceTimersByTime(20_000);
+        tell(false);
+        vi.advanceTimersByTime(10_000);
+        expect(stuck(connection)).toBe(true);
+      });
+
+      it('is not stuck without a network: only waiting helps then', () => {
+        const win = new FakeWindow(false);
+        const { connection, tell } = follow(win);
+        tell(false);
+        vi.advanceTimersByTime(60_000);
+        expect(stuck(connection)).toBe(false);
+
+        win.network(true);
+        vi.advanceTimersByTime(29_999);
+        expect(stuck(connection)).toBe(false);
+        vi.advanceTimersByTime(1);
+        expect(stuck(connection)).toBe(true);
+        win.network(false);
+        expect(stuck(connection)).toBe(false);
+      });
+    });
+
     it('connects again when the learner comes back to the app', () => {
       const win = new FakeWindow();
       const { connection, tell, reconnect } = follow(win);

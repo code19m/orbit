@@ -10,28 +10,24 @@ export function isUnavailable(error: unknown): boolean {
   return error instanceof FirebaseError && error.code === 'unavailable';
 }
 
-/** Firestore's answers that may be different a moment later, with the same request. */
-const TEMPORARY = new Set([
-  'aborted',
-  'cancelled',
-  'deadline-exceeded',
-  'failed-precondition',
-  'internal',
-  'resource-exhausted',
-  'unauthenticated',
-  'unavailable',
-  'unknown',
-]);
-
-/**
- * Whether the same write can be sent again after this failure: the server was not reached, was
- * busy, or another write came in between. Anything else is a refusal, which stays one.
- */
-export function isTemporary(error: unknown): boolean {
-  return error instanceof FirebaseError && TEMPORARY.has(error.code);
-}
-
 /** Whether the security rules, or App Check, refused the request. */
 export function isDenied(error: unknown): boolean {
   return error instanceof FirebaseError && error.code === 'permission-denied';
+}
+
+/** Whether Firestore cannot store what it was given. */
+export function isInvalid(error: unknown): boolean {
+  return error instanceof FirebaseError && error.code === 'invalid-argument';
+}
+
+/**
+ * A change that can never be saved, however often it is sent: what is stored has moved on, or
+ * the change itself is not valid. Any other failure can pass, whatever it is: no connection, a
+ * busy server, code that did not load. So only this one ends a change that waits (outbox.ts).
+ */
+export class RefusedError extends Error {
+  constructor(message: string, options?: { cause: unknown }) {
+    super(message, options);
+    this.name = 'RefusedError';
+  }
 }

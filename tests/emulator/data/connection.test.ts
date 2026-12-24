@@ -23,12 +23,13 @@ it('tells when Firestore reaches its server, loses it, and reaches it again', as
   expect(told).toHaveLength(before);
 });
 
-it('reaches a server that refuses this learner', async () => {
+it('does not count a server that refuses this learner as reached', async () => {
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   const told: boolean[] = [];
   const stranger = { ...store(), uid: 'bob' };
   const stop = firestoreServer(stranger).follow((reached) => told.push(reached));
-  await vi.waitFor(() => expect(told.at(-1)).toBe(true));
+  await vi.waitFor(() => expect(consoleError).toHaveBeenCalled());
+  expect(told.every((reached) => !reached)).toBe(true);
   stop();
   consoleError.mockRestore();
 });

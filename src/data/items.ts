@@ -7,7 +7,6 @@ import {
   orderBy,
   query,
   runTransaction,
-  setDoc,
   type Transaction,
   where,
 } from 'firebase/firestore';
@@ -24,6 +23,7 @@ import { topicIdsFor } from '~/domain/topics';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { listOf } from './copies';
+import { RefusedError } from './errors';
 import { parseDocs, type Source, snapshotStream } from './live';
 import { type Item, itemContent, type KindContent, parseItem } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
@@ -148,7 +148,7 @@ export interface Capture {
 }
 
 /** Captured text that cannot be saved; `reason` picks the message. */
-export class CaptureError extends Error {
+export class CaptureError extends RefusedError {
   constructor(readonly reason: 'empty' | 'too-long') {
     super(`The captured text is ${reason === 'empty' ? 'empty' : 'too long'}`);
     this.name = 'CaptureError';
@@ -214,21 +214,6 @@ function newItem(
   };
 }
 
-/**
- * Saves a capture to the Inbox, under a new id; the draft worker picks it up. A kind chosen at
- * capture is stored in the same write, so the first draft is already written for it. Listeners
- * on this device show the item at once. Throws {@link CaptureError} for empty or too long text.
- */
-export async function captureItem(
-  store: UserStore,
-  capture: Capture,
-  now: Date,
-  itemId = newItemId(store),
-): Promise<string> {
-  await setDoc(itemRef(store, itemId), newItem(capture, { id: itemId, parentId: null }, now));
-  return itemId;
-}
-
 /** A capture as the Inbox shows it before the server has it; null when it cannot be saved. */
 export function capturedItem(itemId: string, capture: Capture, now: Date): Item | null {
   return parseItem(itemId, newItem(capture, { id: itemId, parentId: null }, now));
@@ -239,30 +224,49 @@ export function relatedItems(parent: Parent, related: readonly Related[], now: D
   return relatedData(parent, related, now).flatMap(({ id, data }) => parseItem(id, data) ?? []);
 }
 
-/** A new item id, made on this device, for {@link captureOnce}. */
+/** A new item id, made on this device before the item is saved. */
 export function newItemId(store: UserStore): string {
   return doc(itemsRef(store)).id;
 }
 
 /**
- * Saves a capture under an id made in advance with {@link newItemId}, at most once: when an
- * item with that id exists, nothing is written. The share target saves this way, so saving
- * the same share again (after a reload, or from Back) never makes a second item. A plain set
- * would not do: on an existing id the rules treat it as an update, which can pass and would
- * start the item's draft over. Throws {@link CaptureError} for empty or too long text.
+ * Stores new Inbox items under ids made in advance with {@link newItemId}, all or none, and each
+ * at most once: one that exists is left as it is. So they can be sent again after an answer
+ * that was lost. A plain set would not do: on an existing id the rules treat it as an update,
+ * which can pass and would start the item's draft over.
+ *
+ * Resolves to the ids of those that have left the Inbox: an earlier try stored them, and
+ * another device handled them since.
  */
-export async function captureOnce(
+function storeOnce(
+  store: UserStore,
+  items: readonly { id: string; data: ReturnType<typeof newItem> }[],
+): Promise<string[]> {
+  return runTransaction(store.db, async (tx) => {
+    const found = await Promise.all(items.map(({ id }) => tx.get(itemRef(store, id))));
+    const left: string[] = [];
+    items.forEach(({ id, data }, index) => {
+      const stored = found[index];
+      if (!stored?.exists()) tx.set(itemRef(store, id), data);
+      else if (stored.get('status') !== 'inbox') left.push(id);
+    });
+    return left;
+  });
+}
+
+/**
+ * Saves a capture to the Inbox, at most once ({@link storeOnce}); the draft worker picks it up.
+ * A kind chosen at capture is stored in the same write, so the first draft is already written
+ * for it. Throws {@link CaptureError} for empty or too long text.
+ */
+export async function captureItem(
   store: UserStore,
   itemId: string,
   capture: Capture,
   now: Date,
-): Promise<void> {
+): Promise<string[]> {
   const data = newItem(capture, { id: itemId, parentId: null }, now);
-  await runTransaction(store.db, async (tx) => {
-    const ref = itemRef(store, itemId);
-    if ((await tx.get(ref)).exists()) return;
-    tx.set(ref, data);
-  });
+  return storeOnce(store, [{ id: itemId, data }]);
 }
 
 /**
@@ -322,30 +326,20 @@ function relatedData(parent: Parent, related: readonly Related[], now: Date) {
 }
 
 /**
- * "Learn this too": captures related terms as their own items. They are siblings of the
- * parent, so a session never shows a word next to the word it came from. All are saved in one
- * transaction, each at most once, as {@link captureOnce} saves: an id that exists is left as
- * it is. So saving them again after an error whose write was in fact stored adds nothing
- * twice. Throws {@link CaptureError} for an empty or too long term, before any write.
+ * "Learn this too": captures related terms as their own items, at most once each
+ * ({@link storeOnce}). They are siblings of the parent, so a session never shows a word next to
+ * the word it came from. Throws {@link CaptureError} for an empty or too long term, before any
+ * write.
  */
 export async function captureRelated(
   store: UserStore,
   parent: Parent,
   related: readonly Related[],
   now: Date,
-): Promise<void> {
+): Promise<string[]> {
   // A word's family has at most 12 members; one transaction stays within the rules' limit.
-  if (related.length > WRITES_PER_BATCH) throw new Error('Too many related terms at once.');
-  const items = relatedData(parent, related, now).map(({ id, data }) => ({
-    ref: itemRef(store, id),
-    data,
-  }));
-  await runTransaction(store.db, async (tx) => {
-    const stored = await Promise.all(items.map((item) => tx.get(item.ref)));
-    items.forEach((item, index) => {
-      if (!stored[index]?.exists()) tx.set(item.ref, item.data);
-    });
-  });
+  if (related.length > WRITES_PER_BATCH) throw new RefusedError('Too many related terms at once.');
+  return storeOnce(store, relatedData(parent, related, now));
 }
 
 const OTHER_KIND = 'The item has a different kind now.';
@@ -356,7 +350,7 @@ const NOT_APPROVED = 'The item was never approved.';
  * (Undo of a capture) first. The app says the item was handled elsewhere, instead of asking to
  * try again.
  */
-export class NotInInboxError extends Error {
+export class NotInInboxError extends RefusedError {
   constructor() {
     super('The item is no longer in the Inbox.');
     this.name = 'NotInInboxError';
@@ -367,7 +361,7 @@ export class NotInInboxError extends Error {
  * The learner approved a draft that is no longer the stored one: the capture was edited, its
  * kind changed or it was drafted again, on this or another device.
  */
-export class DraftChangedError extends Error {
+export class DraftChangedError extends RefusedError {
   constructor() {
     super('This item changed on another device. Check the new draft.');
     this.name = 'DraftChangedError';
@@ -376,7 +370,7 @@ export class DraftChangedError extends Error {
 
 type ItemChange<T> = (tx: Transaction, ref: DocumentReference, item: Item) => Promise<T> | T;
 
-const itemGone = () => new Error('The item no longer exists.');
+const itemGone = () => new RefusedError('The item no longer exists.');
 
 /** Reads an item inside a transaction; fails when it was deleted meanwhile or is damaged. */
 async function readItem(
@@ -387,7 +381,7 @@ async function readItem(
   const snapshot = await tx.get(ref);
   if (!snapshot.exists()) throw missing();
   const item = readDoc(snapshot, parseItem);
-  if (!item) throw new Error('The item is damaged and cannot be changed.');
+  if (!item) throw new RefusedError('The item is damaged and cannot be changed.');
   return item;
 }
 
@@ -406,13 +400,20 @@ function changeItem<T>(
 
 /**
  * Runs `change` on an item that is still in the Inbox. Throws {@link NotInInboxError} when
- * another device approved, discarded or deleted it first.
+ * another device approved, discarded or deleted it first. An item that is `done` already has
+ * this very change, which was sent again after its answer was lost: nothing more is written.
  */
-function changeInInbox<T>(store: UserStore, itemId: string, change: ItemChange<T>): Promise<T> {
+function changeInInbox(
+  store: UserStore,
+  itemId: string,
+  change: ItemChange<void>,
+  done: (item: Item) => boolean = () => false,
+): Promise<void> {
   return changeItem(
     store,
     itemId,
     (tx, ref, item) => {
+      if (done(item)) return;
       if (item.status !== 'inbox') throw new NotInInboxError();
       return change(tx, ref, item);
     },
@@ -429,10 +430,12 @@ function changeInboxItem(
   itemId: string,
   fields: (item: Item) => Record<string, unknown>,
   now: Date,
+  done?: (item: Item) => boolean,
 ): Promise<void> {
-  return changeInInbox(store, itemId, (tx, ref, item) => {
+  const change: ItemChange<void> = (tx, ref, item) => {
     tx.update(ref, { topicIds: item.topicIds, ...fields(item), updatedAt: now });
-  });
+  };
+  return changeInInbox(store, itemId, change, done);
 }
 
 /**
@@ -489,9 +492,13 @@ export function redraft(store: UserStore, itemId: string, now: Date): Promise<vo
   return changeInboxItem(store, itemId, (item) => ({ draft: restart(item.draft) }), now);
 }
 
-/** Moves an Inbox item out of the way without approving it. It can be restored. */
+/**
+ * Moves an Inbox item out of the way without approving it. It can be restored. Does nothing when
+ * it was discarded already, by an earlier try or on another device.
+ */
 export function discardItem(store: UserStore, itemId: string, now: Date): Promise<void> {
-  return changeInboxItem(store, itemId, () => ({ status: 'archived' }), now);
+  const done = (item: Item) => item.status === 'archived' && item.approvedAt === null;
+  return changeInboxItem(store, itemId, () => ({ status: 'archived' }), now, done);
 }
 
 /**
@@ -663,7 +670,8 @@ export interface Approval {
  * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
  * once as new cards, all in one transaction. Throws
  * {@link NotInInboxError} if another device approved, discarded or deleted it first, and
- * {@link DraftChangedError} if its draft was restarted since the learner saw it.
+ * {@link DraftChangedError} if its draft was restarted since the learner saw it. Does nothing
+ * when the item was approved at this very moment: an earlier try has stored this approval.
  */
 export async function approveItem(
   store: UserStore,
@@ -676,7 +684,7 @@ export async function approveItem(
   const { kind } = approval.approved;
   const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
   const target = retentionFor(approval.level, retention);
-  await changeInInbox(store, itemId, async (tx, ref, item) => {
+  const approve: ItemChange<void> = async (tx, ref, item) => {
     if (item.draft.revision !== approval.revision) throw new DraftChangedError();
     const approved: CardOwner = {
       id: item.id,
@@ -699,7 +707,9 @@ export async function approveItem(
       approvedAt: now,
       updatedAt: now,
     });
-  });
+  };
+  const done = (item: Item) => item.approvedAt?.getTime() === now.getTime();
+  await changeInInbox(store, itemId, approve, done);
 }
 
 function cardOwner(item: Item, level: Level | undefined): CardOwner {

@@ -31,7 +31,8 @@ vi.mock('~/data/cards', () => ({
 }));
 // features/ cannot make a Firestore error, so an error with Firestore's code stands in for one.
 // src/data/errors.test.ts tests the real check.
-vi.mock('~/data/errors', () => ({
+vi.mock('~/data/errors', async (original) => ({
+  ...(await original<typeof import('~/data/errors')>()),
   isUnavailable: (error: unknown) => (error as { code?: unknown }).code === 'unavailable',
 }));
 vi.mock('~/data/reviews', () => ({ newReviewId: vi.fn() }));
@@ -187,6 +188,7 @@ function setup(start: Start = {}) {
       },
       synced: () => true,
       whenSynced: synced,
+      keeps: () => true,
       save,
       signOut: async () => {},
     };

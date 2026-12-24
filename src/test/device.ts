@@ -13,8 +13,13 @@ export function memoryDevice(values = new Map<string, unknown>()): DeviceStore {
         .sort()
         .map((key) => structuredClone(values.get(key))),
     write: async (key, value) => void values.set(key, structuredClone(value)),
-    remove: async (key) => void values.delete(key),
-    clear: async () => values.clear(),
+    remove: async (prefix) => {
+      for (const key of [...values.keys()]) if (key.startsWith(prefix)) values.delete(key);
+    },
+    clear: async (keep) => {
+      for (const key of [...values.keys()]) if (!key.startsWith(keep)) values.delete(key);
+    },
+    works: () => true,
   };
 }
 

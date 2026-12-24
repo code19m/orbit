@@ -1,6 +1,6 @@
-import { type Accessor, createMemo, onCleanup, resolve, untrack } from 'solid-js';
+import { type Accessor, createMemo, onCleanup, untrack } from 'solid-js';
 import type { AiClient } from '~/ai/client';
-import { type Account, signOut } from '~/data/auth';
+import { type Account, signOut, validToken } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
 import { firestoreServer } from '~/data/connection';
 import { createCopies, listOf, type Seen } from '~/data/copies';
@@ -12,12 +12,12 @@ import { parseCard, parseItem } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
 import { parseTopicList, topicsStream } from '~/data/topics';
-import { createSchedulers } from '~/domain/scheduler';
+import { createSchedulers, type Schedulers } from '~/domain/scheduler';
 import { parseSettings } from '~/domain/settings';
 import { type AppServices, UnsavedError } from '~/features/context';
 import type { Connection, DevicePrefs } from '~/platform';
 import { createClock, endOfDay } from './clock';
-import { createSaves } from './saves';
+import { createSaves, type Saves } from './saves';
 
 export interface ServicesInput {
   firebase: Services;
@@ -27,13 +27,13 @@ export interface ServicesInput {
   prefs: DevicePrefs;
   ai: AiClient;
   showTheme: AppServices['showTheme'];
-  /** Opens an item of the Inbox. */
-  openItem: (itemId: string) => void;
+  /** Opens the Inbox, or one of its items. */
+  openInbox: (itemId?: string) => void;
 }
 
 export interface SignedInServices extends AppServices {
-  /** How many of the learner's changes the server does not have yet. */
-  unsaved: Accessor<number>;
+  /** The learner's changes on their way to the server. */
+  saves: Pick<Saves, 'unsaved' | 'failing' | 'sent'>;
 }
 
 /**
@@ -51,14 +51,17 @@ export function createAppServices(input: ServicesInput): SignedInServices {
   // reaches to the end of tomorrow: the copy a day later still holds every card due by then.
   const horizon = createMemo(() => endOfDay(clock(), 1).getTime());
 
-  const copies = createCopies(input.firebase.device, input.uid, now);
+  const { device } = input.firebase;
+  const copies = createCopies(device, input.uid, now);
+  const loadSchedulers = schedulersLoader();
   const saves = createSaves({
     store,
-    device: input.firebase.device,
+    device,
     now,
     online,
-    schedulers: () => resolve(schedulers),
-    openItem: input.openItem,
+    schedulers: loadSchedulers,
+    validToken: () => validToken(input.firebase),
+    openInbox: input.openInbox,
   });
 
   // Each shared list shows this device's copy until the server's arrives, and what the learner
@@ -82,13 +85,9 @@ export function createAppServices(input: ServicesInput): SignedInServices {
   const fresh = shared(() =>
     saves.fresh(copies.follow('fresh', listOf(parseCard), newCardsStream(store))),
   );
-  const items = createPracticeItems(store, input.firebase.device);
+  const items = createPracticeItems(store, device);
   onCleanup(items.stop);
-  const schedulers = createMemo(async () => {
-    const created = createSchedulers();
-    await created.ready();
-    return created;
-  });
+  const schedulers = createMemo(() => loadSchedulers());
 
   const synced = createMemo(() => seen.every((list) => list().live));
 
@@ -104,7 +103,8 @@ export function createAppServices(input: ServicesInput): SignedInServices {
     settings: valueOnly(settings),
     showTheme: input.showTheme,
     save: saves.save,
-    unsaved: saves.unsaved,
+    keeps: device.works,
+    saves,
     topics: valueOnly(topics),
     inbox: valueOnly(inbox),
     practice: { due: valueOnly(due), fresh: valueOnly(fresh), items, schedulers },
@@ -117,7 +117,29 @@ export function createAppServices(input: ServicesInput): SignedInServices {
         if (unsaved > 0) throw new UnsavedError(unsaved);
       }
       await signOut(input.firebase);
+      // The rest is removed when the session ends (Gate.tsx), however it ends. Changes that are
+      // not saved stay then, unless the learner gave them up here.
+      if (anyway) await saves.drop();
     },
+  };
+}
+
+/** Loads the schedulers once. A load that failed is tried again by the next call. */
+function schedulersLoader(): () => Promise<Schedulers> {
+  let loading: Promise<Schedulers> | undefined;
+  const load = async () => {
+    try {
+      const created = createSchedulers();
+      await created.ready();
+      return created;
+    } catch (error) {
+      loading = undefined;
+      throw error;
+    }
+  };
+  return () => {
+    loading ??= load();
+    return loading;
   };
 }
 

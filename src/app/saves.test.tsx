@@ -4,6 +4,7 @@ import { createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Action, type ActionOf, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
+import { RefusedError } from '~/data/errors';
 import { DraftChangedError, NotInInboxError } from '~/data/items';
 import type { Source } from '~/data/live';
 import { ReviewedElsewhereError } from '~/data/reviews';
@@ -25,13 +26,7 @@ vi.mock('~/data/actions', async (original) => ({
   sendAction: vi.fn(),
 }));
 
-// app/ cannot make a Firestore error, so this one stands in for a lost connection.
-// src/data/errors.test.ts tests the real check.
-const offline = new Error('Offline.');
-vi.mock('~/data/errors', () => ({
-  isTemporary: (error: unknown) => error === offline,
-  isDenied: () => false,
-}));
+const refusal = () => new RefusedError('Bad data.');
 
 const { retention } = DEFAULT_SETTINGS;
 const inboxItem = (id: string, minute = 0): Item =>
@@ -90,7 +85,7 @@ interface Start {
 
 function setup(start: Start = {}) {
   const [online, setOnline] = createSignal(start.online ?? true);
-  const openItem = vi.fn();
+  const openInbox = vi.fn();
   let saves: Saves | undefined;
   const { unmount } = renderTest(() => {
     saves = createSaves({
@@ -99,7 +94,8 @@ function setup(start: Start = {}) {
       now: () => NOW,
       online,
       schedulers: () => new Promise(() => {}),
-      openItem,
+      validToken: async () => {},
+      openInbox,
     });
     return <ToastRegion />;
   });
@@ -133,7 +129,7 @@ function setup(start: Start = {}) {
   const dates = (cards: Card[]) => cards.map((entry) => [entry.id, entry.fsrs.dueAt]);
   return {
     ...created,
-    openItem,
+    openInbox,
     unmount,
     setOnline,
     /** The lists as the screens see them. */
@@ -149,10 +145,11 @@ function setup(start: Start = {}) {
 
 /** Sends the test answers itself, one for each action, in the order they are sent. */
 function answers() {
-  const waiting: { resolve: () => void; reject: (error: unknown) => void }[] = [];
+  type Answer = { resolve: (left: string[]) => void; reject: (error: unknown) => void };
+  const waiting: Answer[] = [];
   vi.mocked(sendAction).mockImplementation(
     () =>
-      new Promise<void>((resolve, reject) => {
+      new Promise((resolve, reject) => {
         waiting.push({ resolve, reject });
       }),
   );
@@ -162,7 +159,8 @@ function answers() {
     await new Promise((done) => setTimeout(done));
   };
   return {
-    accept: () => settle((answer) => answer.resolve()),
+    /** `left` are the added items that another device has handled since. */
+    accept: (left: string[] = []) => settle((answer) => answer.resolve(left)),
     refuse: (error: unknown) => settle((answer) => answer.reject(error)),
   };
 }
@@ -171,7 +169,7 @@ const sent = () => vi.mocked(sendAction).mock.calls.map(([, entry]) => entry.act
 const findToast = (message: string) => screen.findByText(message);
 
 beforeEach(() => {
-  vi.mocked(sendAction).mockReset().mockResolvedValue();
+  vi.mocked(sendAction).mockReset().mockResolvedValue([]);
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -232,6 +230,23 @@ describe('the Inbox while changes are saved', () => {
     expect(saves.inbox()).toEqual([]);
   });
 
+  it('does not bring back a capture that an earlier try saved and another device handled', async () => {
+    const answer = answers();
+    const saves = setup({ inbox: [inboxItem('a')] });
+    void saves.save(capture('new'));
+    expect(saves.inbox()).toEqual(['a', 'new']);
+    await answer.accept(['new']);
+    expect(saves.inbox()).toEqual(['a']);
+
+    const related = [
+      { id: 'w1', term: 'meticulously' },
+      { id: 'w2', term: 'meticulousness' },
+    ];
+    void saves.save({ kind: 'related', parent: { id: 'a', siblingKey: 'a' }, related });
+    await answer.accept(['w1']);
+    expect(saves.inbox()).toEqual(['a', 'w2']);
+  });
+
   it('shows the related words at once, and sends them when the item is approved', async () => {
     const answer = answers();
     const related = [{ id: 'w1', term: 'meticulously' }];
@@ -245,7 +260,7 @@ describe('the Inbox while changes are saved', () => {
       { kind: 'related', parent: { id: 'a', siblingKey: 'group' }, related },
     ]);
     expect(saves.items()).toMatchObject([word]);
-    await answer.refuse(new Error('Bad data.'));
+    await answer.refuse(refusal());
     expect(saves.items()).toEqual([]);
     expect(await findToast('Could not add the related words to your Inbox.')).toBeTruthy();
   });
@@ -311,24 +326,17 @@ describe('the cards while grades are saved', () => {
     expect(saves.due()).toEqual([['a', minutes(-60)]]);
     expect(await findToast('“meticulous” was practised on another device.')).toBeTruthy();
   });
-
-  it('are refused in one message after practice on two devices without a connection', async () => {
-    const cards = ['a', 'b', 'c'].map((id) => card(id));
-    const saves = setup({ due: cards });
-    vi.mocked(sendAction).mockRejectedValue(new ReviewedElsewhereError());
-    await Promise.all(cards.map((each) => saves.save(grade(each))));
-    expect(await findToast('3 cards were practised on another device.')).toBeTruthy();
-    expect(screen.queryByText(/“/)).toBeNull();
-  });
 });
 
 describe('a change the server refuses', () => {
-  it('names the item that another device handled first', async () => {
+  it('names the item that another device handled first, and leaves it out', async () => {
     const saves = setup({ inbox: [inboxItem('a')] });
     vi.mocked(sendAction).mockRejectedValueOnce(new NotInInboxError());
     expect(await saves.save(approve('a', { title: 'a long title of an item in the Inbox' }))).toBe(
       false,
     );
+    // The list that says so is still on its way.
+    expect(saves.inbox()).toEqual([]);
     expect(
       await findToast('“a long title of an item in the Inbox” was handled on another device.'),
     ).toBeTruthy();
@@ -342,7 +350,41 @@ describe('a change the server refuses', () => {
     expect(saves.inbox()).toEqual(['a']);
     expect(await findToast('“a” changed on another device.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Open' }));
-    expect(saves.openItem).toHaveBeenCalledExactlyOnceWith('a');
+    expect(saves.openInbox).toHaveBeenCalledExactlyOnceWith('a');
+  });
+
+  it('says once why several were refused, as after practice on two devices offline', async () => {
+    const saves = setup({
+      inbox: ['a', 'b', 'c', 'd'].map((id) => inboxItem(id)),
+      due: ['x', 'y'].map((id) => card(id)),
+    });
+    const refuse = async (error: Error, actions: Action[]) => {
+      vi.mocked(sendAction).mockRejectedValue(error);
+      await Promise.all(actions.map((action) => saves.save(action)));
+    };
+    // One of the two cards was graded twice.
+    const grades = ['x', 'y', 'x'].map((id) => grade(card(id)));
+    await refuse(new ReviewedElsewhereError(), grades);
+    expect(await findToast('2 cards were practised on another device.')).toBeTruthy();
+    await refuse(new NotInInboxError(), [approve('a'), discard('b')]);
+    expect(await findToast('2 items were handled on another device.')).toBeTruthy();
+    await refuse(new DraftChangedError(), [approve('c'), approve('d')]);
+    expect(await findToast('2 items changed on another device.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Open Inbox' }));
+    expect(saves.openInbox).toHaveBeenCalledExactlyOnceWith();
+    expect(screen.queryByText(/“/)).toBeNull();
+  });
+
+  it('offers to send several again together', async () => {
+    const saves = setup({ inbox: [inboxItem('a')] });
+    const actions = [discard('a'), capture('new')];
+    vi.mocked(sendAction).mockRejectedValue(refusal());
+    await Promise.all(actions.map((action) => saves.save(action)));
+    expect(await findToast('Could not save 2 changes.')).toBeTruthy();
+    vi.mocked(sendAction).mockResolvedValue([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(sent()).toEqual([...actions, ...actions]));
+    expect(saves.unsaved()).toBe(0);
   });
 
   it.each([
@@ -357,7 +399,7 @@ describe('a change the server refuses', () => {
   ] as [string, Action, string][])('offers to send %s again', async (_, action, message) => {
     const saves = setup({ inbox: [inboxItem('a')] });
     const before = saves.inbox();
-    vi.mocked(sendAction).mockRejectedValueOnce(new Error('Bad data.'));
+    vi.mocked(sendAction).mockRejectedValueOnce(refusal());
     expect(await saves.save(action)).toBe(false);
     expect(saves.inbox()).toEqual(before);
     expect(await findToast(message)).toBeTruthy();
@@ -381,7 +423,7 @@ describe('a change the server refuses', () => {
   ] as [string, Action, string][])(
     'says what is left to do about %s',
     async (_, action, message) => {
-      vi.mocked(sendAction).mockRejectedValueOnce(new Error('Bad data.'));
+      vi.mocked(sendAction).mockRejectedValueOnce(refusal());
       expect(await setup().save(action)).toBe(false);
       expect(await findToast(message)).toBeTruthy();
       expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
@@ -409,7 +451,7 @@ describe('changes that wait', () => {
   });
 
   it('are sent as soon as the connection is back', async () => {
-    vi.mocked(sendAction).mockRejectedValueOnce(offline);
+    vi.mocked(sendAction).mockRejectedValueOnce(new Error('Offline.'));
     const saves = setup({ inbox: [inboxItem('a')], online: false });
     const result = saves.save(discard('a'));
     await new Promise((done) => setTimeout(done));

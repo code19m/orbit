@@ -2,6 +2,7 @@ import { useLocation, useNavigate } from '@solidjs/router';
 import { createEffect, createMemo, Match, Show, Switch } from 'solid-js';
 import { newItemId } from '~/data/items';
 import { fromShare, type SharedCapture } from '~/domain/capture';
+import { savedHere } from '~/features/common';
 import { useApp } from '~/features/context';
 import { isAndroid, isDirectAppLaunch } from '~/platform';
 import { Button, ButtonLink, type IconName, Surface, Tile } from '~/ui';
@@ -33,7 +34,6 @@ const TITLES: Readonly<Record<View['status'], string>> = {
   undone: 'Removed from your Inbox.',
   empty: 'There was nothing to save in what you shared.',
 };
-const SAVED_HERE = 'Saved on this device.';
 
 const ICONS: Readonly<Record<View['status'], IconName>> = {
   arriving: 'inbox',
@@ -159,7 +159,7 @@ export function ShareTarget() {
           class={styles.title}
           tabindex={-1}
         >
-          {savedItem() && !app.online() ? SAVED_HERE : TITLES[view().status]}
+          {savedItem() && !app.online() ? savedHere(app) : TITLES[view().status]}
         </p>
         <Show when={savedItem()}>{(saved) => <p class={styles.text}>{saved().text}</p>}</Show>
         <Show when={review()}>

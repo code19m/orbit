@@ -1,15 +1,15 @@
+import { runTransaction } from 'firebase/firestore';
 import * as v from 'valibot';
 import type { Schedule, Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
+import { isDenied, isInvalid, RefusedError } from './errors';
 import {
   type Approval,
   approveItem,
   type Capture,
   captureItem,
-  captureOnce,
   captureRelated,
   discardItem,
-  NotInInboxError,
   type Related,
   removeItem,
   restoreItem,
@@ -17,7 +17,7 @@ import {
 import type { Entry } from './outbox';
 import { type ReviewInput, recordReview } from './reviews';
 import type { Item } from './schemas';
-import type { UserStore } from './store';
+import { accessRef, type UserStore } from './store';
 
 /**
  * What the learner does most, saved in the background (ADR 0020). An action is plain data, so
@@ -93,48 +93,68 @@ export function laneOf(action: Action): string {
 }
 
 /**
- * Saves an action, at most once. `again` says that an earlier try may be stored already: an
- * item that has left the Inbox is then the result of that try, not of another device.
+ * Saves an action, at most once: sent again after its answer was lost, it changes nothing more.
+ * Resolves to the ids of the items it added that have left the Inbox since, on another device.
+ *
+ * Rejects with a {@link RefusedError} when it can never be saved. That takes more than one
+ * refusal by the rules, because `permission-denied` is also the answer to every request while
+ * App Check has no valid token, and to an account that lost its access; both can pass. The rules
+ * mean this action only when they let the account in right after, and then refuse it again.
  */
 export async function sendAction(
   store: UserStore,
-  { at, action }: Entry<Action>,
-  again: boolean,
+  entry: Entry<Action>,
   schedulers: () => Promise<Schedulers>,
-): Promise<void> {
+): Promise<readonly string[]> {
   try {
-    switch (action.kind) {
-      case 'capture':
-        // The first write is a plain one, which the Inbox listener shows at once.
-        await (again
-          ? captureOnce(store, action.itemId, action.capture, at)
-          : captureItem(store, action.capture, at, action.itemId));
-        return;
-      case 'uncapture':
-        await removeItem(store, action.itemId);
-        return;
-      case 'approve': {
-        const { itemId, approval, retention } = action;
-        await approveItem(store, itemId, approval, retention, await schedulers(), at);
-        return;
-      }
-      case 'related':
-        await captureRelated(store, action.parent, action.related, at);
-        return;
-      case 'discard':
-        await discardItem(store, action.itemId, at);
-        return;
-      case 'restore':
-        await restoreItem(store, action.itemId, action.retention, await schedulers(), at);
-        return;
-      case 'grade': {
-        const scheduler = await (await schedulers()).get(action.retention);
-        await recordReview(store, action.review, scheduler, at);
-        return;
-      }
-    }
+    return await save(store, entry, schedulers);
   } catch (error) {
-    if (again && error instanceof NotInInboxError) return;
-    throw error;
+    if (isInvalid(error) || error instanceof v.ValiError) throw refusal(error);
+    if (!isDenied(error) || !(await isLetIn(store))) throw error;
   }
+  try {
+    return await save(store, entry, schedulers);
+  } catch (error) {
+    throw isDenied(error) ? refusal(error) : error;
+  }
+}
+
+const refusal = (cause: unknown) => new RefusedError('This change cannot be saved.', { cause });
+
+/** Whether the server lets this account in now, asked the way actions are saved. */
+async function isLetIn(store: UserStore): Promise<boolean> {
+  return (await runTransaction(store.db, (tx) => tx.get(accessRef(store)))).exists();
+}
+
+async function save(
+  store: UserStore,
+  { at, action }: Entry<Action>,
+  schedulers: () => Promise<Schedulers>,
+): Promise<readonly string[]> {
+  switch (action.kind) {
+    case 'capture':
+      return captureItem(store, action.itemId, action.capture, at);
+    case 'related':
+      return captureRelated(store, action.parent, action.related, at);
+    case 'uncapture':
+      await removeItem(store, action.itemId);
+      break;
+    case 'approve': {
+      const { itemId, approval, retention } = action;
+      await approveItem(store, itemId, approval, retention, await schedulers(), at);
+      break;
+    }
+    case 'discard':
+      await discardItem(store, action.itemId, at);
+      break;
+    case 'restore':
+      await restoreItem(store, action.itemId, action.retention, await schedulers(), at);
+      break;
+    case 'grade': {
+      const scheduler = await (await schedulers()).get(action.retention);
+      await recordReview(store, action.review, scheduler, at);
+      break;
+    }
+  }
+  return [];
 }

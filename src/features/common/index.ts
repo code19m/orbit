@@ -1,4 +1,4 @@
-export { saveCapture } from './capture';
+export { saveCapture, savedHere } from './capture';
 export { letterOf, ownsKeys } from './keys';
 export {
   AI_MESSAGES,

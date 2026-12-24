@@ -23,6 +23,11 @@ export interface Server {
 export interface Connection {
   /** False while the server cannot be reached, as far as the app can tell. */
   online: Accessor<boolean>;
+  /**
+   * True when the server has not been reached for a while although the device has a network.
+   * Something this visit started with may be in the way, so loading the app again can help.
+   */
+  stuck: Accessor<boolean>;
   /** Asks this server from now on, until the returned function is called. */
   follow: (server: Server) => () => void;
 }
@@ -31,6 +36,8 @@ export interface Connection {
 const FIRST_ANSWER_MS = 10_000;
 /** How long a dropped connection may take to come back before the app says that it is gone. */
 const DROP_MS = 2_000;
+/** How long a device with a network may do without the server before it is {@link Connection.stuck}. */
+const STUCK_MS = 30_000;
 
 /**
  * Whether the app has a connection. It drives the "No connection" banner, and decides what waits
@@ -47,29 +54,33 @@ const DROP_MS = 2_000;
 export function createConnection(win: ConnectionWindow = window): Connection {
   // Following starts while the app is created, and may change what shows.
   const [online, setOnline] = createSignal(win.navigator.onLine, { ownedWrite: true });
+  const [stuck, setStuck] = createSignal(false, { ownedWrite: true });
   let server: Server | undefined;
   /** What the server said last; undefined before its first answer. */
   let reached: boolean | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timers: ReturnType<typeof setTimeout>[] = [];
 
-  const show = (value: boolean) => {
-    clearTimeout(timer);
-    setOnline(value);
+  /** Runs `show` after `ms`, unless something new is known by then. */
+  const later = (ms: number, show: () => void) => {
+    timers.push(setTimeout(show, ms));
   };
-  /** Shows that the connection is gone, unless something new is known before `ms` have passed. */
-  const showLostAfter = (ms: number) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => setOnline(false), ms);
+  const forget = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers = [];
   };
 
   const update = () => {
-    if (reached === true) show(true);
-    else if (!win.navigator.onLine) show(false);
-    else if (reached === false) showLostAfter(DROP_MS);
-    else {
-      show(true);
-      if (server) showLostAfter(FIRST_ANSWER_MS);
+    forget();
+    setStuck(false);
+    const hasNetwork = win.navigator.onLine;
+    if (reached === true || !hasNetwork || !server) {
+      setOnline(reached === true || hasNetwork);
+      return;
     }
+    const isFirst = reached === undefined;
+    if (isFirst) setOnline(true);
+    later(isFirst ? FIRST_ANSWER_MS : DROP_MS, () => setOnline(false));
+    later(STUCK_MS, () => setStuck(true));
   };
 
   // Phones cut the connection of an app in the background. The learner who comes back should
@@ -85,7 +96,7 @@ export function createConnection(win: ConnectionWindow = window): Connection {
   win.document.addEventListener('visibilitychange', onVisibility);
   if (getOwner()) {
     onCleanup(() => {
-      clearTimeout(timer);
+      forget();
       win.removeEventListener('online', update);
       win.removeEventListener('offline', update);
       win.document.removeEventListener('visibilitychange', onVisibility);
@@ -94,11 +105,14 @@ export function createConnection(win: ConnectionWindow = window): Connection {
 
   return {
     online,
+    stuck,
     follow(next) {
       server = next;
       reached = undefined;
       update();
       const stop = next.follow((value) => {
+        // The same answer again is no news: a server that keeps refusing is not a new drop.
+        if (value === reached) return;
         reached = value;
         update();
       });

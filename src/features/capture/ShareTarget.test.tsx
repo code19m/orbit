@@ -65,6 +65,7 @@ function open(start: { online?: boolean } = {}) {
       practice: {} as AppServices['practice'],
       synced: () => true,
       whenSynced: () => true,
+      keeps: () => true,
       signOut: async () => {},
       showTheme: () => {},
       save,

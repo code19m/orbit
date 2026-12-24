@@ -45,6 +45,11 @@ export interface AppServices {
    * the server refused it, which a toast has explained by then. `at` is now unless given.
    */
   save: (action: Action, at?: Date) => Promise<boolean>;
+  /**
+   * Whether this device can keep what waits to be saved. Where storage is blocked or full it is
+   * only in this tab, and lost with it.
+   */
+  keeps: () => boolean;
   /** The learner's list of topics: English first, then the others by name. */
   topics: Accessor<Topic[]>;
   /** Inbox items, oldest first. */

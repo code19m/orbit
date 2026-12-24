@@ -142,6 +142,7 @@ function setup(start: Start = {}) {
       practice: {} as AppServices['practice'],
       synced,
       whenSynced: () => true,
+      keeps: () => true,
       save: async () => true,
       signOut,
     };

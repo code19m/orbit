@@ -1,6 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceStore } from './device-store';
 
+/** A range of keys, as a question about one key. */
+type Range = (key: string) => boolean;
+const RANGES = {
+  bound:
+    (lower: string, upper: string): Range =>
+    (key) =>
+      key >= lower && key <= upper,
+  // Both are only used with their end left out.
+  lowerBound:
+    (lower: string, open: true): Range =>
+    (key) =>
+      open && key > lower,
+  upperBound:
+    (upper: string, open: true): Range =>
+    (key) =>
+      open && key < upper,
+};
+
 /** The parts of IndexedDB the store uses, answering in microtasks as the browser does later. */
 function fakeIndexedDb() {
   const tables = new Map<string, Map<string, unknown>>();
@@ -11,6 +29,8 @@ function fakeIndexedDb() {
     onclose: (() => void) | null = null;
     onversionchange: (() => void) | null = null;
     closed = false;
+    /** Every request fails, as Safari does to a connection after a time in the background. */
+    broken = false;
     constructor() {
       connections.push(this);
     }
@@ -22,6 +42,7 @@ function fakeIndexedDb() {
     }
     transaction(name: string) {
       if (this.closed) throw new DOMException('The connection is closed.', 'InvalidStateError');
+      const fails = failing || this.broken;
       const table = tables.get(name) ?? new Map<string, unknown>();
       const transaction = {
         error: new DOMException('The disk is full.', 'QuotaExceededError'),
@@ -31,26 +52,22 @@ function fakeIndexedDb() {
           get: (key: string) => ({ result: structuredClone(table.get(key)) }),
           put: (value: unknown, key: string) => {
             const copy = structuredClone(value);
-            if (!failing) table.set(key, copy);
+            if (!fails) table.set(key, copy);
             return { result: key };
           },
-          getAll: (range: { lower: string; upper: string }) => ({
+          getAll: (range: Range) => ({
             result: [...table.keys()]
-              .filter((key) => key >= range.lower && key <= range.upper)
+              .filter(range)
               .sort()
               .map((key) => structuredClone(table.get(key))),
           }),
-          delete: (key: string) => {
-            table.delete(key);
-            return { result: undefined };
-          },
-          clear: () => {
-            table.clear();
+          delete: (range: Range) => {
+            for (const key of [...table.keys()].filter(range)) table.delete(key);
             return { result: undefined };
           },
         }),
       };
-      queueMicrotask(() => (failing ? transaction.onabort() : transaction.oncomplete()));
+      queueMicrotask(() => (fails ? transaction.onabort() : transaction.oncomplete()));
       return transaction;
     }
   }
@@ -78,7 +95,7 @@ function fakeIndexedDb() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal('IDBKeyRange', { bound: (lower: string, upper: string) => ({ lower, upper }) });
+  vi.stubGlobal('IDBKeyRange', RANGES);
 });
 
 afterEach(() => {
@@ -91,24 +108,40 @@ function setup() {
 }
 
 describe('createDeviceStore', () => {
-  it('keeps values, dates included, until they are cleared', async () => {
+  it('keeps values, dates included, until they are removed', async () => {
     const { store } = setup();
     expect(await store.read('a')).toBeUndefined();
     await store.write('a', { at: new Date(5) });
     expect(await store.read('a')).toEqual({ at: new Date(5) });
-    await store.clear();
+    await store.remove('a');
     expect(await store.read('a')).toBeUndefined();
   });
 
-  it('lists the values whose keys start with a prefix, in the order of their keys', async () => {
-    const { store } = setup();
-    expect(await store.list('u1/outbox/')).toEqual([]);
-    for (const key of ['u1/outbox/2', 'u1/outbox/1', 'u1/topics', 'u10/outbox/1']) {
-      await store.write(key, key);
-    }
-    expect(await store.list('u1/outbox/')).toEqual(['u1/outbox/1', 'u1/outbox/2']);
-    await store.remove('u1/outbox/1');
-    expect(await store.list('u1/outbox/')).toEqual(['u1/outbox/2']);
+  describe('with values under several prefixes', () => {
+    const KEYS = ['a/topics', 'outbox/u1/1', 'outbox/u1/2', 'outbox/u10/1', 'u1/topics'];
+    const filled = async () => {
+      const { store } = setup();
+      for (const key of [...KEYS].reverse()) await store.write(key, key);
+      return store;
+    };
+
+    it('lists those of one, in the order of their keys', async () => {
+      const store = await filled();
+      expect(await store.list('outbox/u1/')).toEqual(['outbox/u1/1', 'outbox/u1/2']);
+      expect(await store.list('u2/')).toEqual([]);
+    });
+
+    it('removes those of one', async () => {
+      const store = await filled();
+      await store.remove('outbox/u1/');
+      expect(await store.list('')).toEqual(['a/topics', 'outbox/u10/1', 'u1/topics']);
+    });
+
+    it('removes all but those of one', async () => {
+      const store = await filled();
+      await store.clear('outbox/');
+      expect(await store.list('')).toEqual(['outbox/u1/1', 'outbox/u1/2', 'outbox/u10/1']);
+    });
   });
 
   it('opens the database once', async () => {
@@ -128,15 +161,29 @@ describe('createDeviceStore', () => {
     expect(database.connections).toHaveLength(3);
   });
 
-  it('finds nothing and drops what it is given while the disk is full', async () => {
+  it('repeats a write that failed on a broken connection, on a new one', async () => {
     const { database, store } = setup();
     await store.write('a', 1);
+    const [connection] = database.connections;
+    if (connection) connection.broken = true;
+    await store.write('a', 2);
+    expect(store.works()).toBe(true);
+    expect(await store.read('a')).toBe(2);
+    expect(database.connections).toHaveLength(2);
+  });
+
+  it('finds nothing and drops what it is given while the disk is full, and says so', async () => {
+    const { database, store } = setup();
+    await store.write('a', 1);
+    expect(store.works()).toBe(true);
     database.fail(true);
     await store.write('a', 2);
+    expect(store.works()).toBe(false);
     expect(await store.read('a')).toBeUndefined();
     expect(await store.list('a')).toEqual([]);
     database.fail(false);
     expect(await store.read('a')).toBe(1);
+    expect(store.works()).toBe(true);
   });
 
   it('drops a value that cannot be stored', async () => {
@@ -156,7 +203,8 @@ describe('createDeviceStore', () => {
       expect(await store.read('a')).toBeUndefined();
       expect(await store.list('a')).toEqual([]);
       await store.remove('a');
-      await store.clear();
+      await store.clear('b');
+      expect(store.works()).toBe(false);
     }
   });
 });

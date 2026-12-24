@@ -79,6 +79,17 @@ export default function Gallery() {
       <Banner icon="wifi-off" value="3 changes to save">
         No connection
       </Banner>
+      <Banner
+        icon="alert"
+        value="3 changes"
+        action={
+          <Button size="small" variant="secondary">
+            Reload
+          </Button>
+        }
+      >
+        Cannot save right now
+      </Banner>
 
       <div class={styles.content}>
         <Switch label="Dark theme" checked={dark()} onChange={toggleTheme} />

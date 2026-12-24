@@ -12,15 +12,16 @@ import {
 import type { DataConfig } from '~/data/config';
 import { connect } from '~/data/firebase';
 import { live } from '~/data/live';
+import { OUTBOX_PREFIX } from '~/data/outbox';
 import { NoAccess, SignIn } from '~/features/auth';
 import type { Connection, DevicePrefs } from '~/platform';
-import SignedIn from './SignedIn';
+import SignedIn, { type SignedInProps } from './SignedIn';
 
 export interface GateProps {
   config: DataConfig;
   connection: Connection;
   prefs: DevicePrefs;
-  banners: (unsaved?: Accessor<number>) => JSX.Element;
+  banners: SignedInProps['banners'];
   children?: JSX.Element;
 }
 
@@ -45,9 +46,11 @@ export default function Gate(props: GateProps) {
   // A different account gets a fresh app; the same one keeps it when its session updates.
   const uid = createMemo(() => account()?.uid ?? null);
   createEffect(account, (current) => rememberAccount(current));
-  // Signed out, or another account: what the device kept of the last one goes.
+  // Signed out, or another account: what the device kept of the last one goes. Changes that the
+  // server does not have yet stay, as Firebase can end a session by itself: they are saved when
+  // their account is back (ADR 0020). Another one never sees them.
   createEffect(uid, (current, before) => {
-    if (current === null || before !== undefined) void firebase.device.clear();
+    if (current === null || before !== undefined) void firebase.device.clear(OUTBOX_PREFIX);
   });
   const blocked = createMemo(() => {
     const current = session();

@@ -1,5 +1,4 @@
 import { type FirebaseApp, initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import {
   type Auth,
   browserLocalPersistence,
@@ -15,6 +14,7 @@ import {
   memoryLocalCache,
 } from 'firebase/firestore';
 import { createDeviceStore, type DeviceStore } from '~/platform';
+import { startAppCheck } from './app-check';
 import type { DataConfig } from './config';
 
 export interface Services {
@@ -47,15 +47,7 @@ export function connect(config: DataConfig, returning: boolean): Services {
   const app = initializeApp(config.firebase);
 
   if (!config.emulators && config.recaptchaSiteKey) {
-    if (config.appCheckDebugToken) {
-      // Read by App Check during initialisation, only when a debug token is configured.
-      (self as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }).FIREBASE_APPCHECK_DEBUG_TOKEN =
-        config.appCheckDebugToken;
-    }
-    initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(config.recaptchaSiteKey),
-      isTokenAutoRefreshEnabled: true,
-    });
+    startAppCheck(app, config.recaptchaSiteKey, config.appCheckDebugToken);
   }
 
   const auth = initializeAuth(app, {

@@ -33,6 +33,7 @@ export {
   type RecordOptions,
   startRecording,
 } from './recorder';
+export { insistOnScript } from './script';
 export {
   ACCENT_LANG,
   chooseVoice,

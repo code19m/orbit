@@ -29,8 +29,8 @@ colors:
   danger: "#c4232b"
   danger-dark: "#f08a8a"
   brand: "#0e2a47"
-  brand-orbit: "#b8c9da"
-  brand-moon: "#ffffff"
+  brand-planet: "#ffbe45"
+  brand-ring: "#ffffff"
 typography:
   display:
     fontFamily: "Golos Text, system-ui, sans-serif"
@@ -141,7 +141,7 @@ The palette is warm grey stone ("Marble") by day and a soft blue-grey ("Evening"
 
 **Key Characteristics:**
 
-- One accent colour (navy by day, pale steel by night). No second brand colour.
+- One accent colour (navy by day, pale steel by night). The logo's amber stays in the logo.
 - Quiet surfaces: a tonal step and a faint resting shadow; only floating layers lift.
 - A navy shell (header and tab bar on phones, a rail or a sidebar beside the page on wider screens) frames the warm content area.
 - Values with short labels instead of sentences; help waits behind what it explains.
@@ -174,7 +174,7 @@ A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim
 
 ### Brand
 
-- **Brand** (brand, brand-orbit, brand-moon): the app icon's own navy, steel and white. They are the same in both themes and only the logo uses them.
+- **Brand** (brand, brand-planet, brand-ring): the app icon's own navy, amber and white. They are the same in both themes and only the logo uses them.
 
 ### Named Rules
 
@@ -243,11 +243,12 @@ Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px,
 
 ## Logo
 
-An orbit drawn as the letter O: a steel ring, heavier on the far side, open where a white moon passes on its way back. It says what the app does: items circle back.
+A planet with its ring: an amber disc in a tilted white ring, on navy.
 
-- `public/favicon.svg` is the source, on its navy tile with rounded corners. `pnpm icons` draws the PNG icons from it; `Logo` (`src/features/auth`) draws the same shapes in the app.
-- On the navy shell the mark stands without its tile. On the page (sign-in) it keeps the tile.
+- `public/favicon.svg` is the source, on its navy tile with rounded corners. `pnpm icons` draws the PNG icons from it; `Logo` (`src/features/auth`) draws the same shapes in the app, and a test compares the two.
+- On the navy shell the mark stands without its tile, with the planet centred over the icons below it. On the page (sign-in) and in a contrast theme it keeps the tile.
 - It works from 16 px up. It is never recoloured, stretched, outlined or animated, and the name Orbit stands beside it, except on the rail and in the browser's tab.
+- A new mark gets new file names for the icons in the manifest: Chrome looks for a new icon only when the icon's address changes, and then asks before it replaces the old one.
 
 ## Components
 

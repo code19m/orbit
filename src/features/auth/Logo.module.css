@@ -9,10 +9,10 @@
   fill: var(--color-brand);
 }
 
-.orbit {
-  fill: var(--color-brand-orbit);
+.planet {
+  fill: var(--color-brand-planet);
 }
 
-.moon {
-  fill: var(--color-brand-moon);
+.ring {
+  fill: var(--color-brand-ring);
 }

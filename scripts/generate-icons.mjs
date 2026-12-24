@@ -12,12 +12,15 @@ const source = readFileSync(join(PUBLIC, 'favicon.svg'), 'utf8');
 /**
  * name, pixel size, corner radius (0 = full-bleed square, the platform applies its own mask),
  * glyph scale (maskable icons keep the glyph inside the central 80% safe zone).
+ *
+ * The manifest's icons are named after the mark: Chrome looks for a new icon for an installed app
+ * only when the icon's address changes, so a new mark needs new names here and in vite.config.ts.
  */
 const ICONS = [
-  ['icon-192.png', 192, 112, 1],
-  ['icon-512.png', 512, 112, 1],
-  ['icon-maskable-512.png', 512, 0, 0.8],
-  ['apple-touch-icon.png', 180, 0, 0.9],
+  ['icon-planet-192.png', 192, 112, 1],
+  ['icon-planet-512.png', 512, 112, 1],
+  ['icon-planet-maskable-512.png', 512, 0, 0.9],
+  ['apple-touch-icon.png', 180, 0, 1],
 ];
 
 function variant(size, radius, scale) {

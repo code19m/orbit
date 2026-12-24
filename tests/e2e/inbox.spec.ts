@@ -51,18 +51,11 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(
     page.getByText('Explain or use it yourself. Reviews come more often.'),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'New topic' }).click();
-  const newTopic = page.getByRole('dialog', { name: 'New topic' });
-  await newTopic.getByRole('textbox', { name: 'Name' }).fill('Science');
-  await newTopic.getByRole('button', { name: 'Add topic' }).click();
-  await expect(newTopic).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Science', pressed: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Approve' }).click();
 
-  // The item below opens; the new topic is now one of the learner's, not chosen for this one.
+  // The item below opens.
   await expect(draftCard(page, 'serendipity')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Science', pressed: false })).toBeVisible();
   await page.getByRole('button', { name: 'Approve' }).click();
 
   await expect(page).toHaveURL(/\/inbox$/);
@@ -75,9 +68,6 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(waitingCards(page, 'New')).toHaveText('2');
   await expect(startPractice(page)).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Science' }).click();
-  await expect(page.getByText(/^1 card · about \d+ min$/)).toBeVisible();
-  await expect(page.getByText('1 new', { exact: true })).toBeVisible();
 });
 
 test('Discard opens the list, and Undo brings the item back', async ({ signedIn: page }) => {

@@ -179,9 +179,13 @@ const TopicFieldsSchema = v.object({
   createdAt: v.date(),
 });
 
-export type Topic = v.InferOutput<typeof TopicFieldsSchema> & { id: string };
+/** A topic on the learner's list. */
+export interface Topic {
+  id: string;
+  name: string;
+}
 
 export function parseTopic(topicId: string, data: unknown): Topic | null {
   const fields = v.safeParse(TopicFieldsSchema, data);
-  return fields.success ? { ...fields.output, id: topicId } : null;
+  return fields.success ? { id: topicId, name: fields.output.name } : null;
 }

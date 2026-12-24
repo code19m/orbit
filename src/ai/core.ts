@@ -61,7 +61,7 @@ function validated<T extends v.GenericSchema>(schema: T, json: unknown): v.Infer
   return result;
 }
 
-/** The model answers `{ kind, [kind]: content, level, topics, split }`; the domain wants `content`. */
+/** The model answers `{ kind, [kind]: content, level, … }`; the domain wants `content`. */
 function toProposal(json: unknown, expected: ItemKind | null): Proposal {
   const answer = (json ?? {}) as Record<string, unknown>;
   const kind = answer.kind;
@@ -72,8 +72,7 @@ function toProposal(json: unknown, expected: ItemKind | null): Proposal {
     kind,
     content: answer[kind],
     level: answer.level,
-    topics: answer.topics,
-    ...(kind === 'question' ? { split: answer.split } : {}),
+    ...(kind === 'question' ? { topics: answer.topics, split: answer.split } : {}),
   });
 }
 
@@ -104,7 +103,7 @@ export function createAiClient(generate: Generate, model: string): AiClient {
       const text = await generate({
         system: DRAFT_SYSTEM,
         parts: [{ text: draftPrompt(request) }],
-        schema: proposalJsonSchema(request.kind, request.languages),
+        schema: proposalJsonSchema(request.kind, request.languages, request.topics),
         signal: options?.signal,
       });
       return toProposal(parseJson(text), request.kind);

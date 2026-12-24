@@ -46,7 +46,6 @@ const proposal = {
   kind: 'vocab',
   content: vocabContent() as VocabContent,
   level: 'master',
-  topics: [],
 } satisfies Proposal;
 
 const capture = () => captureItem(store(), { text: 'regard', source: 'text' }, NOW);

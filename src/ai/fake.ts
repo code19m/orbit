@@ -68,11 +68,13 @@ function content(kind: ItemKind, text: string, languages: readonly LanguageCode[
 function proposalFor(request: DraftRequest): Proposal {
   if (request.text.includes(FAIL_MARKER)) throw new AiError('unavailable');
   const kind = request.kind ?? guessKind(request.text);
+  const text = request.text.toLowerCase();
   return v.parse(ProposalSchema, {
     kind,
     content: content(kind, request.text.trim(), request.languages),
     level: kind === 'vocab' ? 'master' : 'recognize',
-    topics: request.topics.slice(0, 1),
+    // A topic fits a question that names it.
+    topics: request.topics.filter((topic) => text.includes(topic.toLowerCase())),
   });
 }
 

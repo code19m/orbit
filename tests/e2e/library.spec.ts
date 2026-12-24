@@ -66,16 +66,13 @@ test.describe('a word, a rule and a question', () => {
 test.describe('more items than one page', () => {
   const others: Approved[] = Array.from({ length: 30 }, (_, index) => ({
     text: `word ${index + 1}`,
-    // The learner already has this topic; the item below does not.
-    topics: index === 0 ? ["O'zbek"] : [],
   }));
   test.use({
     stored: { approved: [{ text: 'serendipity', level: 'recognize' }, ...others] },
   });
 
-  test('an item changes its level, topics and state, and Back shows the same rows', async ({
+  test('a word changes its level and state, and Back shows the same rows', async ({
     signedIn: page,
-    isMobile,
   }) => {
     await goTo(page, 'Library');
     await expect(libraryRows(page)).toHaveCount(30);
@@ -94,20 +91,6 @@ test.describe('more items than one page', () => {
       /^Word to meaning\s*New, not practised yet$/,
       /^Meaning to word\s*New, not practised yet$/,
     ]);
-
-    const sheet = page.getByRole('dialog', { name: 'Topics' });
-    const chips = sheet.getByRole('group', { name: 'Topics' }).getByRole('button');
-    await page.getByRole('button', { name: 'Change topics' }).click();
-    const name = sheet.getByRole('textbox', { name: 'New topic' });
-    await name.fill('Travel');
-    await sheet.getByRole('button', { name: 'Add topic' }).click();
-    // Another apostrophe and case: the learner's own "O'zbek", not a second topic.
-    await name.fill('o‘zbek');
-    await sheet.getByRole('button', { name: 'Add topic' }).click();
-    await expect(chips).toHaveText(["O'zbek", 'Travel']);
-    await sheet.getByRole('button', { name: 'Save' }).click();
-    await expect(sheet).toBeHidden();
-    await expect(page.getByText("O'zbek, Travel")).toBeVisible();
 
     const archived = page.getByText('This item is archived, so its cards are paused.');
     await page.getByRole('button', { name: 'Archive' }).click();
@@ -128,15 +111,9 @@ test.describe('more items than one page', () => {
     await expect(row(page, 'serendipity')).toBeInViewport();
     await expect(row(page, 'serendipity')).toContainText('Master');
 
-    // After a reload, all of it comes from the server: the learner has each topic once, and
-    // the item has both.
+    // After a reload, all of it comes from the server.
     await page.reload();
-    if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
-    const topics = page.getByRole('group', { name: 'Topic' });
-    await expect(topics.getByRole('button')).toHaveText(['All topics', "O'zbek", 'Travel']);
-    await topics.getByRole('button', { name: 'Travel' }).click();
+    await librarySearch(page).fill('serendipity');
     await expect(libraryRows(page)).toHaveText([/^serendipity\s*Word or phrase\s*Master/]);
-    await topics.getByRole('button', { name: "O'zbek" }).click();
-    await expect(libraryRows(page)).toHaveText([/^word 1\s*Word or phrase/, /^serendipity/]);
   });
 });

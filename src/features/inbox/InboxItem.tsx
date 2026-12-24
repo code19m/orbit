@@ -30,7 +30,7 @@ import {
 import type { Item, Topic } from '~/data/schemas';
 import { blankCard, type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
-import { tidyTopicName, topicKey } from '~/domain/topics';
+import { topicNamed } from '~/domain/topics';
 import { type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
@@ -38,7 +38,7 @@ import { ButtonLink, Chip, EmptyState, type MenuItem, Skeleton, Surface, showToa
 import { AskSection } from './Ask';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { createConversation } from './conversation';
-import { ActionBar, DecideChoices, type TopicChoice } from './Decide';
+import { ActionBar, DecideChoices } from './Decide';
 import { CardSkeleton, CHANGED, DraftSection, SplitOffer } from './Draft';
 import { contentOf, type DraftView, draftView, knownKind } from './draft-view';
 import styles from './InboxItem.module.css';
@@ -80,22 +80,8 @@ export function InboxItem() {
 const termKey = (term: string) => term.trim().replace(/\s+/g, ' ').toLowerCase();
 
 /**
- * The learner's topics by {@link topicKey}. Two can share a key, such as "O‘zbek" and "O'zbek"
- * made before apostrophes matched: the first counts, as the topics repository picks it
- * (data/topics.ts).
- */
-function topicsByKey(topics: readonly Topic[]): Map<string, Topic> {
-  const byKey = new Map<string, Topic>();
-  for (const topic of topics) {
-    const key = topicKey(topic.name);
-    if (!byKey.has(key)) byKey.set(key, topic);
-  }
-  return byKey;
-}
-
-/**
  * Where to go after this item: the item below it in the list as it was when the learner
- * acted, else the newest one left, else the list.
+ * acted, else the first one left, else the list.
  */
 function nextPath(before: readonly Item[], after: readonly Item[], doneId: string): string {
   const open = new Set(after.map((item) => item.id));
@@ -343,12 +329,11 @@ function ItemScreen(props: { id: string }) {
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createDraftState<Level | null>(revision, null);
   const level = (): Level => levelChoice() ?? suggestion()?.level ?? 'recognize';
+  // Topic ids. Only a question has topics to choose (domain/topics.ts).
   const [topicChoice, setTopicChoice] = createDraftState<ReadonlySet<string> | null>(
     revision,
     null,
   );
-  // Names the learner typed. They stay pressed when a new draft arrives.
-  const [newTopics, setNewTopics] = createSignal<readonly string[]>([]);
 
   // The draft was restarted while open. A restart from this device is expected; any other
   // came from another device, and the learner should know the draft is new.
@@ -384,61 +369,36 @@ function ItemScreen(props: { id: string }) {
     if (presence() === 'missing') return MISSING;
     return arrival() ?? (changedElsewhere() ? CHANGED : '');
   };
-  const topicChoices = createMemo((): TopicChoice[] => {
-    const byKey = new Map<string, TopicChoice>();
-    const add = (name: string) => {
-      const key = topicKey(name);
-      if (!byKey.has(key)) byKey.set(key, { key, name: tidyTopicName(name) });
-    };
-    // Suggested and new ones first: they start pressed. Then the learner's other topics. A
-    // name that matches one of theirs (domain/topics.ts) shows as theirs.
-    const theirs = topicsByKey(app.topics());
-    for (const name of [...(suggestion()?.topics ?? []), ...newTopics()]) {
-      add(theirs.get(topicKey(name))?.name ?? name);
-    }
-    for (const topic of app.topics()) add(topic.name);
-    return [...byKey.values()];
-  });
-  const selected = createMemo((): ReadonlySet<string> => {
-    const names = new Map(app.topics().map((topic) => [topic.id, topic.name]));
-    const kept = (shown()?.topicIds ?? []).flatMap((id) => names.get(id) ?? []);
-    const chosen =
-      topicChoice() ?? [...(suggestion()?.topics ?? []), ...kept, ...newTopics()].map(topicKey);
-    // Only topics on screen count: one deleted on another device is neither shown nor saved.
-    const shownKeys = new Set(topicChoices().map((topic) => topic.key));
-    return new Set([...chosen].filter((key) => shownKeys.has(key)));
-  });
-  const toggleTopic = (topic: TopicChoice) => {
-    const next = new Set(selected());
-    if (next.has(topic.key)) next.delete(topic.key);
-    else next.add(topic.key);
-    setTopicChoice(next);
-  };
-  const addTopic = (name: string) => {
-    const key = topicKey(name);
-    if (key === '') return;
-    if (!topicChoices().some((topic) => topic.key === key)) {
-      setNewTopics((names) => [...names, tidyTopicName(name)]);
-    }
-    setTopicChoice(new Set([...selected(), key]));
-  };
-
   /**
-   * The chosen topics: ids of the learner's own, and names of new ones. A new topic is created
-   * with the approval, in its transaction, so a refused approval leaves no empty topic.
+   * The topics that start pressed: those the item has, and the AI's suggestions. A suggestion is
+   * a name, and it counts only while a topic on the list has it: a draft from before the list,
+   * or from before a topic was deleted, can suggest others.
    */
-  const chosenTopics = (): Pick<Approval, 'topicIds' | 'newTopics'> => {
-    const known = app.topics();
-    const theirs = topicsByKey(known);
-    const topicIds: string[] = [];
-    const names: string[] = [];
-    for (const topic of topicChoices()) {
-      if (!selected().has(topic.key)) continue;
-      const id = theirs.get(topic.key)?.id;
-      if (id === undefined) names.push(topic.name);
-      else topicIds.push(id);
-    }
-    return { topicIds, newTopics: { names, known } };
+  const startTopics = createMemo((): ReadonlySet<string> => {
+    const kept = shown()?.topicIds ?? [];
+    const draft = suggestion();
+    const suggested = draft?.kind === 'question' ? draft.topics : [];
+    return new Set([
+      ...kept,
+      ...suggested.flatMap((name) => topicNamed(app.topics(), name)?.id ?? []),
+    ]);
+  });
+  // The pressed ones come first: on a phone, the row's end is out of sight.
+  const topicChoices = createMemo((): Topic[] => {
+    const first = (topic: Topic) => startTopics().has(topic.id);
+    const list = app.topics();
+    return [...list.filter(first), ...list.filter((topic) => !first(topic))];
+  });
+  // Only topics on screen count: one deleted on another device is neither shown nor saved.
+  const selected = createMemo((): ReadonlySet<string> => {
+    const chosen = topicChoice() ?? startTopics();
+    return new Set(app.topics().flatMap(({ id }) => (chosen.has(id) ? id : [])));
+  });
+  const toggleTopic = (topicId: string) => {
+    const next = new Set(selected());
+    if (next.has(topicId)) next.delete(topicId);
+    else next.add(topicId);
+    setTopicChoice(next);
   };
 
   // Writes. One at a time: a second press while one runs does nothing.
@@ -508,7 +468,7 @@ function ItemScreen(props: { id: string }) {
       // The card as the learner sees it, with their edits, tidied (domain/edit.ts).
       approved: check.card,
       level: level(),
-      ...chosenTopics(),
+      topicIds: [...selected()],
       // The revision on screen: approval is refused if the stored draft has moved on since.
       revision: item.draft.revision,
     };
@@ -764,7 +724,6 @@ function ItemScreen(props: { id: string }) {
                     topics={topicChoices()}
                     selected={selected()}
                     onToggleTopic={toggleTopic}
-                    onNewTopic={addTopic}
                   />
                 )}
               </Show>

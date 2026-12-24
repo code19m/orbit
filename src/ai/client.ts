@@ -19,7 +19,7 @@ export interface DraftRequest extends Learner {
   context?: { sentence?: string | undefined; source?: string | undefined } | undefined;
   /** The learner's choice of kind; null lets the AI decide. */
   kind: ItemKind | null;
-  /** Names of the learner's topics, so the AI reuses them. */
+  /** Names of the topics on the learner's list, the only ones a question can get. */
   topics: readonly string[];
 }
 
@@ -27,7 +27,6 @@ export interface RefineRequest extends Learner {
   proposal: Proposal;
   /** What the learner wants changed, in their words. */
   request: string;
-  topics: readonly string[];
 }
 
 export interface AskRequest {

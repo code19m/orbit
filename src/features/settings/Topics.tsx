@@ -10,19 +10,23 @@ import {
   untrack,
 } from 'solid-js';
 import type { Topic } from '~/data/schemas';
-import { deleteTopic, UnfinishedDeleteError } from '~/data/topics';
-import { needsConnection } from '~/features/common';
+import { addTopic, deleteTopic, UnfinishedDeleteError } from '~/data/topics';
+import { LIMITS } from '~/domain/model';
+import { ENGLISH, tidyTopicName, topicNamed } from '~/domain/topics';
+import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { IconButton, Skeleton, showToast } from '~/ui';
+import { VoiceTextField } from '~/features/voice';
+import { Button, IconButton, Skeleton, showToast } from '~/ui';
 import { Section } from './Section';
 import type { Saver } from './saver';
-import { DeleteTopicSheet, RenameTopicSheet } from './TopicSheets';
+import { alreadyATopic, DeleteTopicSheet, RenameTopicSheet } from './TopicSheets';
 import styles from './Topics.module.css';
 
 const DELETED = 'Topic deleted.';
 const DELETE_FAILED = 'Could not delete the topic. Try again.';
 /** Some items lost the topic, but it stays, and deleting it again finishes (data/topics.ts). */
 const DELETE_UNFINISHED = 'The topic is not fully deleted. Delete it again to finish.';
+const LIST_FULL = `You can have up to ${LIMITS.topics} topics. Delete one to add another.`;
 
 interface RowButtons {
   remove?: HTMLButtonElement;
@@ -35,8 +39,8 @@ interface Progress {
 }
 
 /**
- * Topics (screens.md §9): the learner's topics, each with Rename and Delete, so a typo made
- * when approving does not stay in every filter.
+ * Topics (screens.md §9): the learner's list, the only topics a card can have and the AI can
+ * choose from. English is always on it; the others can be added, renamed and deleted.
  */
 export function Topics(props: { saver: Saver }) {
   return (
@@ -47,6 +51,7 @@ export function Topics(props: { saver: Saver }) {
     >
       <Loading fallback={<TopicsSkeleton />}>
         <TopicList saver={props.saver} />
+        <AddTopic saver={props.saver} />
       </Loading>
     </Section>
   );
@@ -69,7 +74,6 @@ function TopicList(props: { saver: Saver }) {
   const app = useApp();
   const rows = new Map<string, RowButtons>();
   let list: HTMLUListElement | undefined;
-  let empty: HTMLParagraphElement | undefined;
 
   // The topic of each sheet stays set after it closes, for its exit animation.
   const [renaming, setRenaming] = createSignal<Topic>();
@@ -111,17 +115,17 @@ function TopicList(props: { saver: Saver }) {
 
   /**
    * After a delete, focus goes to the topic that took its place, else the one before it, else
-   * the empty list's line. It moves only when the delete left it nowhere.
+   * the list. It moves only when the delete left it nowhere.
    */
   const focusAfterDelete = (next: string | undefined) => {
     if (!focusLost()) return;
     const button = next === undefined ? undefined : rows.get(next)?.remove;
-    (button?.isConnected ? button : empty)?.focus();
+    (button?.isConnected ? button : list)?.focus();
   };
 
   // A sheet whose topic was deleted on another device closes, and the row it would give focus
-  // back to is gone with the topic: focus goes to the list, or to the line that says there are
-  // none. A delete made here moves focus itself (focusAfterDelete).
+  // back to is gone with the topic: focus goes to the list. A delete made here moves focus
+  // itself (focusAfterDelete).
   createEffect(
     () => {
       const renamed = renaming();
@@ -135,7 +139,7 @@ function TopicList(props: { saver: Saver }) {
       if (!gone) return;
       // After the sheet has tried to give focus back.
       queueMicrotask(() => {
-        if (focusLost()) (list?.isConnected ? list : empty)?.focus();
+        if (focusLost()) list?.focus();
       });
     },
   );
@@ -169,39 +173,30 @@ function TopicList(props: { saver: Saver }) {
 
   return (
     <>
-      <Show
-        when={app.topics().length > 0}
-        fallback={
-          <p
-            class={styles.empty}
-            tabindex="-1"
-            ref={(node) => {
-              empty = node;
-            }}
-          >
-            No topics yet. You can give a card topics when you approve it.
-          </p>
-        }
+      <ul
+        class={styles.list}
+        aria-label="Your topics"
+        tabindex="-1"
+        ref={(node) => {
+          list = node;
+        }}
       >
-        <ul
-          class={styles.list}
-          aria-label="Your topics"
-          tabindex="-1"
-          ref={(node) => {
-            list = node;
-          }}
-        >
-          {/* Keyed: a rename brings a new object, and a rebuilt row would drop focus. */}
-          <For each={app.topics()} keyed={(topic) => topic.id}>
-            {(topic) => {
-              // A row's id never changes: it is the row's key.
-              const id = untrack(() => topic().id);
-              const buttons: RowButtons = {};
-              rows.set(id, buttons);
-              onCleanup(() => rows.delete(id));
-              return (
-                <li class={styles.row}>
-                  <span class={styles.name}>{topic().name}</span>
+        {/* Keyed: a rename brings a new object, and a rebuilt row would drop focus. */}
+        <For each={app.topics()} keyed={(topic) => topic.id}>
+          {(topic) => {
+            // A row's id never changes: it is the row's key.
+            const id = untrack(() => topic().id);
+            const buttons: RowButtons = {};
+            rows.set(id, buttons);
+            onCleanup(() => rows.delete(id));
+            return (
+              <li class={styles.row}>
+                <span class={styles.name}>{topic().name}</span>
+                {/* English stays as it is: what it holds, in place of what can be done with it. */}
+                <Show
+                  when={id !== ENGLISH.id}
+                  fallback={<span class={styles.holds}>Words and grammar</span>}
+                >
                   <IconButton
                     icon="pencil"
                     label={`Rename ${topic().name}`}
@@ -217,12 +212,12 @@ function TopicList(props: { saver: Saver }) {
                     }}
                     onClick={() => openDelete(topic())}
                   />
-                </li>
-              );
-            }}
-          </For>
-        </ul>
-      </Show>
+                </Show>
+              </li>
+            );
+          }}
+        </For>
+      </ul>
       <RenameTopicSheet
         open={renameShown()}
         onOpenChange={setRenameOpen}
@@ -241,5 +236,81 @@ function TopicList(props: { saver: Saver }) {
         onDelete={() => void remove(deleting())}
       />
     </>
+  );
+}
+
+/** Adds a topic to the list. Focus stays in the field, for the next one. */
+function AddTopic(props: { saver: Saver }) {
+  const app = useApp();
+  const [name, setName] = createSignal('');
+  /** Why the name was refused. */
+  const [refused, setRefused] = createSignal<string | undefined>(undefined);
+  const [saving, setSaving] = createSignal(false);
+  // Read by the handler: the signal shows a new value only after the next flush.
+  let inFlight = false;
+  let field: HTMLInputElement | HTMLTextAreaElement | undefined;
+  const blank = () => tidyTopicName(name()) === '';
+
+  const refusal = (typed: string): string | undefined => {
+    const same = topicNamed(app.topics(), typed);
+    if (same) return alreadyATopic(same.name);
+    return app.topics().length >= LIMITS.topics ? LIST_FULL : undefined;
+  };
+
+  const add = async (event: SubmitEvent) => {
+    event.preventDefault();
+    if (inFlight || blank() || !app.online()) return;
+    const typed = name();
+    const problem = refusal(typed);
+    setRefused(problem);
+    // Add turns disabled once the field is empty, which drops its focus.
+    field?.focus();
+    if (problem !== undefined) return;
+    inFlight = true;
+    setSaving(true);
+    try {
+      await addTopic(app.store, typed, app.now());
+      // Words typed while it was saved stay for the next topic.
+      if (name() === typed) setName('');
+      props.saver.savedHere('topics');
+    } catch {
+      showToast({ message: SAVE_FAILED });
+    } finally {
+      inFlight = false;
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form class={styles.add} onSubmit={add}>
+      <VoiceTextField
+        label="New topic"
+        hideLabel
+        placeholder="New topic"
+        value={name()}
+        onChange={(value) => {
+          setName(value);
+          setRefused(undefined);
+        }}
+        error={refused()}
+        ref={(node) => {
+          field = node;
+        }}
+        maxLength={LIMITS.topicName}
+        enterKeyHint="done"
+        class={styles.field}
+      />
+      <Button
+        type="submit"
+        variant="secondary"
+        size="medium"
+        icon="plus"
+        busy={saving()}
+        disabled={(blank() || !app.online()) && !saving()}
+        class={styles.addButton}
+      >
+        Add topic
+      </Button>
+    </form>
   );
 }

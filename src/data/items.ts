@@ -19,12 +19,13 @@ import { type CaptureSource, type ItemKind, type Level, LIMITS } from '~/domain/
 import type { Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
 import { cutText } from '~/domain/text';
+import { topicIdsFor } from '~/domain/topics';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
 import { parseDocs, type Source, snapshotStream } from './live';
-import { type Item, itemContent, type KindContent, parseItem, type Topic } from './schemas';
+import { type Item, itemContent, type KindContent, parseItem } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
-import { topicIdsIn } from './topics';
+import { stillListed } from './topics';
 
 /**
  * Items and the cards that follow them (architecture.md §3). A change to an existing item is a
@@ -158,41 +159,19 @@ function checkedContext(context: Capture['context']): { sentence?: string; sourc
   return checked;
 }
 
-/** Topic ids without blanks or repeats, at most the limit per item. */
-function checkedTopics(topicIds: readonly string[]): string[] {
-  return [...new Set(topicIds.filter((id) => id !== ''))].slice(0, LIMITS.topicsPerItem);
-}
-
-/** Topics for an item: the learner's own by id, and topics by name that may not exist yet. */
-interface ChosenTopics {
-  ids: string[];
-  names: readonly string[];
-  known: readonly Topic[];
-}
-
-function chooseTopics(
-  topicIds: readonly string[],
-  newTopics: { names: readonly string[]; known: readonly Topic[] } | undefined,
-): ChosenTopics {
-  const ids = checkedTopics(topicIds);
-  // Names beyond the limit would only make topics the item does not get.
-  const names = newTopics?.names.slice(0, LIMITS.topicsPerItem - ids.length) ?? [];
-  return { ids, names, known: newTopics?.known ?? [] };
-}
-
 /**
- * The ids of chosen topics, without a topic that was deleted. A name uses the known topic with
- * the same name, ignoring case, or becomes a new topic in the caller's transaction
- * (topicIdsIn). It reads the topics, so call it after the transaction's other reads and before
+ * The topics an item of this kind gets from the ones chosen (domain/topics.ts), without one
+ * that left the list. It reads them, so call it after the transaction's other reads and before
  * its writes.
  */
-async function topicIdsFor(
+async function topicsFor(
   tx: Transaction,
   store: UserStore,
-  chosen: ChosenTopics,
-  now: Date,
+  kind: ItemKind,
+  chosen: readonly string[],
 ): Promise<string[]> {
-  return checkedTopics(await topicIdsIn(tx, store, chosen, now));
+  const topicIds = [...new Set(topicIdsFor(kind, chosen))].slice(0, LIMITS.topicsPerItem);
+  return stillListed(tx, store, topicIds);
 }
 
 function newItem(
@@ -631,21 +610,18 @@ async function syncCards(
 export interface Approval {
   approved: KindContent;
   level: Level;
-  /** The learner's own topics. One deleted since the list on screen was read is left out. */
-  topicIds: readonly string[];
   /**
-   * Topics by name that may not exist yet, such as the AI's suggestions or a name the learner
-   * typed. A name uses the known topic with the same name, ignoring case, or becomes a new
-   * topic in the approval's transaction, so a refused approval leaves no empty topic.
+   * The topics chosen for a question, from the learner's list. One deleted since the list on
+   * screen was read is left out. Words and grammar get English, whatever is chosen.
    */
-  newTopics?: { names: readonly string[]; known: readonly Topic[] } | undefined;
+  topicIds: readonly string[];
   /** The `draft.revision` the learner saw, so an edit made meanwhile is not approved unseen. */
   revision: number;
 }
 
 /**
- * Approves an Inbox item: stores its content, level and topics, creates its new topics, and
- * creates its cards, due at once as new cards, all in one transaction. Throws
+ * Approves an Inbox item: stores its content, level and topics, and creates its cards, due at
+ * once as new cards, all in one transaction. Throws
  * {@link NotInInboxError} if another device approved, discarded or deleted it first, and
  * {@link DraftChangedError} if its draft was restarted since the learner saw it.
  */
@@ -659,7 +635,6 @@ export async function approveItem(
 ): Promise<void> {
   const { kind } = approval.approved;
   const content = v.parse(CONTENT_SCHEMAS[kind], approval.approved.content);
-  const topics = chooseTopics(approval.topicIds, approval.newTopics);
   const target = retentionFor(approval.level, retention);
   await changeInInbox(store, itemId, async (tx, ref, item) => {
     if (item.draft.revision !== approval.revision) throw new DraftChangedError();
@@ -671,7 +646,7 @@ export async function approveItem(
     };
     const existing = await readCards(tx, store, approved);
     // The last reads, then the writes: a transaction reads everything first.
-    const topicIds = await topicIdsFor(tx, store, topics, now);
+    const topicIds = await topicsFor(tx, store, kind, approval.topicIds);
     const sync = { item: approved, topicIds, active: true, retention: target };
     await syncCards(tx, store, existing, sync, schedulers, now);
     tx.update(ref, {
@@ -694,7 +669,7 @@ function cardOwner(item: Item, level: Level | undefined): CardOwner {
 
 interface ApprovedChange {
   level?: Level;
-  topics?: ChosenTopics;
+  topicIds?: readonly string[];
   active?: boolean;
 }
 
@@ -715,9 +690,7 @@ async function changeApproved(
   const active = change.active ?? stored.status === 'active';
   const existing = await readCards(tx, store, item);
   // The last reads, then the writes: a transaction reads everything first.
-  const topicIds = change.topics
-    ? await topicIdsFor(tx, store, change.topics, now)
-    : stored.topicIds;
+  const topicIds = await topicsFor(tx, store, item.kind, change.topicIds ?? stored.topicIds);
   const target = { item, topicIds, active, retention: retentionFor(item.level, retention) };
   await syncCards(tx, store, existing, target, schedulers, now);
   tx.update(ref, {
@@ -780,9 +753,8 @@ export async function restoreItem(
 }
 
 /**
- * Sets an item's topics, without repeats and at most the limit; an approved item's cards get
- * them too. `newTopics` are topics by name, as for {@link Approval}: a new one is created in
- * the same transaction, so a refused change leaves no empty topic.
+ * Sets the topics of an approved study question, and of its cards: topics from the learner's
+ * list, without repeats and at most the limit. One deleted meanwhile is left out.
  */
 export async function setTopics(
   store: UserStore,
@@ -791,15 +763,8 @@ export async function setTopics(
   retention: Settings['retention'],
   schedulers: Schedulers,
   now: Date,
-  newTopics?: Approval['newTopics'],
 ): Promise<void> {
-  const topics = chooseTopics(topicIds, newTopics);
-  await changeItem(store, itemId, async (tx, ref, item) => {
-    if (item.approvedAt === null) {
-      const chosen = await topicIdsFor(tx, store, topics, now);
-      tx.update(ref, { topicIds: chosen, updatedAt: now });
-      return;
-    }
-    await changeApproved(tx, store, ref, item, { topics }, { retention, schedulers, now });
-  });
+  await changeItem(store, itemId, (tx, ref, item) =>
+    changeApproved(tx, store, ref, item, { topicIds }, { retention, schedulers, now }),
+  );
 }

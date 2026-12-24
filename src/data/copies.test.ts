@@ -137,6 +137,22 @@ describe('createCopies', () => {
     expect(after.seen).toHaveLength(0);
   });
 
+  it('shows one that is out of date when the server does not answer', async () => {
+    const until = new Date('2026-12-25T00:00:00Z');
+    await visit([word('a')], until);
+
+    vi.useFakeTimers();
+    const silent = follow(server().source, { now: until });
+    const late = server();
+    const answered = follow(late.source, { now: until });
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(silent.seen).toEqual([]);
+    late.send([word('b')]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(silent.seen).toEqual([{ value: [word('a')], live: false }]);
+    expect(answered.seen).toEqual([{ value: [word('b')], live: true }]);
+  });
+
   it('keeps the copy of each account apart', async () => {
     await visit([word('a')]);
     const seen: unknown[] = [];

@@ -36,7 +36,7 @@ describe('createPracticeItems', () => {
 
   it('keeps the items read last', async () => {
     const items = open();
-    const ids = numbered(60);
+    const ids = numbered(100);
     await items.read(ids);
     await items.read(['item 0', 'new']);
     const left = [...ids.slice(2), 'item 0', 'new'];
@@ -51,6 +51,16 @@ describe('createPracticeItems', () => {
     await Promise.all([items.prepare(['a', 'b']), items.prepare(['b', 'c'])]);
     await items.prepare(['a', 'b', 'c']);
     expect(reads()).toEqual([['a'], ['b'], ['c']]);
+  });
+
+  it('reads ahead again an item that made room for others', async () => {
+    const items = open();
+    await items.prepare(numbered(100));
+    await vi.waitFor(async () => expect(await keptIds(items)).toHaveLength(100));
+    await items.prepare(['new']);
+    await vi.waitFor(async () => expect(await keptIds(items)).toContain('new'));
+    await items.prepare(['item 0', 'item 1']);
+    expect(reads().at(-1)).toEqual(['item 0']);
   });
 
   it('reads ahead again after a read that failed', async () => {

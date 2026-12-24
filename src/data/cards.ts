@@ -1,6 +1,5 @@
 import {
   documentId,
-  getDocs,
   getDocsFromServer,
   limit,
   orderBy,
@@ -87,14 +86,14 @@ export function newCardsStream(store: UserStore, topicId?: string): Source<Card[
 /**
  * The next new cards after `after`, in the order and with the filters of
  * {@link newCardsStream}. Read once, not followed: practice calls it when the first page is
- * full and holds no card it can show.
+ * full and holds no card it can show. Like {@link cardsAhead}, only the server answers.
  */
 export async function newCardsAfter(
   store: UserStore,
   after: Card,
   options: { topicId?: string | undefined; limit: number },
 ): Promise<Card[]> {
-  const snapshot = await getDocs(
+  const snapshot = await getDocsFromServer(
     query(
       cardsRef(store),
       ...newCards(options.topicId),
@@ -115,8 +114,8 @@ export const AHEAD_PAGE = 100;
  * A page of cards that are not due yet, soonest first; only a topic's own with `topicId`, and
  * the page behind the card `after`. Read once, not followed. Practice goes on with them once no
  * due or new card is left. Today asks for one card (`max: 1`) to know whether there is
- * anything to practise. A session reads `fromServer`: offline, the cache may hold only some of
- * the cards, so the read fails instead of answering with a partial list.
+ * anything to practise. Only the server answers: offline, the cache may hold only some of the
+ * cards, so the read fails instead of answering with a partial list.
  */
 export async function cardsAhead(
   store: UserStore,
@@ -125,13 +124,11 @@ export async function cardsAhead(
     topicId?: string | undefined;
     after?: Card | undefined;
     max?: number;
-    fromServer?: boolean;
   } = {},
 ): Promise<Card[]> {
-  const { topicId, after, max = AHEAD_PAGE, fromServer = false } = options;
+  const { topicId, after, max = AHEAD_PAGE } = options;
   const topic = topicId === undefined ? [] : [where('topicIds', 'array-contains', topicId)];
-  const read = fromServer ? getDocsFromServer : getDocs;
-  const snapshot = await read(
+  const snapshot = await getDocsFromServer(
     query(
       cardsRef(store),
       where('suspended', '==', false),

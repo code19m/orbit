@@ -11,11 +11,12 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
+import type { Item } from '~/data/schemas';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
-import { topicFilters } from '~/domain/topics';
+import { topicFilters, topicIdsFor } from '~/domain/topics';
 import { letterOf, ownsKeys, saveCapture } from '~/features/common';
-import { useApp } from '~/features/context';
+import { type AppServices, useApp } from '~/features/context';
 import { InboxRow } from '~/features/inbox';
 import { comingItems, countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
@@ -64,7 +65,7 @@ function PracticePanel() {
   // A topic deleted meanwhile filters nothing out.
   const topicId = createMemo(() => topics().find((topic) => topic.id === chosen())?.id);
 
-  const fresh = createFreshCards(app, topicId);
+  const fresh = createFreshCards(app, topicId, { atOnce: true });
   const order = createMemo(() =>
     orderCards({
       cards: [...app.practice.due(), ...fresh()],
@@ -81,14 +82,9 @@ function PracticePanel() {
     (itemIds) => void app.practice.items.prepare(itemIds),
   );
   // Practice also shows cards that are not due yet, so it can start when the learner has any
-  // card. The lists hold only some of them: without one there, a single card is read to know.
+  // card. The lists hold only some of them.
   const noneListed = createMemo(() => order().length === 0);
-  const startable = createMemo((): boolean | Promise<boolean> => {
-    if (!noneListed()) return true;
-    return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
-      (cards) => cards.length > 0,
-    );
-  });
+  const startable = createMemo(() => !noneListed() || hasCards(app, topicId()));
   // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
   /** "7", or "50+" when the list of new cards is cut: more of them wait. */
@@ -159,6 +155,26 @@ function PracticePanel() {
     </Panel>
   );
 }
+
+/**
+ * Whether the learner has a card to practise that no list on this device holds. An item kept
+ * from an earlier session has one; else a single card is read to know. Without an answer,
+ * practice may start: it says itself when it cannot go on.
+ */
+async function hasCards(app: AppServices, topicId: string | undefined): Promise<boolean> {
+  const kept = [...(await app.practice.items.kept()).values()];
+  if (topicId === undefined ? kept.length > 0 : kept.some((item) => hasTopic(item, topicId))) {
+    return true;
+  }
+  try {
+    return (await cardsAhead(app.store, app.now(), { topicId, max: 1 })).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+const hasTopic = ({ kind, topicIds }: Item, topicId: string) =>
+  kind !== null && topicIdsFor(kind, topicIds).includes(topicId);
 
 /** The numbers and the button on their way, in their shape. */
 function StartSkeleton() {

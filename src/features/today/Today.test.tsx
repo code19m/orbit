@@ -14,7 +14,9 @@ import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
+import { VOCAB } from '~/test/content';
 import { noCopies, noItems } from '~/test/device';
+import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
@@ -31,6 +33,7 @@ const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const NETWORKING: Topic = { id: 'list-net', name: 'Networking' };
+const WORD = { kind: 'vocab', content: VOCAB } as const;
 
 function inboxItem(id: string, draft: Partial<Item['draft']>) {
   return { id, text: id, draft: { ...NEW_DRAFT, ...draft } } as Item;
@@ -42,6 +45,8 @@ interface Start {
   /** The topics the learner added; English is always there. */
   topics?: Topic[];
   settings?: Settings;
+  /** The items this device keeps from earlier sessions, by default none. */
+  kept?: Item[];
   /** The card waits for this, as it waits for the scheduler to load. */
   loading?: Promise<void>;
 }
@@ -54,6 +59,7 @@ function setup(start: Start = {}) {
   const [online, setOnline] = createSignal(true);
   const save = vi.fn<AppServices['save']>(async () => true);
   const prepare = vi.fn(async (_itemIds: readonly string[]) => {});
+  const kept = new Map(start.kept?.map((entry) => [entry.id, entry]));
   const [added, setTopics] = createSignal(start.topics ?? []);
   const history = memoryHistory('/');
   const Router = createRouter({
@@ -82,7 +88,12 @@ function setup(start: Start = {}) {
       save,
       topics: () => [ENGLISH, ...added()],
       inbox,
-      practice: { due, fresh, items: { ...noItems(), prepare }, schedulers: loaded },
+      practice: {
+        due,
+        fresh,
+        items: { ...noItems(), kept: async () => kept, prepare },
+        schedulers: loaded,
+      },
       synced: () => true,
       signOut: async () => {},
     };
@@ -223,6 +234,45 @@ describe('Today: the session card', () => {
 
     await vi.waitFor(() => expect(start()).not.toBeNull());
     expect(cardsAhead).not.toHaveBeenCalled();
+  });
+
+  it('reads none either when this device keeps an item of the topic', async () => {
+    // As without a connection, or before the server has answered.
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
+    const { history } = setup({ kept: [item('a', WORD)], topics: [NETWORKING] });
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    expect(cardsAhead).not.toHaveBeenCalled();
+
+    // The word is English, so only the server knows about Networking.
+    await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
+    press('s');
+    expect(history.get()).toBe('/');
+  });
+
+  it('lets practice start when no card can be read, which practice then explains', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(new Error('Offline.'));
+    const { history } = setup();
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    press('s');
+    await vi.waitFor(() => expect(history.get()).toBe('/practice'));
+  });
+
+  it('counts the new cards of a topic it knows until the topic’s own list arrives', async () => {
+    let answer = (_cards: Card[]) => {};
+    vi.mocked(newCardsStream).mockReturnValue((next) => {
+      answer = next;
+      return () => {};
+    });
+    const mine = { fresh: true, topicIds: [NETWORKING.id] };
+    setup({ topics: [NETWORKING], fresh: [card('n1', mine), card('n2', { fresh: true })] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 1']));
+
+    answer([card('n1', mine), card('n3', mine)]);
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 2']));
   });
 
   it('says why there is nothing to practise, with a way on', async () => {

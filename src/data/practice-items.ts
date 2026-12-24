@@ -20,13 +20,13 @@ export interface PracticeItems {
 }
 
 /** How many items the device keeps: more than a usual day of practice. */
-const KEPT = 60;
+const KEPT = 100;
 
 export function createPracticeItems(store: UserStore, device: DeviceStore): PracticeItems {
   const key = `${store.uid}/practice`;
   /** The one read last is at the end. */
   const items = new Map<string, Item>();
-  /** Items that {@link PracticeItems.prepare} is reading. */
+  /** Items that {@link PracticeItems.prepare} has asked for: one that is gone is not kept. */
   const asked = new Set<string>();
   let stopped = false;
 
@@ -41,7 +41,10 @@ export function createPracticeItems(store: UserStore, device: DeviceStore): Prac
       items.delete(item.id);
       items.set(item.id, item);
     }
-    for (const id of [...items.keys()].slice(0, -KEPT)) items.delete(id);
+    for (const id of [...items.keys()].slice(0, -KEPT)) {
+      items.delete(id);
+      asked.delete(id);
+    }
     await device.write(key, [...items.values()]);
   };
 

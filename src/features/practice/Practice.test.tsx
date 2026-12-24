@@ -1,5 +1,5 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen, waitFor } from '@testing-library/dom';
+import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -170,7 +170,15 @@ function setup(start: Start = {}) {
       practice: {
         due,
         fresh,
-        items: { read: readItems, kept: async () => kept, prepare: async () => {} },
+        items: {
+          read: async (ids) => {
+            const found = await readItems(ids);
+            for (const entry of found) kept.set(entry.id, entry);
+            return found;
+          },
+          kept: async () => kept,
+          prepare: async () => {},
+        },
         schedulers: loaded,
       },
       synced,
@@ -442,12 +450,7 @@ describe('Practice: a session', () => {
 
     expect(await findShown('candid')).toBeTruthy();
     expect(await route('Card 1')).toBeTruthy();
-    // From the server, so the list is whole or the start fails and tries again.
-    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, {
-      topicId: undefined,
-      after: undefined,
-      fromServer: true,
-    });
+    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, { topicId: undefined, after: undefined });
   });
 
   it('brings a new card back when its next learning step is due', async () => {
@@ -724,29 +727,6 @@ describe('Practice: saving and stopping', () => {
     expect(await findShown('diligent')).toBeTruthy();
     expect(await route('Card 2 of 2')).toBeTruthy();
     expect(grades()).toEqual([['a', Rating.Remembered]]);
-  });
-
-  it('goes on without a connection as long as it has cards, and again when it returns', async () => {
-    const { setOnline } = setup({
-      due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
-      items: [item('a', word('candid')), item('b', word('diligent')), item('c', word('frugal'))],
-    });
-    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
-
-    await findShown('candid');
-    setOnline(false);
-    flush();
-    await recognize('candid', '2');
-    await recognize('diligent', '2');
-    expect(await findShown('Could not load the next card.')).toBeTruthy();
-    expect(grades()).toHaveLength(2);
-
-    vi.mocked(cardsAhead).mockResolvedValue([practiceCard('c', { due: minutes(60) })]);
-    setOnline(true);
-    flush();
-    await recognize('frugal', '2');
-    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
-    expect(counted()).toEqual([3, 3]);
   });
 
   it('asks to fill the gap without a connection, as no sentence can be checked', async () => {
@@ -1125,27 +1105,164 @@ describe('Practice: the first card', () => {
     synced.settle();
     expect(await findShown('candid')).toBeTruthy();
   });
+});
 
-  it('waits for the connection too', async () => {
-    setup({ due: [a], kept: [candid], online: false, synced: new Promise(() => {}) });
-    expect(await findShown(NOT_STARTED)).toBeTruthy();
+describe('Practice: without a connection', () => {
+  const cards = ['a', 'b', 'c', 'd'].map((id, index) =>
+    practiceCard(id, { due: minutes(-50 + index) }),
+  );
+  const items = ['a', 'b', 'c', 'd'].map((id) => item(id, word(`term ${id}`)));
+  /** The server never answers. */
+  const synced = new Promise<never>(() => {});
+  const GOES_ON = 'Practice goes on when you are back online.';
+
+  it('starts with the cards this device keeps, and says when it keeps no more', async () => {
+    setup({ online: false, synced, due: cards, kept: items.slice(1, 3) });
+
+    await recognize('term b', '2');
+    await recognize('term c', '2');
+    expect(await findShown('No more cards on this device.')).toBeTruthy();
+    expect(shown(GOES_ON)).toBeTruthy();
+    expect(announced()).toContain('No more cards on this device.');
+    // It goes on by itself, so there is nothing to press but Stop.
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(itemReads()).toEqual([]);
+
+    await userEvent.click(button('Stop'));
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(counted()).toEqual([2, 2]);
   });
 
-  it('says so when the connection is gone before the next card has come', async () => {
-    const synced = deferred<void>();
+  it('goes on with them when the connection drops, and with the server’s when it is back', async () => {
+    const later = practiceCard('c', { due: minutes(60) });
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
     const { setOnline } = setup({
-      due: [a, b],
-      items: [candid, brisk],
-      kept: [candid],
-      synced: synced.promise,
+      due: [...cards.slice(0, 2), later],
+      items: [...items, item('x', word('term x'))],
+      kept: items.slice(2, 3),
     });
-    await recognize('candid', '2');
+    // The cards that are not due yet wait for the server, as others can come before "c".
+    expect(await route('Card 1 of 2')).toBeTruthy();
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
     setOnline(false);
-    expect(await findShown('Could not load the next card.')).toBeTruthy();
+    flush();
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await recognize('term c', '2');
+    expect(await findShown('No more cards on this device.')).toBeTruthy();
+    expect(cardsAhead).toHaveBeenCalledOnce();
 
+    vi.mocked(cardsAhead).mockResolvedValue([practiceCard('x', { due: minutes(70) })]);
     setOnline(true);
-    synced.settle();
-    expect(await findShown('brisk')).toBeTruthy();
+    await recognize('term x', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(counted()).toEqual([4, 4]);
+  });
+
+  it('checks the cards on their way once the connection is back', async () => {
+    const answer = deferred<void>();
+    const { setDue, setOnline } = setup({
+      online: false,
+      synced: answer.promise,
+      due: cards,
+      kept: items,
+      // "b" was changed on another device, and "c" archived.
+      items: [items[0] as Item, item('b', word('new b')), items[3] as Item],
+    });
+    await findShown('term a');
+    expect(await route('Card 1 of 4')).toBeTruthy();
+    // "d" was practised there.
+    const [a, b, c, d] = cards as [Card, Card, Card, Card];
+    setDue([a, b, c, { ...d, fsrs: { ...d.fsrs, reps: d.fsrs.reps + 1, dueAt: minutes(60) } }]);
+    setOnline(true);
+    answer.settle();
+    expect(await route('Card 1 of 2')).toBeTruthy();
+    await recognize('term a', '2');
+    await recognize('new b', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(counted()).toEqual([2, 2]);
+  });
+
+  it('leaves new cards over the limit, which wait for all other cards, to the server', async () => {
+    const fresh = cards.map(({ id }, index) =>
+      practiceCard(id, { fresh: true, due: minutes(index) }),
+    );
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      session: { ...DEFAULT_SETTINGS.session, newCards: 5 as const },
+    };
+    const learning = ['x', 'y', 'z'].map((id) =>
+      practiceCard(id, { learning: true, due: minutes(30) }),
+    );
+    setup({ online: false, synced, settings, due: learning, fresh, kept: items });
+
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    expect(await findShown('No more cards on this device.')).toBeTruthy();
+  });
+
+  it('says when this device keeps no card, and starts when the connection is back', async () => {
+    const { setOnline } = setup({ online: false, due: cards, items });
+
+    expect(await findShown('No cards on this device.')).toBeTruthy();
+    expect(shown(GOES_ON)).toBeTruthy();
+    await vi.waitFor(() => expect(announced()).toContain('No cards on this device.'));
+    expect(screen.queryByRole('button')).toBeNull();
+    setOnline(true);
+    expect(await findShown('term a')).toBeTruthy();
+  });
+
+  it('says so too on a device that does not know the lists yet', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const lists = deferred<void>();
+    const { setOnline } = setup({ online: false, loading: lists.promise, due: cards, items });
+
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(announced()).toEqual(['Loading']);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await findShown('No cards on this device.')).toBeTruthy();
+    setOnline(true);
+    lists.settle();
+    expect(await findShown('term a')).toBeTruthy();
+  });
+
+  it('takes the cards of this device when the server’s do not come for a while', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setup({ synced, due: cards, kept: items });
+
+    await recognize('term a', '2');
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(announced()).toEqual(['Loading']);
+    await vi.advanceTimersByTimeAsync(1);
+    await recognize('term b', '2');
+    await recognize('term c', '2');
+    expect(grades()).toHaveLength(3);
+  });
+
+  it('takes them at once when a read cannot reach the server', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setup({ due: cards, kept: items });
+    readItems.mockRejectedValue(unavailable);
+
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await recognize('term c', '2');
+    expect(grades()).toHaveLength(3);
+    // The connection is the cause, so nothing is reported.
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
+  it('keeps no read waiting after the learner leaves', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setup({ synced, due: cards });
+
+    await screen.findByText('Loading');
+    screen.getByRole('link', { name: 'Today' }).click();
+    expect(await findShown('Today screen')).toBeTruthy();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(itemReads()).toEqual([]);
   });
 });
 
@@ -1255,15 +1372,12 @@ describe('Practice: states', () => {
   });
 
   it('starts nothing when the connection returns just before the learner leaves', async () => {
-    // Offline, the lists wait for the server: a start that read them could wait for good.
-    const lists = deferred<void>();
     const { setOnline, settings, unmount } = setup({
       online: false,
-      loading: lists.promise,
       due: [practiceCard('a')],
       items: [item('a', word('candid'))],
     });
-    expect(await findShown(NOT_STARTED)).toBeTruthy();
+    expect(await findShown('No cards on this device.')).toBeTruthy();
 
     // The returning connection queues a start; the learner leaves before it runs.
     setOnline(true);
@@ -1273,167 +1387,6 @@ describe('Practice: states', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(settings).not.toHaveBeenCalled();
-  });
-
-  it('says at once that the session cannot start offline, and starts when the connection returns', async () => {
-    const { promise, settle } = deferred<void>();
-    const { setOnline } = setup({
-      online: false,
-      // Offline, the lists wait for the server.
-      loading: promise,
-      due: [practiceCard('a')],
-      items: [item('a', word('candid'))],
-    });
-
-    expect(await findShown(NOT_STARTED)).toBeTruthy();
-    await vi.waitFor(() => expect(announced()).toContain(NOT_STARTED));
-    setOnline(true);
-    settle();
-    expect(await findShown('candid')).toBeTruthy();
-  });
-
-  it('reports a start that fails offline for another reason than the connection', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    setup({ online: false, due: [practiceCard('a')], items: [item('a', word('candid'))] });
-    const failure = bug();
-    readItems.mockRejectedValueOnce(failure);
-
-    expect(await findShown(NOT_STARTED)).toBeTruthy();
-    await waitFor(() => expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure));
-    consoleError.mockRestore();
-  });
-
-  // Firestore reconnects a moment after the browser is online; until then, reads fail.
-  describe('when the connection returns', () => {
-    /** Starts offline with a read that fails, then comes back online. */
-    async function reconnect() {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const started = setup({
-        online: false,
-        due: [practiceCard('a')],
-        items: [item('a', word('candid'))],
-      });
-      readItems.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
-      expect(await findShown(NOT_STARTED)).toBeTruthy();
-      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
-      started.setOnline(true);
-      await waitFor(() => expect(readItems).toHaveBeenCalledTimes(2));
-      return { ...started, consoleError };
-    }
-
-    it('tries again a moment later, loading meanwhile, and starts', async () => {
-      const { consoleError } = await reconnect();
-
-      expect(shown(NOT_STARTED)).toBeNull();
-      expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(await findShown('candid')).toBeTruthy();
-      expect(readItems).toHaveBeenCalledTimes(3);
-      // The start that failed offline is expected, and the screen said so: it is not reported.
-      expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('says it could not start when the tries of the next 15 seconds fail', async () => {
-      const { consoleError } = await reconnect();
-      readItems.mockRejectedValue(unavailable);
-
-      await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
-      expect(shown(NOT_STARTED)).toBeNull();
-      await vi.advanceTimersByTimeAsync(8000);
-      expect(await findShown(NOT_STARTED)).toBeTruthy();
-      expect(button('Try again')).toBeTruthy();
-      expect(readItems).toHaveBeenCalledTimes(1 + 5);
-      // The connection is the cause, and the screen says so: it is not reported.
-      expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('tries again too when the start was still waiting for the lists', async () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      const lists = deferred<void>();
-      const { setOnline } = setup({
-        online: false,
-        loading: lists.promise,
-        due: [practiceCard('a')],
-        items: [item('a', word('candid'))],
-      });
-      readItems.mockRejectedValueOnce(unavailable);
-
-      expect(await findShown(NOT_STARTED)).toBeTruthy();
-      setOnline(true);
-      lists.settle();
-      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(await findShown('candid')).toBeTruthy();
-    });
-
-    it('lets a start that a newer one replaced fail quietly', async () => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const { setOnline } = setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
-      const first = deferred<Item[]>();
-      readItems.mockReturnValueOnce(first.promise);
-      await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
-
-      // The connection drops and returns while the first start reads: a new start replaces it.
-      setOnline(false);
-      flush();
-      setOnline(true);
-      expect(await findShown('candid')).toBeTruthy();
-      first.fail(unavailable);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(shown('candid')).toBeTruthy();
-      expect(shown(NOT_STARTED)).toBeNull();
-      expect(consoleError).not.toHaveBeenCalled();
-      consoleError.mockRestore();
-    });
-
-    it('keeps the cards that the current start read, not a replaced one', async () => {
-      const page = ['a', 'b', 'c'].map((id, index) =>
-        practiceCard(id, { due: minutes(60 + index), stability: 3 + index }),
-      );
-      const first = deferred<Card[]>();
-      vi.mocked(cardsAhead)
-        .mockReturnValueOnce(first.promise)
-        .mockResolvedValueOnce(page)
-        .mockResolvedValueOnce([]);
-      const { setOnline } = setup({
-        items: ['a', 'b', 'c'].map((id) => item(id, word(`term ${id}`))),
-      });
-      await waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
-
-      setOnline(false);
-      flush();
-      setOnline(true);
-      await findShown('term a');
-      // The replaced start's read answers late, with fewer cards. The next page still starts
-      // after the last card of the full one.
-      await waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(3));
-      expect(vi.mocked(cardsAhead).mock.calls[2]?.[2]?.after?.id).toBe('c');
-      first.settle([page[0] as Card]);
-      for (const id of ['a', 'b', 'c']) await recognize(`term ${id}`, '2');
-      await vi.waitFor(() => expect(counted()).toEqual([3, 3]));
-      expect(cardsAhead).toHaveBeenCalledTimes(3);
-    });
-
-    it('leaves no try waiting after a newer start, or after leaving the screen', async () => {
-      const { setOnline } = await reconnect();
-      readItems.mockRejectedValue(unavailable);
-
-      // The connection drops and returns again: a new start replaces the waiting one.
-      setOnline(false);
-      flush();
-      setOnline(true);
-      await waitFor(() => expect(readItems).toHaveBeenCalledTimes(3));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(vi.getTimerCount()).toBe(1);
-
-      screen.getByRole('link', { name: 'Today' }).click();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(await findShown('Today screen')).toBeTruthy();
-      expect(vi.getTimerCount()).toBe(0);
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(readItems).toHaveBeenCalledTimes(3);
-    });
   });
 
   it('says when the session could not start, and Try again starts it', async () => {

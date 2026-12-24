@@ -22,7 +22,7 @@ export interface Copies {
    * `source`, starting with this device's copy of it when the server has not answered yet. Each
    * value from the server becomes the new copy. `parse` checks a stored copy as the documents
    * themselves are checked; one that does not pass, after an update of Orbit, is not shown.
-   * After `until`, the copy is out of date and is not shown either.
+   * After `until`, the copy is out of date: it shows only when the server takes long to answer.
    */
   follow<T>(
     name: string,
@@ -37,6 +37,9 @@ interface Stored {
   value: unknown;
   until: Date | null;
 }
+
+/** How long the server may take before a copy that is out of date shows, such as without a connection. */
+const OUT_OF_DATE_MS = 3_000;
 
 const isStored = (value: unknown): value is Stored =>
   typeof value === 'object' && value !== null && 'value' in value && 'until' in value;
@@ -67,7 +70,10 @@ export function createCopies(device: DeviceStore, uid: string, now: () => Date):
       const read = async () => {
         const stored = await device.read(key);
         if (live || stopped || !isStored(stored)) return;
-        if (stored.until !== null && stored.until <= now()) return;
+        if (stored.until !== null && stored.until <= now()) {
+          await new Promise((done) => setTimeout(done, OUT_OF_DATE_MS));
+          if (live || stopped) return;
+        }
         const value = parse(stored.value);
         if (value === null) return;
         copy = value;

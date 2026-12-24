@@ -278,7 +278,7 @@ describe('reviews', () => {
     ]);
   });
 
-  it('reads cards ahead from the server when asked, so offline it fails instead', async () => {
+  it('reads cards ahead from the server, so offline it fails', async () => {
     await seed({
       'cards/a-recognize': storedCard({
         itemId: 'a',
@@ -288,18 +288,15 @@ describe('reviews', () => {
     });
     await disableNetwork(store().db);
     try {
-      // The cache answers, with what it happens to hold.
-      await expect(cardsAhead(store(), NOW)).resolves.toBeInstanceOf(Array);
-      const offline = await cardsAhead(store(), NOW, { fromServer: true }).catch(
-        (error: unknown) => error,
-      );
+      // The cache would answer with what it happens to hold.
+      const offline = await cardsAhead(store(), NOW).catch((error: unknown) => error);
       expect(offline).toMatchObject({ code: 'unavailable' });
       // Practice tells this expected failure from a real one, and does not report it.
       expect(isUnavailable(offline)).toBe(true);
     } finally {
       await enableNetwork(store().db);
     }
-    expect(ids(await cardsAhead(store(), NOW, { fromServer: true }))).toEqual(['a-recognize']);
+    expect(ids(await cardsAhead(store(), NOW))).toEqual(['a-recognize']);
   });
 
   it('follows only the oldest new cards, and a topic’s own new cards behind them', async () => {

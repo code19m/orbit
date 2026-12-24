@@ -25,11 +25,12 @@ export function orderCards({ cards, schedulers, ...options }: OrderInput): Choic
 }
 
 /** How many cards {@link comingItems} looks ahead, now and later. */
-const COMING = 5;
+const COMING = 20;
 
 /**
  * The items of the cards that come first, now and when the next cards are due. This device
- * reads them ahead, so the next session opens with a card at once, today or tomorrow.
+ * reads them ahead, so the next session opens with a card at once, today or tomorrow, and goes
+ * on for a while without a connection.
  */
 export function comingItems(
   order: readonly Choice<Entry>[],

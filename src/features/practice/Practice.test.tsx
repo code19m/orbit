@@ -5,7 +5,7 @@ import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
-import { readItems } from '~/data/items';
+import type { PracticeItems } from '~/data/practice-items';
 import { newReviewId } from '~/data/reviews';
 import type { Card, Item, KindContent } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
@@ -35,13 +35,14 @@ vi.mock('~/data/cards', () => ({
 vi.mock('~/data/errors', () => ({
   isUnavailable: (error: unknown) => (error as { code?: unknown }).code === 'unavailable',
 }));
-vi.mock('~/data/items', () => ({ readItems: vi.fn() }));
 vi.mock('~/data/reviews', () => ({ newReviewId: vi.fn() }));
 
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const STORE = {} as UserStore;
+/** Reads the content of cards from the server. */
+const readItems = vi.fn<PracticeItems['read']>();
 /** What the session saves in the background; true once the server has it. */
 const save = vi.fn<AppServices['save']>();
 const MEANING = 'Very careful about every small detail.';
@@ -107,6 +108,10 @@ interface Start {
   settings?: Settings;
   /** The session waits for this, as it waits for the scheduler to load. */
   loading?: Promise<void>;
+  /** The items this device keeps, by default none. */
+  kept?: Item[];
+  /** The lists come from the server after this; until then they are this device's copies. */
+  synced?: Promise<void>;
   online?: boolean;
 }
 
@@ -117,9 +122,7 @@ function setup(start: Start = {}) {
   // The device's time moves with `wait`.
   let time = NOW.getTime();
   const items = new Map((start.items ?? []).map((entry) => [entry.id, entry]));
-  vi.mocked(readItems).mockImplementation(async (_store, ids) =>
-    ids.flatMap((id) => items.get(id) ?? []),
-  );
+  readItems.mockImplementation(async (ids) => ids.flatMap((id) => items.get(id) ?? []));
   // As in the app, a graded card has its new schedule in the lists at once.
   save.mockImplementation(async (action) => {
     if (action.kind !== 'grade') return true;
@@ -146,6 +149,11 @@ function setup(start: Start = {}) {
       await start.loading;
       return schedulers;
     });
+    const synced = createMemo(async () => {
+      await start.synced;
+      return true as const;
+    });
+    const kept = new Map(start.kept?.map((entry) => [entry.id, entry]));
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
@@ -159,8 +167,13 @@ function setup(start: Start = {}) {
       showTheme: () => {},
       topics: () => [],
       inbox: () => [],
-      practice: { due, fresh, schedulers: loaded },
-      synced: () => true,
+      practice: {
+        due,
+        fresh,
+        items: { read: readItems, kept: async () => kept, prepare: async () => {} },
+        schedulers: loaded,
+      },
+      synced,
       save,
       signOut: async () => {},
     };
@@ -173,6 +186,7 @@ function setup(start: Start = {}) {
   });
   return {
     history,
+    setDue,
     setOnline,
     checkSentence,
     settings,
@@ -229,7 +243,7 @@ const saved = () =>
   save.mock.calls.flatMap(([action]) => (action.kind === 'grade' ? [action] : []));
 const grades = () => saved().map(({ review }) => [review.card.id, review.rating]);
 /** The ids of the items each read asked for. */
-const itemReads = () => vi.mocked(readItems).mock.calls.map(([, ids]) => ids);
+const itemReads = () => readItems.mock.calls.map(([ids]) => ids);
 const reviewIds = () => saved().map(({ review }) => review.reviewId);
 
 function deferred<T>() {
@@ -1002,6 +1016,122 @@ describe('Practice: which cards come', () => {
   });
 });
 
+describe('Practice: the first card', () => {
+  const a = practiceCard('a');
+  const b = practiceCard('b', { due: minutes(-30) });
+  const candid = item('a', word('candid'));
+  const brisk = item('b', word('brisk'));
+
+  it('is one this device keeps, while the lists and the other cards are on their way', async () => {
+    const synced = deferred<void>();
+    setup({ due: [a, b], items: [candid, brisk], kept: [candid], synced: synced.promise });
+
+    await recognize('candid', '2');
+    expect(await route('Card 2 of 2')).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+    // Only the card itself was asked for, to see whether it has changed.
+    expect(itemReads()).toEqual([['a']]);
+
+    synced.settle();
+    await recognize('brisk', '2');
+    expect(itemReads()).toEqual([['a'], ['b']]);
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(grades()).toEqual([
+      ['a', Rating.Remembered],
+      ['b', Rating.Remembered],
+    ]);
+  });
+
+  it('gets the content the server has, when it changed since', async () => {
+    const answer = deferred<Item[]>();
+    setup({ due: [a], items: [candid], kept: [candid] });
+    readItems.mockReturnValueOnce(answer.promise);
+
+    expect(await findShown('candid')).toBeTruthy();
+    answer.settle([item('a', word('candour'))]);
+    expect(await findShown('candour')).toBeTruthy();
+    expect(shown('candid')).toBeNull();
+    await recognize('candour', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(grades()).toEqual([['a', Rating.Remembered]]);
+  });
+
+  it('stays as it is when the server has the same', async () => {
+    const answer = deferred<Item[]>();
+    setup({ due: [a], items: [candid], kept: [candid] });
+    readItems.mockReturnValueOnce(answer.promise);
+
+    await cardReady(RECOGNIZE);
+    press(' ');
+    await findShown(MEANING);
+    answer.settle([structuredClone(candid)]);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(shown(MEANING)).not.toBeNull();
+  });
+
+  it('goes when the card was practised on another device, or left practice', async () => {
+    const synced = deferred<void>();
+    const { setDue } = setup({
+      due: [a, b],
+      items: [candid, brisk],
+      kept: [candid],
+      synced: synced.promise,
+    });
+    expect(await findShown('candid')).toBeTruthy();
+
+    setDue([{ ...a, fsrs: { ...a.fsrs, reps: 3, dueAt: minutes(60) } }, b]);
+    synced.settle();
+    expect(await findShown('brisk')).toBeTruthy();
+    expect(await route('Card 1 of 1')).toBeTruthy();
+    expect(shown('candid')).toBeNull();
+  });
+
+  it('leaves nothing to practise when it was the last one', async () => {
+    const synced = deferred<void>();
+    const { setDue } = setup({ due: [a], kept: [candid], synced: synced.promise });
+    expect(await findShown('candid')).toBeTruthy();
+
+    setDue([]);
+    synced.settle();
+    expect(await findShown('No cards to practise.')).toBeTruthy();
+  });
+
+  it('is one of those that come first', async () => {
+    const synced = deferred<void>();
+    const later = practiceCard('later', { due: minutes(60) });
+    const start = { items: [candid, item('later', word('brisk'))], synced: synced.promise };
+    setup({ ...start, due: [a, later], kept: [item('later', word('brisk'))] });
+    await screen.findByText('Loading');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(shown('brisk')).toBeNull();
+
+    synced.settle();
+    expect(await findShown('candid')).toBeTruthy();
+  });
+
+  it('waits for the connection too', async () => {
+    setup({ due: [a], kept: [candid], online: false, synced: new Promise(() => {}) });
+    expect(await findShown(NOT_STARTED)).toBeTruthy();
+  });
+
+  it('says so when the connection is gone before the next card has come', async () => {
+    const synced = deferred<void>();
+    const { setOnline } = setup({
+      due: [a, b],
+      items: [candid, brisk],
+      kept: [candid],
+      synced: synced.promise,
+    });
+    await recognize('candid', '2');
+    setOnline(false);
+    expect(await findShown('Could not load the next card.')).toBeTruthy();
+
+    setOnline(true);
+    synced.settle();
+    expect(await findShown('brisk')).toBeTruthy();
+  });
+});
+
 describe('Practice: a read that fails during the session', () => {
   const start = () =>
     setup({
@@ -1149,7 +1279,7 @@ describe('Practice: states', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({ online: false, due: [practiceCard('a')], items: [item('a', word('candid'))] });
     const failure = bug();
-    vi.mocked(readItems).mockRejectedValueOnce(failure);
+    readItems.mockRejectedValueOnce(failure);
 
     expect(await findShown(NOT_STARTED)).toBeTruthy();
     await waitFor(() => expect(consoleError).toHaveBeenCalledExactlyOnceWith('Orbit:', failure));
@@ -1167,7 +1297,7 @@ describe('Practice: states', () => {
         due: [practiceCard('a')],
         items: [item('a', word('candid'))],
       });
-      vi.mocked(readItems).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+      readItems.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
       expect(await findShown(NOT_STARTED)).toBeTruthy();
       await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
       started.setOnline(true);
@@ -1189,7 +1319,7 @@ describe('Practice: states', () => {
 
     it('says it could not start when the tries of the next 15 seconds fail', async () => {
       const { consoleError } = await reconnect();
-      vi.mocked(readItems).mockRejectedValue(unavailable);
+      readItems.mockRejectedValue(unavailable);
 
       await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000);
       expect(shown(NOT_STARTED)).toBeNull();
@@ -1210,7 +1340,7 @@ describe('Practice: states', () => {
         due: [practiceCard('a')],
         items: [item('a', word('candid'))],
       });
-      vi.mocked(readItems).mockRejectedValueOnce(unavailable);
+      readItems.mockRejectedValueOnce(unavailable);
 
       expect(await findShown(NOT_STARTED)).toBeTruthy();
       setOnline(true);
@@ -1224,7 +1354,7 @@ describe('Practice: states', () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { setOnline } = setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
       const first = deferred<Item[]>();
-      vi.mocked(readItems).mockReturnValueOnce(first.promise);
+      readItems.mockReturnValueOnce(first.promise);
       await waitFor(() => expect(readItems).toHaveBeenCalledOnce());
 
       // The connection drops and returns while the first start reads: a new start replaces it.
@@ -1270,7 +1400,7 @@ describe('Practice: states', () => {
 
     it('leaves no try waiting after a newer start, or after leaving the screen', async () => {
       const { setOnline } = await reconnect();
-      vi.mocked(readItems).mockRejectedValue(unavailable);
+      readItems.mockRejectedValue(unavailable);
 
       // The connection drops and returns again: a new start replaces the waiting one.
       setOnline(false);
@@ -1293,7 +1423,7 @@ describe('Practice: states', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
     const failure = bug();
-    vi.mocked(readItems).mockRejectedValueOnce(failure);
+    readItems.mockRejectedValueOnce(failure);
 
     expect(await findShown(NOT_STARTED)).toBeTruthy();
     expect(shown('Check your connection and try again.')).toBeTruthy();

@@ -3,6 +3,7 @@ import type { AiClient } from '~/ai/client';
 import type { Action } from '~/data/actions';
 import type { Account } from '~/data/auth';
 import type { Copies } from '~/data/copies';
+import type { PracticeItems } from '~/data/practice-items';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
@@ -76,6 +77,8 @@ export interface PracticeData {
   due: Accessor<Card[]>;
   /** The first page of new cards, in approval order. */
   fresh: Accessor<Card[]>;
+  /** The content of the cards. */
+  items: Omit<PracticeItems, 'stop'>;
   /** Ready to answer retrievability; schedulers for each memory target. */
   schedulers: Accessor<Schedulers>;
 }

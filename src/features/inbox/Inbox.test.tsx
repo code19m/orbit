@@ -24,7 +24,7 @@ import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
-import { noCopies } from '~/test/device';
+import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Inbox, STATUS_PAUSE_MS } from './Inbox';
@@ -137,6 +137,7 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
+        items: noItems(),
         schedulers: () => schedulers,
       },
       synced: () => true,

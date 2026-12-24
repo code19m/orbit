@@ -1,4 +1,4 @@
-import { type Accessor, createMemo, resolve, untrack } from 'solid-js';
+import { type Accessor, createMemo, onCleanup, resolve, untrack } from 'solid-js';
 import type { AiClient } from '~/ai/client';
 import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
@@ -6,6 +6,7 @@ import { createCopies, listOf, type Seen } from '~/data/copies';
 import type { Services } from '~/data/firebase';
 import { inboxStream } from '~/data/items';
 import { live, type Source } from '~/data/live';
+import { createPracticeItems } from '~/data/practice-items';
 import { parseCard, parseItem } from '~/data/schemas';
 import { settingsStream } from '~/data/settings';
 import type { UserStore } from '~/data/store';
@@ -73,6 +74,8 @@ export function createAppServices(input: ServicesInput): AppServices {
   const fresh = shared(() =>
     saves.fresh(copies.follow('fresh', listOf(parseCard), newCardsStream(store))),
   );
+  const items = createPracticeItems(store, input.firebase.device);
+  onCleanup(items.stop);
   const schedulers = createMemo(async () => {
     const created = createSchedulers();
     await created.ready();
@@ -93,7 +96,7 @@ export function createAppServices(input: ServicesInput): AppServices {
     save: saves.save,
     topics: valueOnly(topics),
     inbox: valueOnly(inbox),
-    practice: { due: valueOnly(due), fresh: valueOnly(fresh), schedulers },
+    practice: { due: valueOnly(due), fresh: valueOnly(fresh), items, schedulers },
     synced: createMemo(() => seen.every((list) => list().live) || NEVER),
     async signOut() {
       // Signing out removes what this device keeps, so what waits is saved first.

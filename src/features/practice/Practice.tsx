@@ -102,6 +102,15 @@ export function Practice() {
           newCards: app.settings().session.newCards,
           schedulers: app.practice.schedulers(),
         })),
+      // The app-wide new cards: a topic's own come from the server.
+      known: () =>
+        resolve(() => ({
+          due: app.practice.due(),
+          fresh: app.practice.fresh(),
+          newCards: app.settings().session.newCards,
+          schedulers: app.practice.schedulers(),
+        })),
+      items: app.practice.items,
     }),
     /** The card on the screen, then those that come next. */
     queue: [] as readonly Turn[],
@@ -134,10 +143,19 @@ export function Practice() {
       signal.addEventListener('abort', () => clearTimeout(timer));
     });
 
+  /** The queue as it is now. */
   const show = (turns: readonly Turn[]) => {
     session.queue = turns;
     setQueue(turns);
     setDueAhead(session.deck.dueAhead(turns.map((turn) => turn.card)));
+  };
+
+  /** Adds cards behind those in the queue; the first ones start the session. */
+  const add = (turns: readonly Turn[]) => {
+    session.deck.take(turns);
+    show([...session.queue, ...turns]);
+    session.startedAt ??= app.now().getTime();
+    setPhase('running');
   };
 
   /** Ends the session, once, and shows the summary. Cards not graded stay due. */
@@ -160,10 +178,7 @@ export function Practice() {
       while (session.queue.length < REFILL_BELOW) {
         const turns = await session.deck.next(BATCH, session.queue.at(-1)?.card, signal);
         if (turns.length === 0) break;
-        session.deck.take(turns);
-        show([...session.queue, ...turns]);
-        session.startedAt ??= app.now().getTime();
-        setPhase('running');
+        add(turns);
       }
       if (session.queue.length > 0) return;
       if (session.startedAt === undefined) setPhase('empty');
@@ -190,6 +205,37 @@ export function Practice() {
   };
 
   /**
+   * Opens the session with a card this device keeps, so the learner does not wait for the
+   * server. The other cards come behind it, and the card itself is checked meanwhile.
+   */
+  const open = async (signal: AbortSignal) => {
+    const turn = await session.deck.first();
+    if (signal.aborted || turn === undefined) return;
+    add([turn]);
+    session.deck.check(turn).then(
+      (now) => {
+        // Graded meanwhile: whether the grade counts is for the server to say.
+        if (signal.aborted || session.grading || !session.queue.includes(turn)) return;
+        if (now === null) {
+          session.deck.skip(turn.card);
+          const rest = session.queue.filter((each) => each !== turn);
+          if (rest.length === 0) {
+            // Nothing was practised yet, so the session still has to start.
+            session.startedAt = undefined;
+            setPhase('loading');
+          }
+          moveOn(rest);
+        } else if (now !== turn) {
+          show(session.queue.map((each) => (each === turn ? now : each)));
+        }
+      },
+      (error: unknown) => {
+        if (!signal.aborted) report(error);
+      },
+    );
+  };
+
+  /**
    * Starts the session, or goes on with it after a failed read: shows the loading state, then
    * the first card. When a try fails, it tries again after each of the `retries` delays, then
    * says so.
@@ -203,6 +249,7 @@ export function Practice() {
     setPhase('loading');
     for (let tries = 0; ; tries += 1) {
       try {
+        if (session.startedAt === undefined && untrack(app.online)) await open(signal);
         await refill(signal);
         return;
       } catch (error) {
@@ -302,13 +349,15 @@ export function Practice() {
     },
   );
 
+  /** No card is on the screen, but one is on its way. */
+  const waiting = () => phase() === 'loading' || (phase() === 'running' && queue().length === 0);
   // Offline, the lists wait for the server, so the start would wait without end. Say so at
   // once; the start goes on by itself when the connection returns.
-  const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
+  const view = (): Phase => (waiting() && !app.online() ? 'failed' : phase());
   // Back online, a start that waited or failed starts again, with a few more tries while
   // Firestore reconnects.
   createEffect(
-    () => ({ online: app.online(), waiting: phase() === 'loading' || phase() === 'failed' }),
+    () => ({ online: app.online(), waiting: waiting() || phase() === 'failed' }),
     (now, before) => {
       if (now.online && now.waiting && before?.online === false) {
         queueMicrotask(() => void start(RECONNECT_DELAYS));

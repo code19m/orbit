@@ -1,5 +1,6 @@
 import { AHEAD_PAGE, cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
-import { readItems } from '~/data/items';
+import { keepSame } from '~/data/copies';
+import type { PracticeItems } from '~/data/practice-items';
 import type { Card } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
@@ -9,7 +10,7 @@ import { type Turn, turnFor } from './session';
 
 /** What a session follows while it runs: it changes as cards are graded, here or elsewhere. */
 export interface DeckInputs {
-  /** Practised cards due by the end of today. */
+  /** Practised cards due by the end of tomorrow. */
   due: readonly Card[];
   /** The first page of new cards, of the session's topic. */
   fresh: readonly Card[];
@@ -22,8 +23,11 @@ export interface DeckOptions {
   store: UserStore;
   /** Only cards with this topic; undefined means all topics. */
   topicId: string | undefined;
-  /** The inputs as they are now; waits until they have loaded. */
+  /** The inputs as they are now; waits until the server has sent them. */
   inputs: () => Promise<DeckInputs>;
+  /** The inputs as this device knows them, which can be old. */
+  known: () => Promise<DeckInputs>;
+  items: Pick<PracticeItems, 'read' | 'kept'>;
   now: () => Date;
 }
 
@@ -33,6 +37,17 @@ export interface DeckOptions {
  * up, it reads the cards that are not due yet, a page at a time.
  */
 export interface Deck {
+  /**
+   * A card to open with, from what this device keeps, so nothing waits for the server; undefined
+   * when it keeps none of the cards that come first. The lists may be old: {@link Deck.check}
+   * says what became of the card.
+   */
+  first: () => Promise<Turn | undefined>;
+  /**
+   * The turn of {@link Deck.first} as the server has it: the same object when nothing changed,
+   * null when the card was practised elsewhere or cannot be practised any more.
+   */
+  check: (turn: Turn) => Promise<Turn | null>;
   /**
    * The next cards, at most `count`, each with its item's content; empty when none is left now.
    * `previous` is the card they will follow. They join the session only with {@link Deck.take}.
@@ -93,8 +108,9 @@ export function createDeck(options: DeckOptions): Deck {
   const waiting = new Set<string>();
   const skipped = new Set<string>();
   // The cards that were due when the session started and are not done yet.
-  let dueAtStart: Set<string> | undefined;
+  let dueAtStart = new Set<string>();
   let inputs: DeckInputs | undefined;
+  let synced = false;
   // The last page read of cards not due yet, and of new cards after the shared page.
   let aheadPage: readonly Card[] | undefined;
   let freshPage: readonly Card[] | undefined;
@@ -154,19 +170,47 @@ export function createDeck(options: DeckOptions): Deck {
   const skip = (card: Card) => {
     skipped.add(card.id);
     waiting.delete(card.id);
-    dueAtStart?.delete(card.id);
+    dueAtStart.delete(card.id);
+  };
+
+  /** Takes the due cards of the lists as the ones the session starts with, and the queue's. */
+  const startWith = (current: DeckInputs, choices: readonly Choice[]) => {
+    inputs = current;
+    const due = choices.filter((choice) => choice.reason === 'due').map(({ card }) => card.id);
+    dueAtStart = new Set([...due, ...[...dueAtStart].filter((id) => waiting.has(id))]);
   };
 
   return {
+    first: async () => {
+      const [current, kept] = await Promise.all([options.known(), options.items.kept()]);
+      const choices = order(current);
+      startWith(current, choices);
+      // Any card that comes for the same reason as the first one can open the session. Later
+      // reasons wait for cards that are still to be read.
+      const reason = choices[0]?.reason;
+      if (reason === undefined || PLACE[reason] > PLACE.ahead) return undefined;
+      for (const { card } of choices.filter((choice) => choice.reason === reason)) {
+        const turn = turnFor(card.stored, kept.get(card.stored.itemId));
+        if (turn !== null) return turn;
+      }
+      return undefined;
+    },
+    check: async (turn) => {
+      const { id, itemId, fsrs } = turn.card;
+      const [current, [item]] = await Promise.all([options.inputs(), options.items.read([itemId])]);
+      const listed = newest(current.fresh, current.due).find((card) => card.id === id);
+      if (listed?.fsrs.reps !== fsrs.reps) return null;
+      const now = turnFor(turn.card, item);
+      return now && keepSame(turn, now);
+    },
     next: async (count, previous, signal) => {
       for (;;) {
         const current = await options.inputs();
         signal.throwIfAborted();
         inputs = current;
         const choices = order(current);
-        dueAtStart ??= new Set(
-          choices.filter((choice) => choice.reason === 'due').map((choice) => choice.card.id),
-        );
+        if (!synced) startWith(current, choices);
+        synced = true;
         // Cards at hand never wait for a read, as long as no card to be read comes before them.
         const missing = unread(current, choices);
         const ready = choices
@@ -182,10 +226,7 @@ export function createDeck(options: DeckOptions): Deck {
           continue;
         }
         const cards = interleave(ready, previous && toEntry(previous)).map((entry) => entry.stored);
-        const items = await readItems(
-          store,
-          cards.map((card) => card.itemId),
-        );
+        const items = await options.items.read(cards.map((card) => card.itemId));
         signal.throwIfAborted();
         const byId = new Map(items.map((item) => [item.id, item]));
         const turns = cards.flatMap((card) => {
@@ -205,13 +246,13 @@ export function createDeck(options: DeckOptions): Deck {
     },
     graded: (card, comesBack) => {
       hold([card]);
-      dueAtStart?.delete(card.id);
+      dueAtStart.delete(card.id);
       if (!comesBack) waiting.delete(card.id);
     },
     skip,
     dueAhead: (queue) => {
       const left = dueAtStart;
-      if (left === undefined || inputs === undefined || left.size === 0) return 0;
+      if (inputs === undefined || left.size === 0) return 0;
       const later = order(inputs).filter(
         (choice) => choice.reason === 'due' && left.has(choice.card.id),
       ).length;

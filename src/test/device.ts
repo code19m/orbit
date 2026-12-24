@@ -1,4 +1,5 @@
 import { type Copies, createCopies } from '~/data/copies';
+import type { PracticeItems } from '~/data/practice-items';
 
 type DeviceStore = Parameters<typeof createCopies>[0];
 
@@ -16,6 +17,13 @@ export function memoryDevice(values = new Map<string, unknown>()): DeviceStore {
     clear: async () => values.clear(),
   };
 }
+
+/** The content of practice's cards on a device that keeps none. */
+export const noItems = (): Omit<PracticeItems, 'stop'> => ({
+  read: async () => [],
+  kept: async () => new Map(),
+  prepare: async () => {},
+});
 
 /** The copies of a device that has seen nothing yet. */
 export const noCopies = (): Copies => createCopies(memoryDevice(), 'u1', () => new Date(0));

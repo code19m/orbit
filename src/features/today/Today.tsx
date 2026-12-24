@@ -16,7 +16,7 @@ import { LIMITS } from '~/domain/model';
 import { topicFilters } from '~/domain/topics';
 import { letterOf, ownsKeys, saveCapture } from '~/features/common';
 import { useApp } from '~/features/context';
-import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
+import { comingItems, countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
@@ -66,6 +66,11 @@ function SessionCard() {
     }),
   );
   const waiting = createMemo(() => countWaiting(order()));
+  // Read before they are needed, so that practice opens with a card at once.
+  createEffect(
+    () => (app.online() ? comingItems(order(), app.practice.due(), app.clock()) : []),
+    (itemIds) => void app.practice.items.prepare(itemIds),
+  );
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them: without one there, a single card is read to know.
   const noneListed = createMemo(() => order().length === 0);

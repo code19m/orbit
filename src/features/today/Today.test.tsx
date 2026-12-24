@@ -14,7 +14,7 @@ import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
-import { noCopies } from '~/test/device';
+import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
@@ -53,6 +53,7 @@ function setup(start: Start = {}) {
   const [inbox, setInbox] = createSignal<Item[]>([]);
   const [online, setOnline] = createSignal(true);
   const save = vi.fn<AppServices['save']>(async () => true);
+  const prepare = vi.fn(async (_itemIds: readonly string[]) => {});
   const [added, setTopics] = createSignal(start.topics ?? []);
   const history = memoryHistory('/');
   const Router = createRouter({
@@ -81,7 +82,7 @@ function setup(start: Start = {}) {
       save,
       topics: () => [ENGLISH, ...added()],
       inbox,
-      practice: { due, fresh, schedulers: loaded },
+      practice: { due, fresh, items: { ...noItems(), prepare }, schedulers: loaded },
       synced: () => true,
       signOut: async () => {},
     };
@@ -92,7 +93,7 @@ function setup(start: Start = {}) {
       </AppContext>
     );
   });
-  return { history, save, setSettings, setInbox, setOnline, setTopics };
+  return { history, save, prepare, setSettings, setInbox, setOnline, setTopics };
 }
 
 const FIELD = { name: 'Add a word, phrase or question' };
@@ -119,6 +120,12 @@ beforeEach(() => {
 });
 
 describe('Today: the session card', () => {
+  it('reads the cards that come first ahead, now and later, for practice to open at once', async () => {
+    const due = [card('a'), card('b', { due: minutes(60) }), card('c', { due: minutes(90) })];
+    const { prepare } = setup({ due, fresh: [card('n', { fresh: true })] });
+    await vi.waitFor(() => expect(prepare).toHaveBeenLastCalledWith(['a', 'n', 'b', 'c']));
+  });
+
   it('shows what waits, and Enter or S starts practice, not while typing', async () => {
     const { history } = setup({ due: [card('a'), card('b')], fresh: [card('n', { fresh: true })] });
 

@@ -29,7 +29,7 @@ import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
-import { noCopies } from '~/test/device';
+import { noCopies, noItems } from '~/test/device';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
@@ -208,6 +208,7 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
+        items: noItems(),
         schedulers: () => schedulers,
       },
       synced: () => true,

@@ -79,15 +79,12 @@ function PracticePanel() {
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them: without one there, a single card is read to know.
   const noneListed = createMemo(() => order().length === 0);
-  // Goes up when the connection returns, so a read that failed without it is tried again.
-  const connections = createMemo<number>((count = 0) => (app.online() ? count + 1 : count));
   const startable = createMemo((): boolean | Promise<boolean> => {
     if (!noneListed()) return true;
-    connections();
     return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
       // The card is left out when it is damaged, but others may follow it.
       ({ cards, next }) => cards.length > 0 || next !== undefined,
-      // Not known, such as offline: practice can be tried, and says there what is wrong.
+      // Not known, such as without a connection: practice can be tried, and says what is wrong.
       () => true,
     );
   });

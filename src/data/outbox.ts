@@ -1,4 +1,3 @@
-import { type Accessor, createSignal, untrack } from 'solid-js';
 import type { DeviceStore } from '~/platform';
 import { isDenied, isTemporary } from './errors';
 
@@ -20,8 +19,8 @@ export interface Entry<A> {
 }
 
 export interface Outbox<A> {
-  /** The actions the server has not confirmed, oldest first. */
-  waiting: Accessor<readonly Entry<A>[]>;
+  /** The actions the server does not have yet, oldest first. */
+  waiting: () => readonly Entry<A>[];
   /**
    * Keeps an action and sends it. Resolves to true once the server has it, and to false when
    * the server refused it, which `refused` has heard by then. `at` is now unless given.
@@ -50,10 +49,12 @@ export interface OutboxOptions<A> {
   lanes: (action: A) => readonly string[];
   /** Saves an entry. `again` is true when an earlier try may have been stored already. */
   send: (entry: Entry<A>, again: boolean) => Promise<void>;
-  /** The server has an entry. It leaves {@link Outbox.waiting} in the same update. */
+  /** The server has an entry, which does not wait any more. */
   saved: (entry: Entry<A>) => void;
-  /** The server refused an entry. It leaves {@link Outbox.waiting} in the same update. */
+  /** The server refused an entry, which does not wait any more. */
   refused: (entry: Entry<A>, error: unknown) => void;
+  /** {@link Outbox.waiting} has changed, after `saved` or `refused` has heard why. */
+  changed: () => void;
   now: () => Date;
 }
 
@@ -71,9 +72,11 @@ type Answer = 'saved' | 'stopped' | { refused: unknown };
 
 export function createOutbox<A>(options: OutboxOptions<A>): Outbox<A> {
   const { device, prefix } = options;
-  const [waiting, setWaiting] = createSignal<readonly Entry<A>[]>([], { ownedWrite: true });
+  let waiting: readonly Entry<A>[] = [];
   /** The last entry on its way in each lane. */
   const lanes = new Map<string, { entry: Entry<A>; sent: Promise<boolean> }>();
+  /** The ids of the entries this outbox has taken on, sent ones too. */
+  const known = new Set<string>();
   /** Ends the wait of each entry that waits for its next try. */
   const pauses = new Set<() => void>();
   let stopped = false;
@@ -108,28 +111,31 @@ export function createOutbox<A>(options: OutboxOptions<A>): Outbox<A> {
   };
 
   const enqueue = (entry: Entry<A>, resumed: boolean): Promise<boolean> => {
-    setWaiting((entries) => [...entries, entry]);
+    known.add(entry.id);
+    waiting = [...waiting, entry];
     const own = options.lanes(entry.action);
     const before = own.flatMap((lane) => lanes.get(lane)?.sent ?? []);
     const send = async () => {
       await Promise.all(before);
       const answer = await deliver(entry, resumed);
-      setWaiting((entries) => entries.filter((each) => each !== entry));
+      waiting = waiting.filter((each) => each !== entry);
       for (const lane of own) if (lanes.get(lane)?.entry === entry) lanes.delete(lane);
       if (answer === 'stopped') return false;
       if (answer === 'saved') options.saved(entry);
       else options.refused(entry, answer.refused);
+      options.changed();
       // Last: what the lines above added is on the device before this leaves it.
       void device.remove(keyOf(entry));
       return answer === 'saved';
     };
     const sent = send();
     for (const lane of own) lanes.set(lane, { entry, sent });
+    options.changed();
     return sent;
   };
 
   return {
-    waiting,
+    waiting: () => waiting,
     add(action, at = options.now()) {
       const entry = { id: crypto.randomUUID(), at, action };
       void device.write(keyOf(entry), entry);
@@ -137,7 +143,6 @@ export function createOutbox<A>(options: OutboxOptions<A>): Outbox<A> {
     },
     async resume() {
       const stored = (await device.list(prefix)).flatMap((each) => options.parse(each) ?? []);
-      const known = new Set(untrack(waiting).map((entry) => entry.id));
       for (const entry of stored) if (!known.has(entry.id)) void enqueue(entry, true);
     },
     retry: () => {

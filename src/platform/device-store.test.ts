@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDeviceStore } from './device-store';
 
 /** The parts of IndexedDB the store uses, answering in microtasks as the browser does later. */
@@ -34,6 +34,16 @@ function fakeIndexedDb() {
             if (!failing) table.set(key, copy);
             return { result: key };
           },
+          getAll: (range: { lower: string; upper: string }) => ({
+            result: [...table.keys()]
+              .filter((key) => key >= range.lower && key <= range.upper)
+              .sort()
+              .map((key) => structuredClone(table.get(key))),
+          }),
+          delete: (key: string) => {
+            table.delete(key);
+            return { result: undefined };
+          },
           clear: () => {
             table.clear();
             return { result: undefined };
@@ -67,6 +77,14 @@ function fakeIndexedDb() {
   };
 }
 
+beforeEach(() => {
+  vi.stubGlobal('IDBKeyRange', { bound: (lower: string, upper: string) => ({ lower, upper }) });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 function setup() {
   const database = fakeIndexedDb();
   return { database, store: createDeviceStore('orbit', database as unknown as IDBFactory) };
@@ -80,6 +98,17 @@ describe('createDeviceStore', () => {
     expect(await store.read('a')).toEqual({ at: new Date(5) });
     await store.clear();
     expect(await store.read('a')).toBeUndefined();
+  });
+
+  it('lists the values whose keys start with a prefix, in the order of their keys', async () => {
+    const { store } = setup();
+    expect(await store.list('u1/outbox/')).toEqual([]);
+    for (const key of ['u1/outbox/2', 'u1/outbox/1', 'u1/topics', 'u10/outbox/1']) {
+      await store.write(key, key);
+    }
+    expect(await store.list('u1/outbox/')).toEqual(['u1/outbox/1', 'u1/outbox/2']);
+    await store.remove('u1/outbox/1');
+    expect(await store.list('u1/outbox/')).toEqual(['u1/outbox/2']);
   });
 
   it('opens the database once', async () => {
@@ -105,6 +134,7 @@ describe('createDeviceStore', () => {
     database.fail(true);
     await store.write('a', 2);
     expect(await store.read('a')).toBeUndefined();
+    expect(await store.list('a')).toEqual([]);
     database.fail(false);
     expect(await store.read('a')).toBe(1);
   });
@@ -124,6 +154,8 @@ describe('createDeviceStore', () => {
     for (const store of [createDeviceStore('orbit', undefined), createDeviceStore('o', blocked)]) {
       await store.write('a', 1);
       expect(await store.read('a')).toBeUndefined();
+      expect(await store.list('a')).toEqual([]);
+      await store.remove('a');
       await store.clear();
     }
   });

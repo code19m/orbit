@@ -42,8 +42,18 @@ export function createAppServices(input: ServicesInput): AppServices {
   // reaches to the end of tomorrow: the copy a day later still holds every card due by then.
   const horizon = createMemo(() => endOfDay(clock(), 1).getTime());
 
-  // Each shared list shows this device's copy until the server's arrives (ADR 0018).
   const copies = createCopies(input.firebase.device, input.uid, now);
+  const saves = createSaves({
+    store,
+    device: input.firebase.device,
+    now,
+    online: input.online,
+    context: { topics: () => resolve(liveTopics), schedulers: () => resolve(schedulers) },
+    openItem: input.openItem,
+  });
+
+  // Each shared list shows this device's copy until the server's arrives, and what the learner
+  // did since before the server has it (ADR 0018).
   const seen: Accessor<Seen<unknown>>[] = [];
   const shared = <T>(source: () => Source<Seen<T>>): Accessor<Seen<T>> => {
     const list = live(source);
@@ -53,30 +63,23 @@ export function createAppServices(input: ServicesInput): AppServices {
   const settings = shared(() => copies.follow('settings', parseSettings, settingsStream(store)));
   const topics = shared(() => copies.follow('topics', listOf(parseTopic), topicsStream(store)));
   const inbox = shared(() =>
-    copies.follow('inbox', listOf(parseItem), itemsStream(store, 'inbox')),
+    saves.inbox(copies.follow('inbox', listOf(parseItem), itemsStream(store, 'inbox'))),
   );
   const due = shared(() => {
     const until = new Date(horizon());
-    return copies.follow('due', listOf(parseCard), dueCardsStream(store, until), until);
+    const cards = dueCardsStream(store, until);
+    return saves.due(copies.follow('due', listOf(parseCard), cards, until));
   });
-  const fresh = shared(() => copies.follow('fresh', listOf(parseCard), newCardsStream(store)));
+  const fresh = shared(() =>
+    saves.fresh(copies.follow('fresh', listOf(parseCard), newCardsStream(store))),
+  );
   const schedulers = createMemo(async () => {
     const created = createSchedulers();
     await created.ready();
     return created;
   });
-
   // From the server: a topic missing from an old copy would be made a second time.
   const liveTopics = createMemo(() => (topics().live ? topics().value : NEVER));
-  const saves = createSaves({
-    store,
-    device: input.firebase.device,
-    now,
-    online: input.online,
-    context: { topics: () => resolve(liveTopics), schedulers: () => resolve(schedulers) },
-    lists: { inbox, due, fresh },
-    openItem: input.openItem,
-  });
 
   return {
     account: input.account,
@@ -87,12 +90,12 @@ export function createAppServices(input: ServicesInput): AppServices {
     online: input.online,
     prefs: input.prefs,
     ai: input.ai,
-    settings: createMemo(() => settings().value),
+    settings: valueOnly(settings),
     showTheme: input.showTheme,
     save: saves.save,
-    topics: createMemo(() => topics().value),
-    inbox: saves.inbox,
-    practice: { due: saves.due, fresh: saves.fresh, schedulers },
+    topics: valueOnly(topics),
+    inbox: valueOnly(inbox),
+    practice: { due: valueOnly(due), fresh: valueOnly(fresh), schedulers },
     synced: createMemo(() => seen.every((list) => list().live) || NEVER),
     async signOut() {
       // Signing out removes what this device keeps, so what waits is saved first.
@@ -102,6 +105,9 @@ export function createAppServices(input: ServicesInput): AppServices {
     },
   };
 }
+
+/** The value alone, which stays the same when only its origin changes. */
+const valueOnly = <T>(list: Accessor<Seen<T>>): Accessor<T> => createMemo(() => list().value);
 
 /** How long signing out waits for the last changes to be saved. */
 const SIGN_OUT_WAIT_MS = 10_000;

@@ -46,7 +46,7 @@ This amends two rules of ADR 0008: nothing is kept between visits, and actions t
 
 ## Consequences
 
-- On the same connection, Today shows after 0.1 to 0.2 s (0.4 to 0.7 s on the slow phone), and the screen goes on within 0.02 s after a capture, an approval or a grade (0.12 s after the first grade of a session). The first visit on a device has no copies and waits as before.
+- On the same connection, Today shows after 0.1 to 0.2 s (0.4 to 0.8 s on the slow phone), and the screen goes on within 0.02 s after a capture, an approval or a grade (0.12 s after the first grade of a session). The first visit on a device has no copies and waits as before.
 - The first moment can show something old, until the server's lists arrive. Only what differs is drawn again.
 - A save can be refused after the screen went on. A toast says which one, with a way on. This is rare for one learner.
 - Two devices that practise the same card without a connection keep the grade that arrives first, even when the other was made earlier.

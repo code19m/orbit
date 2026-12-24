@@ -21,7 +21,7 @@ import type { Settings } from '~/domain/settings';
 import { cutText } from '~/domain/text';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
-import { parseDocs, queryStream, type Source, snapshotStream } from './live';
+import { parseDocs, type Source, snapshotStream } from './live';
 import { type Item, itemContent, type KindContent, parseItem, type Topic } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
 import { topicIdsIn } from './topics';
@@ -33,11 +33,17 @@ import { topicIdsIn } from './topics';
  * change together, so they never disagree.
  */
 
-/** Items in one status, newest first. The Inbox is `inbox`; the Library shows the others. */
-export function itemsStream(store: UserStore, status: Item['status']): Source<Item[]> {
-  return queryStream(
-    query(itemsRef(store), where('status', '==', status), orderBy('createdAt', 'desc')),
-    parseItem,
+const newestFirst = (store: UserStore, status: Item['status']) =>
+  query(itemsRef(store), where('status', '==', status), orderBy('createdAt', 'desc'));
+
+/**
+ * The Inbox, oldest first, so the learner checks cards in the order they captured them. All of
+ * it is followed, so it is asked for as the Library is, which needs one index for both, and
+ * turned around here.
+ */
+export function inboxStream(store: UserStore): Source<Item[]> {
+  return snapshotStream(newestFirst(store, 'inbox'), ({ docs }) =>
+    parseDocs(docs, parseItem).reverse(),
   );
 }
 
@@ -68,11 +74,7 @@ export function libraryStream(
   status: LibraryStatus,
   count: number | 'all',
 ): Source<LibraryPage> {
-  const newest = query(
-    itemsRef(store),
-    where('status', '==', status),
-    orderBy('createdAt', 'desc'),
-  );
+  const newest = newestFirst(store, status);
   if (count === 'all') {
     return snapshotStream(newest, (snapshot) => ({
       items: parseDocs(snapshot.docs, parseItem),
@@ -254,15 +256,25 @@ export async function captureOnce(
   });
 }
 
+/**
+ * Captures saved together are stored this far apart in time, so the Inbox lists them in their
+ * order. The gap has room for the parts of a question that is split ({@link splitItem}).
+ */
+const CAPTURE_GAP_MS = 10;
+
+/** When the capture at this place among those saved together was made. */
+const captureTime = (now: Date, index: number) => new Date(now.getTime() + index * CAPTURE_GAP_MS);
+
 /** Saves new Inbox items in batches; checks every capture before the first write. */
 async function captureAll(
   store: UserStore,
   captures: readonly Capture[],
   now: Date,
 ): Promise<string[]> {
-  const items = captures.map((capture) => {
+  const items = captures.map((capture, index) => {
     const ref = doc(itemsRef(store));
-    return { ref, data: newItem(capture, { id: ref.id, parentId: null }, now) };
+    const ids = { id: ref.id, parentId: null };
+    return { ref, data: newItem(capture, ids, captureTime(now, index)) };
   });
   const groups = items.map((item) => [item]);
   await writeInBatches(store, groups, (batch, item) => batch.set(item.ref, item.data));
@@ -305,9 +317,9 @@ export async function captureRelated(
   // A word's family has at most 12 members; one transaction stays within the rules' limit.
   if (related.length > WRITES_PER_BATCH) throw new Error('Too many related terms at once.');
   const group = { parentId: parent.id, siblingKey: parent.siblingKey };
-  const items = related.map(({ id, term }) => ({
+  const items = related.map(({ id, term }, index) => ({
     ref: itemRef(store, id),
-    data: newItem({ text: term, source: 'text' }, { id, ...group }, now),
+    data: newItem({ text: term, source: 'text' }, { id, ...group }, captureTime(now, index)),
   }));
   await runTransaction(store.db, async (tx) => {
     const stored = await Promise.all(items.map((item) => tx.get(item.ref)));
@@ -500,8 +512,8 @@ export async function splitItem(
       tx.set(partRef, {
         ...newItem(capture, { id: partRef.id, ...group }, now),
         topicIds: item.topicIds,
-        // Newest first: the parts stand where the question stood, the first one on top.
-        createdAt: new Date(item.createdAt.getTime() - index),
+        // The parts stand where the question stood, in order, before the next capture.
+        createdAt: new Date(item.createdAt.getTime() + index),
       });
     });
     tx.delete(ref);

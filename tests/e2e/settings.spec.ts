@@ -103,7 +103,7 @@ test('without a connection, changes wait and say why; signing out still works', 
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Russian' })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'About me' })).toBeDisabled();
-  await expect(page.getByRole('radio', { name: '20 min' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: '20', exact: true })).toBeDisabled();
   await expect(page.getByRole('spinbutton', { name: 'Recognize' })).toBeDisabled();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Export all data' })).toBeDisabled();

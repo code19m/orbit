@@ -36,7 +36,7 @@ export interface AppServices {
   showTheme: (theme: Settings['theme'] | undefined) => void;
   /** Topics by name. */
   topics: Accessor<Topic[]>;
-  /** Inbox items, newest first. */
+  /** Inbox items, oldest first. */
   inbox: Accessor<Item[]>;
   practice: PracticeData;
   signOut: () => Promise<void>;

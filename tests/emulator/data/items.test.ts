@@ -15,7 +15,7 @@ import {
   DraftChangedError,
   discardItem,
   editCapture,
-  itemsStream,
+  inboxStream,
   NotInInboxError,
   newItemId,
   redraft,
@@ -28,7 +28,7 @@ import {
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import { itemsRef, topicRef } from '~/data/store';
-import type { GrammarContent, VocabContent } from '~/domain/content';
+import { type GrammarContent, LIST_LIMITS, type VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
 import type { Schedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
@@ -66,23 +66,23 @@ const cardsOf = (id: string) => storedCards(store(), id);
 const straddling = (max: number) => `${'a'.repeat(max - 1)}🙂b`;
 
 describe('capture', () => {
-  it('saves a capture to the Inbox as its own sibling group, newest first', async () => {
+  it('saves a capture to the Inbox as its own sibling group, oldest first', async () => {
     const first = await captureItem(store(), { text: 'regardless', source: 'text' }, NOW);
     const second = await captureItem(
       store(),
       { text: 'put off', source: 'share', context: { source: 'https://ex.com' } },
       later(1),
     );
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 2);
-    expect(inbox.map((entry) => entry.id)).toEqual([second, first]);
-    expect(inbox[1]).toMatchObject({
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 2);
+    expect(inbox.map((entry) => entry.id)).toEqual([first, second]);
+    expect(inbox[0]).toMatchObject({
       kind: null,
       content: null,
       siblingKey: first,
       draft: { state: 'pending', attempts: 0 },
       createdAt: NOW,
     });
-    expect(inbox[0]?.context).toEqual({ source: 'https://ex.com' });
+    expect(inbox[1]?.context).toEqual({ source: 'https://ex.com' });
   });
 
   it('stores the kind chosen at capture in the same write, and drafting reads it', async () => {
@@ -128,11 +128,12 @@ describe('capture', () => {
     expect((await getDocsFromServer(itemsRef(store()))).size).toBe(1);
   });
 
-  it('saves the most lines Paste many allows', async () => {
+  it('saves the most lines Paste many allows, and lists them as they were pasted', async () => {
     const texts = Array.from({ length: 200 }, (_, i) => `word ${i}`);
     const ids = await captureMany(store(), texts, NOW);
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 200);
-    expect(new Set(inbox.map((entry) => entry.id))).toEqual(new Set(ids));
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 200);
+    expect(inbox.map((entry) => entry.id)).toEqual(ids);
+    expect(inbox.map((entry) => entry.text)).toEqual(texts);
   });
 
   it('keeps the batches saved before a refused one, and says how many', async () => {
@@ -179,8 +180,9 @@ describe('capture', () => {
       createdAt: NOW,
       draft: { state: 'generating', claimId: 'phone' },
     });
-    expect(await item(related[1]?.id as string)).toMatchObject({ text: 'regarding' });
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(2);
+    // In the order the learner sees the words, not by their random ids.
+    const inbox = await nextValue(inboxStream(store()));
+    expect(inbox.map((entry) => entry.text)).toEqual(['regardless', 'regarding']);
   });
 
   it('undoes a capture, but never deletes an approved item', async () => {
@@ -532,8 +534,8 @@ describe('split', () => {
     const ids = await splitItem(store(), question, PARTS, 0, later(3));
 
     expect(await storedItem(store(), question)).toBeNull();
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 5);
-    expect(inbox.map((entry) => entry.id)).toEqual([newer, ...ids, older]);
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 5);
+    expect(inbox.map((entry) => entry.id)).toEqual([older, ...ids, newer]);
     expect(inbox.slice(1, 4)).toEqual(
       PARTS.map((text) =>
         expect.objectContaining({
@@ -551,6 +553,15 @@ describe('split', () => {
         }),
       ),
     );
+  });
+
+  it('fits the most parts a draft proposes between two lines of one paste', async () => {
+    const [question, next] = await captureMany(store(), ['Explain LLM serving', 'regard'], NOW);
+    const parts = Array.from({ length: LIST_LIMITS.split.max }, (_, n) => `Question ${n}?`);
+    const ids = await splitItem(store(), question as string, parts, 0, later(1));
+
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length > parts.length);
+    expect(inbox.map((entry) => entry.id)).toEqual([...ids, next]);
   });
 
   it('keeps a part split again in the group of the parts it came from', async () => {
@@ -586,7 +597,7 @@ describe('split', () => {
     await redraft(store(), id, later(1));
     await expect(splitItem(store(), id, PARTS, 0, later(2))).rejects.toThrow(DraftChangedError);
     expect((await item(id)).text).toBe('Explain LLM serving');
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(1);
+    expect(await nextValue(inboxStream(store()))).toHaveLength(1);
 
     const kept = await capturedAndApproved();
     await expect(splitItem(store(), kept, PARTS, 0, later(2))).rejects.toThrow(NotInInboxError);
@@ -597,12 +608,11 @@ describe('split', () => {
     await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
-    // Six is the most parts a draft proposes (LIST_LIMITS.split.max).
-    const seven = Array.from({ length: 7 }, (_, index) => `Question ${index + 1}?`);
+    const seven = Array.from({ length: LIST_LIMITS.split.max + 1 }, (_, n) => `Question ${n}?`);
     await expect(splitItem(store(), id, seven, 0, later(1))).rejects.toThrow(
       'A split has too many parts.',
     );
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toMatchObject([{ id, status: 'inbox' }]);
+    expect(await nextValue(inboxStream(store()))).toMatchObject([{ id, status: 'inbox' }]);
   });
 });
 

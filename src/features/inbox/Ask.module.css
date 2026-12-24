@@ -4,18 +4,6 @@
  * of the line; the AI's reply reads as plain text, like the card above it.
  */
 
-.ask {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.label {
-  color: var(--color-ink-2);
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
-}
-
 .thread {
   display: flex;
   flex-direction: column;
@@ -72,6 +60,7 @@
 }
 
 .answer {
+  max-width: var(--width-reading);
   white-space: pre-line;
 }
 

@@ -46,6 +46,7 @@ export function Topics(props: { saver: Saver }) {
   return (
     <Section
       title="Topics"
+      hint="Questions get their topics from this list: the AI suggests some, and you choose. Words and grammar are always in English."
       saved={props.saver.saved() === 'topics'}
       offline={needsConnection('Saving')}
     >

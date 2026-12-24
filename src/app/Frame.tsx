@@ -3,7 +3,8 @@ import { Dynamic, type JSX } from '@solidjs/web';
 import { type Accessor, createEffect, createMemo, For, Loading, Show } from 'solid-js';
 import type { Account } from '~/data/auth';
 import { Logo } from '~/features/auth';
-import { Badge, Icon, IconButton, type IconName } from '~/ui';
+import { commandKey } from '~/platform';
+import { Badge, Icon, IconButton, type IconName, Kbd } from '~/ui';
 import styles from './Frame.module.css';
 
 interface Section {
@@ -12,13 +13,16 @@ interface Section {
   icon: IconName;
 }
 
-/** The four destinations, in the tab bar on phones and the sidebar on laptops (screens.md §2). */
+/** The four destinations: a tab bar on phones, a rail or a sidebar on the left on wider screens. */
 const SECTIONS: readonly Section[] = [
   { href: '/', label: 'Today', icon: 'home' },
   { href: '/inbox', label: 'Inbox', icon: 'inbox' },
   { href: '/library', label: 'Library', icon: 'library' },
   { href: '/settings', label: 'Settings', icon: 'settings' },
 ];
+
+/** Practice is a focus screen: no header, tab bar or sidebar (screens.md §2). */
+export const isFocusScreen = (pathname: string): boolean => pathname === '/practice';
 
 /** The title and back link for a screen's path. Detail screens go back to their list. */
 function placeOf(pathname: string): { title: string; back: string | null } {
@@ -41,9 +45,9 @@ export interface FrameProps {
 }
 
 /**
- * The app's frame: a navy header and tab bar on phones, a navy sidebar on laptops, with the
- * content between them. The page title is the header's heading; on laptops it sits above the
- * content instead.
+ * The app's frame (screens.md §2): a navy header and tab bar on phones, and from tablets up a
+ * navy rail or sidebar on the left. The page title is the header's heading; next to the rail or
+ * the sidebar it sits above the content instead.
  */
 export function Frame(props: FrameProps) {
   const location = useLocation();
@@ -54,8 +58,7 @@ export function Frame(props: FrameProps) {
   const place = createMemo(() =>
     notFound() ? { title: 'Orbit', back: null } : placeOf(location.pathname),
   );
-  // Practice is a focus screen: no header, tab bar or sidebar (screens.md §2).
-  const focus = () => location.pathname === '/practice';
+  const focus = () => isFocusScreen(location.pathname);
 
   let main: HTMLElement | undefined;
   // The router only scrolls on navigation: focus moves to the new screen's content, so a
@@ -109,16 +112,19 @@ export function Frame(props: FrameProps) {
         <nav class={styles.sidebar} aria-label="Main">
           <a class={styles.brand} href="/">
             <Logo class={styles.logo} />
-            <span>Orbit</span>
+            <span class={styles.brandName}>Orbit</span>
           </a>
           <Show when={props.onCapture}>
             {(capture) => (
-              <button type="button" class={styles.sideCapture} onClick={() => capture()()}>
+              <button
+                type="button"
+                class={styles.sideCapture}
+                title="Capture"
+                onClick={() => capture()()}
+              >
                 <Icon name="plus" />
                 <span class={styles.linkLabel}>Capture</span>
-                <kbd class={styles.kbd} aria-label="Command K">
-                  ⌘K
-                </kbd>
+                <Kbd class={styles.key}>{commandKey() === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>
               </button>
             )}
           </Show>

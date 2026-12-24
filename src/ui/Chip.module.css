@@ -4,6 +4,8 @@
   align-items: center;
   gap: var(--space-1-5);
   height: var(--size-chip);
+  /* A long name ends in an ellipsis, so a chip is never wider than its row. */
+  max-width: 100%;
   padding: 0 var(--space-3-5);
   flex-shrink: 0;
   border-radius: var(--radius-full);
@@ -16,6 +18,12 @@
     color var(--duration-quick) var(--ease-smooth-out),
     box-shadow var(--duration-quick) var(--ease-smooth-out),
     transform var(--duration-quick) var(--ease-smooth-out);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A 36 px chip keeps a 44 px hit area through an invisible extension. */
@@ -57,30 +65,33 @@
 }
 
 /*
- * A row that scrolls sideways reaches the edges of its container: it undoes the container's
- * inline padding, `--chip-row-bleed` (16 px, as on a page, unless the container sets its own),
- * and takes it as its own padding. Chips fade as they pass under it, so a cut chip shows that
- * the row goes on. At rest no chip is in the fade.
+ * On a phone, a row that scrolls sideways reaches the edges of its container: it undoes the
+ * container's inline padding, `--chip-row-bleed` (16 px, as on a page, unless the container sets
+ * its own), and takes it as its own padding. Chips fade as they pass under it, so a cut chip
+ * shows that the row goes on. At rest no chip is in the fade. Wider screens wrap the row: every
+ * chip is in view, and a mouse cannot swipe.
  */
-.scroll {
-  --bleed: var(--chip-row-bleed, var(--space-4));
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  margin-inline: calc(var(--bleed) * -1);
-  /* Room above and below for the chips' extended hit areas. */
-  padding: var(--space-1) var(--bleed);
-  scrollbar-width: none;
-  scroll-padding-inline: var(--bleed);
-  /* Only a mask's alpha counts: any opaque colour means "fully shown" here; it is not drawn. */
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    var(--color-ink) var(--bleed),
-    var(--color-ink) calc(100% - var(--bleed)),
-    transparent
-  );
-}
+@media (width < 40rem) {
+  .scroll {
+    --bleed: var(--chip-row-bleed, var(--space-4));
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-inline: calc(var(--bleed) * -1);
+    /* Room above and below for the chips' extended hit areas. */
+    padding: var(--space-1) var(--bleed);
+    scrollbar-width: none;
+    scroll-padding-inline: var(--bleed);
+    /* Only a mask's alpha counts: any opaque colour means "fully shown" here; it is not drawn. */
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      var(--color-ink) var(--bleed),
+      var(--color-ink) calc(100% - var(--bleed)),
+      transparent
+    );
+  }
 
-.scroll::-webkit-scrollbar {
-  display: none;
+  .scroll::-webkit-scrollbar {
+    display: none;
+  }
 }

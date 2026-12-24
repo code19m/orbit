@@ -26,9 +26,15 @@
   opacity: var(--opacity-disabled);
 }
 
+/* A line tall enough for the letters below it (g, y): a tighter one would cut them off. */
 .label {
   overflow: hidden;
+  line-height: var(--leading-snug);
   text-overflow: ellipsis;
+}
+
+.key {
+  margin-inline-start: var(--space-1);
 }
 
 /*
@@ -56,6 +62,7 @@
 .small {
   position: relative;
   min-height: var(--size-chip);
+  gap: var(--space-1-5);
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
   font-size: var(--text-small);
@@ -101,6 +108,11 @@
 .ghost {
   background: transparent;
   color: var(--color-ink-2);
+}
+
+/* The text is quiet already: a key quieter than it would be too faint to read. */
+.ghost .key {
+  opacity: 1;
 }
 
 @media (hover: hover) {

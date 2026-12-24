@@ -1,20 +1,23 @@
 import { createRouter, memoryHistory } from '@solidjs/router';
-import { screen } from '@testing-library/dom';
+import { screen, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { type CardsPage, cardsAhead, newCardsStream } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
+import type { Proposal } from '~/domain/content';
 import { LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS, type Settings } from '~/domain/settings';
 import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
+import { STATUS_PAUSE_MS } from '~/features/item-row';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
+import { VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
@@ -31,12 +34,13 @@ const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const NETWORKING: Topic = { id: 'list-net', name: 'Networking' };
+const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master' };
 
 /** A page of cards ahead, with no page behind it. */
 const pageOf = (...cards: Card[]): CardsPage => ({ cards, next: undefined });
 
 function inboxItem(id: string, draft: Partial<Item['draft']>) {
-  return { id, text: id, draft: { ...NEW_DRAFT, ...draft } } as Item;
+  return { id, text: id, kind: null, draft: { ...NEW_DRAFT, ...draft } } as Item;
 }
 
 interface Start {
@@ -360,24 +364,59 @@ describe('Today: quick capture', () => {
   });
 });
 
-describe('Today: the Inbox row', () => {
-  it('counts cards ready to check apart from drafts being written', async () => {
+describe('Today: the Inbox', () => {
+  const rows = () =>
+    within(screen.getByRole('region', { name: 'Inbox' }))
+      .getAllByRole('listitem')
+      .map((row) => row.textContent);
+
+  it('shows the first items with their state, and how many are ready', async () => {
     const { setInbox } = setup();
     const abandoned = {
       state: 'generating' as const,
       attempts: MAX_ATTEMPTS,
       leaseUntil: new Date(NOW.getTime() - LEASE_MS),
     };
+    expect(screen.queryByRole('region', { name: 'Inbox' })).toBeNull();
     setInbox([
-      inboxItem('a', { state: 'ready' }),
-      inboxItem('b', { state: 'ready' }),
-      inboxItem('c', { state: 'pending' }),
-      inboxItem('d', abandoned),
+      inboxItem('a', { state: 'pending' }),
+      inboxItem('b', abandoned),
+      inboxItem('c', { state: 'ready', proposal: PROPOSAL }),
+      inboxItem('d', { state: 'ready', proposal: PROPOSAL }),
+      inboxItem('e', { state: 'ready', proposal: PROPOSAL }),
+      // Stored, but it could not be read: the row says that it failed.
+      inboxItem('f', { state: 'ready' }),
     ]);
 
-    const row = await screen.findByRole('link', { name: /2 cards ready to check/ });
-    expect(row.getAttribute('href')).toBe('/inbox');
+    const inbox = await screen.findByRole('region', { name: 'Inbox' });
+    // All that are ready count, also the one that is not shown.
+    expect(within(inbox).getByText('3 ready')).toBeTruthy();
+    expect(rows()).toHaveLength(4);
+    expect(rows()[0]).toContain('Writing the card');
     // The abandoned draft failed: it is not being written.
-    expect(row.textContent).toContain('1 being written');
+    expect(rows()[1]).toContain('The AI could not write this card.');
+    expect(rows()[2]).toBe('Word or phrasecsinchkov · дотошный');
+    expect(within(inbox).getByRole('link', { name: /^a/ }).getAttribute('href')).toBe('/inbox/a');
+    expect(within(inbox).getByRole('link', { name: 'Open Inbox' }).getAttribute('href')).toBe(
+      '/inbox',
+    );
+  });
+
+  it('says for screen readers how many cards are being written', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { setInbox } = setup();
+    await findField();
+    setInbox([
+      inboxItem('a', { state: 'pending' }),
+      inboxItem('b', { state: 'ready', proposal: PROPOSAL }),
+    ]);
+
+    const inbox = await screen.findByRole('region', { name: 'Inbox' });
+    await vi.advanceTimersByTimeAsync(STATUS_PAUSE_MS);
+    flush();
+    expect(within(inbox).getByRole('status').textContent).toBe('1 card being written');
   });
 });

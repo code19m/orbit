@@ -4,6 +4,7 @@ import type { Item } from '~/data/schemas';
 import { LIMITS } from '~/domain/model';
 import { needsConnection } from '~/features/common';
 import { VoiceTextField } from '~/features/voice';
+import { commandKey } from '~/platform';
 import { Button } from '~/ui';
 import styles from './Capture.module.css';
 
@@ -75,7 +76,8 @@ export function CaptureSection(props: CaptureSectionProps) {
             <Show when={props.item.context.source}>
               {(source) => (
                 <p class={styles.source}>
-                  Source: <Source value={source()} />
+                  <span class="visually-hidden">Source: </span>
+                  <Source value={source()} />
                 </p>
               )}
             </Show>
@@ -203,6 +205,7 @@ function CaptureForm(props: {
           type="submit"
           variant="secondary"
           size="medium"
+          shortcut={`${commandKey()} ↵`}
           busy={props.saving}
           disabled={blank() || !props.online}
         >

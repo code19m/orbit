@@ -127,11 +127,14 @@ test.describe('a list with a typo', () => {
     await page.reload();
     // On a phone the filters wait behind Filters.
     if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
-    await expect(chips(page, 'Topic')).toHaveText(['All topics', 'English', 'Physics']);
+    await expect(chips(page, 'Topic')).toHaveText(['English', 'Physics']);
     await chips(page, 'Topic').filter({ hasText: 'Physics' }).click();
-    await expect(libraryRows(page)).toHaveText([/^why is the sky blue\?/]);
+    await expect(libraryRows(page)).toHaveText([/^Question\s*why is the sky blue\?/]);
     await chips(page, 'Topic').filter({ hasText: 'English' }).click();
-    await expect(libraryRows(page)).toHaveText([/^serendipity/, /^what is a noun\?/]);
+    await expect(libraryRows(page)).toHaveText([
+      /^Word or phrase\s*serendipity/,
+      /^Question\s*what is a noun\?/,
+    ]);
   });
 });
 
@@ -158,10 +161,12 @@ test.describe('topics from before the list', () => {
     // The filter reads what is stored: the word has English, and the question no topic.
     await goTo(page, 'Library');
     if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
-    await expect(chips(page, 'Topic')).toHaveText(['All topics', 'English', 'Science']);
-    await chips(page, 'Topic').filter({ hasText: 'English' }).click();
-    await expect(libraryRows(page)).toHaveText([/^serendipity/]);
-    await chips(page, 'Topic').filter({ hasText: 'All topics' }).click();
+    await expect(chips(page, 'Topic')).toHaveText(['English', 'Science']);
+    const english = chips(page, 'Topic').filter({ hasText: 'English' });
+    await english.click();
+    await expect(libraryRows(page)).toHaveText([/^Word or phrase\s*serendipity/]);
+    // Pressed again, the chip lets its filter go.
+    await english.click();
     await libraryRows(page).filter({ hasText: 'why is the sky blue?' }).click();
     await expect(page.getByText('No topics yet.')).toBeVisible();
   });

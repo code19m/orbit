@@ -18,7 +18,8 @@
   font-weight: var(--weight-medium);
 }
 
-/* Paste many: a quiet action at the bottom. */
+/* Paste many: a quiet action at the bottom. Its words line up with the labels above. */
 .switch {
   align-self: flex-start;
+  margin-inline-start: calc(var(--space-3) * -1);
 }

@@ -3,15 +3,16 @@
 .capture {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1-5);
+  gap: var(--space-1);
 }
 
+/* The label's line, as tall as its button. */
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  min-height: var(--size-touch);
+  min-height: var(--size-chip);
 }
 
 .label {
@@ -22,13 +23,13 @@
 
 .text {
   font-size: var(--text-lead);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
   overflow-wrap: break-word;
   white-space: pre-line;
 }
 
 .sentence {
-  color: var(--color-ink-2);
   overflow-wrap: break-word;
 }
 

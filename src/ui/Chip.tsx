@@ -22,7 +22,7 @@ export function Chip(props: ChipProps) {
       class={[styles.chip, props.class]}
     >
       <Show when={props.icon}>{(name) => <Icon name={name()} size="small" />}</Show>
-      {props.children}
+      <span class={styles.label}>{props.children}</span>
     </button>
   );
 }
@@ -30,7 +30,7 @@ export function Chip(props: ChipProps) {
 export interface ChipRowProps {
   /** Accessible name of the group, for example "Topic". */
   label: string;
-  /** Scroll horizontally instead of wrapping (mobile filter rows). */
+  /** On phones, scroll sideways instead of wrapping (a row above other content). */
   scroll?: boolean | undefined;
   children: JSX.Element;
 }

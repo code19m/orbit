@@ -33,11 +33,11 @@ test('approving opens the next item, then the list, and Today counts the new car
   await quickCapture(page, 'serendipity');
 
   await goTo(page, 'Inbox');
-  // Oldest first; each row says the kind and the state of its draft.
+  // Oldest first; each row says the kind, what the draft says and that it is ready.
   const rows = inboxList(page).getByRole('link');
   await expect(rows).toHaveText([
-    /why is the sky blue\?\s*Question\s*Ready/,
-    /serendipity\s*Word or phrase\s*Ready/,
+    /^Question\s*why is the sky blue\?\s*A short answer to: .*\s*Ready$/,
+    /^Word or phrase\s*serendipity\s*serendipity \(uz\) · serendipity \(ru\)\s*Ready$/,
   ]);
   await expectAccessible(page);
 
@@ -45,12 +45,15 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(draftCard(page, 'why is the sky blue?')).toBeVisible();
   await expectAccessible(page);
 
-  // The AI's level is chosen; the learner changes it, and its explanation follows.
+  // The AI's level is chosen; the learner looks up what the levels mean, and changes it.
   await expect(page.getByRole('radio', { name: 'Recognize' })).toBeChecked();
+  await page.getByRole('button', { name: 'About Level' }).click();
+  const hint = page.getByRole('dialog', { name: 'About Level' });
+  await expect(hint).toContainText('Master: you want to use or explain it');
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
   await choose(page, 'Level', 'Master');
-  await expect(
-    page.getByText('Explain or use it yourself. Reviews come more often.'),
-  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Approve' }).click();
 

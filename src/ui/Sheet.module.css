@@ -95,13 +95,20 @@
 }
 
 .footer {
-  padding: var(--space-3) var(--space-4) calc(var(--space-3) + var(--safe-bottom));
+  padding: var(--space-3) var(--space-5) calc(var(--space-3) + var(--safe-bottom));
   border-top: var(--border-width) solid var(--color-border);
-  background: var(--color-bg);
 }
 
-/* Wider screens: a centred dialog (modal open 250 ms, close 150 ms). */
-@media (min-width: 48rem) {
+/*
+ * The room a page keeps for its scrollbar (base.css) is outside the overlay: it takes the
+ * dimmed colour itself, or it would stay bright beside the dimmed page.
+ */
+:global(html):has(.overlay:not([data-closed])) {
+  background: var(--color-bg-dimmed);
+}
+
+/* From tablets up: a centred dialog (modal open 250 ms, close 150 ms). */
+@media (min-width: 40rem) {
   .positioner {
     align-items: center;
     padding: var(--space-8);
@@ -122,6 +129,10 @@
     height: min(calc(100dvh - var(--space-12) * 2), var(--height-dialog-max));
   }
 
+  .wide {
+    width: min(100%, var(--width-sheet-wide));
+  }
+
   .handle {
     display: none;
   }
@@ -136,6 +147,24 @@
 
   .overlay[data-closed] {
     animation-duration: var(--duration-quick);
+  }
+}
+
+/*
+ * A short window, such as a phone held sideways or a laptop's page zoomed in: the dialog takes
+ * almost all of its height, so the fields have room between its title and its buttons.
+ */
+@media (min-width: 40rem) and (max-height: 32rem) {
+  .positioner {
+    padding: var(--space-2);
+  }
+
+  .content {
+    max-height: calc(100dvh - var(--space-2) * 2);
+  }
+
+  .tall {
+    height: calc(100dvh - var(--space-2) * 2);
   }
 }
 

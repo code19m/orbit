@@ -26,21 +26,25 @@ import { type Item, itemContent, type KindContent } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
 import { type Level, TEMPLATES } from '~/domain/model';
 import { topicIdsFor } from '~/domain/topics';
-import { CardView, KIND_LABELS, LEVEL_OPTIONS, levelNote } from '~/features/card';
+import { CardPanel, CardView, LEVEL_OPTIONS, levelHint } from '~/features/card';
 import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { cardState, kindOf, TEMPLATE_NAMES, useLibrary } from '~/features/library-session';
 import {
   Button,
   ButtonLink,
+  Columns,
   dismissToast,
   EmptyState,
+  Hint,
   Icon,
   type IconName,
+  Panel,
   SegmentedControl,
   Skeleton,
   Surface,
   showToast,
+  Tag,
 } from '~/ui';
 import { createChoice } from './choice';
 import { ItemCard } from './ItemCard';
@@ -59,6 +63,8 @@ const MOVED_TO_INBOX = 'Item moved back to the Inbox.';
 const UNDO_ARCHIVE_FAILED = 'Could not undo. You can restore the item in the Library.';
 const UNDO_RESTORE_FAILED = 'Could not undo. You can archive the item in the Library.';
 const OFFLINE = needsConnection('Changing this item');
+const PAUSED_BY_LEVEL =
+  'The Recognize level does not practise every card. Choose Master to practise the paused one again.';
 
 /** Library item (screens.md §8): the card, its cards' states, and what can change. */
 export function LibraryItem() {
@@ -114,12 +120,17 @@ function ItemScreen(props: { id: string }) {
       </p>
       <Switch>
         <Match when={item() === null}>
-          <Elsewhere title={GONE} href="/library" icon="arrow-left">
+          <Elsewhere about="library" title={GONE} href="/library" icon="arrow-left">
             Back to Library
           </Elsewhere>
         </Match>
         <Match when={item()?.status === 'inbox'}>
-          <Elsewhere title={IN_INBOX} href={`/inbox/${encodeURIComponent(props.id)}`} icon="inbox">
+          <Elsewhere
+            about="inbox"
+            title={IN_INBOX}
+            href={`/inbox/${encodeURIComponent(props.id)}`}
+            icon="inbox"
+          >
             Open in Inbox
           </Elsewhere>
         </Match>
@@ -133,9 +144,16 @@ function ItemScreen(props: { id: string }) {
 }
 
 /** The item is not here to show: say where it is, and lead there. */
-function Elsewhere(props: { title: string; href: string; icon: IconName; children: string }) {
+function Elsewhere(props: {
+  about: IconName;
+  title: string;
+  href: string;
+  icon: IconName;
+  children: string;
+}) {
   return (
     <EmptyState
+      icon={props.about}
       title={props.title}
       action={
         <ButtonLink
@@ -170,6 +188,7 @@ function Approved(props: { item: Item }) {
   const library = useLibrary();
   const writes = useWrites();
   const hintId = createUniqueId();
+  const topicsId = createUniqueId();
 
   // Each change shows at once and saves in the background (choice.ts).
   const level = createChoice<Level>({
@@ -236,6 +255,7 @@ function Approved(props: { item: Item }) {
   const archiveButton = () => (
     <Button
       variant="secondary"
+      block
       icon={active.value() ? 'archive' : 'archive-arrow-up'}
       busy={active.saving()}
       disabled={!app.online() && !active.saving()}
@@ -263,7 +283,66 @@ function Approved(props: { item: Item }) {
     <Switch>
       <Match when={itemContent(props.item)}>
         {(content) => (
-          <>
+          <Columns
+            aside={
+              <>
+                <CardStates itemId={props.item.id} archived={props.item.status === 'archived'} />
+                <Panel title="Level and topics" hideTitle>
+                  <SegmentedControl
+                    label="Level"
+                    hint={<Hint about="Level" text={levelHint(content().kind)} />}
+                    options={LEVEL_OPTIONS}
+                    value={level.value()}
+                    onChange={(value) => void level.choose(value)}
+                    disabled={!app.online()}
+                  />
+                  <div class={styles.topics}>
+                    <p id={topicsId} class={styles.fieldLabel}>
+                      Topics
+                    </p>
+                    <Show
+                      when={topicNames().length > 0}
+                      fallback={<p class={styles.none}>No topics yet.</p>}
+                    >
+                      <ul class={styles.names} aria-labelledby={topicsId}>
+                        <For each={topicNames()} keyed={(name) => name}>
+                          {(name) => (
+                            <li>
+                              <Tag>{name()}</Tag>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                    </Show>
+                    {/* Words and grammar are always English: only a question has topics to choose. */}
+                    <Show when={content().kind === 'question'}>
+                      <Button
+                        variant="secondary"
+                        size="small"
+                        icon="tag"
+                        disabled={!app.online()}
+                        aria-describedby={app.online() ? undefined : hintId}
+                        onClick={() => setEditingTopics(true)}
+                      >
+                        Change topics
+                      </Button>
+                    </Show>
+                  </div>
+                </Panel>
+                <div class={styles.actions}>
+                  {archiveButton()}
+                  {offlineHint()}
+                </div>
+                <TopicsSheet
+                  open={editingTopics()}
+                  onOpenChange={setEditingTopics}
+                  topicIds={topicIds.value()}
+                  saving={topicIds.saving()}
+                  onSave={(value) => void saveTopics(value)}
+                />
+              </>
+            }
+          >
             <Show when={!active.value()}>
               <p class={styles.notice}>
                 <Icon name="archive" size="small" />
@@ -271,49 +350,7 @@ function Approved(props: { item: Item }) {
               </p>
             </Show>
             <ItemCard item={props.item} content={content()} offlineHintId={hintId} />
-            <CardStates itemId={props.item.id} archived={props.item.status === 'archived'} />
-            <Surface as="section" class={styles.choices}>
-              <h2 class="visually-hidden">Level and topics</h2>
-              <SegmentedControl
-                label="Level"
-                options={LEVEL_OPTIONS}
-                value={level.value()}
-                onChange={(value) => void level.choose(value)}
-                disabled={!app.online()}
-                description={levelNote(content().kind, level.value())}
-              />
-              <div class={styles.topics}>
-                <p class={styles.fieldLabel}>Topics</p>
-                <p class={topicNames().length > 0 ? styles.names : styles.none}>
-                  {topicNames().length > 0 ? topicNames().join(', ') : 'No topics yet.'}
-                </p>
-                {/* Words and grammar are always English: only a question has topics to choose. */}
-                <Show when={content().kind === 'question'}>
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    icon="tag"
-                    disabled={!app.online()}
-                    aria-describedby={app.online() ? undefined : hintId}
-                    onClick={() => setEditingTopics(true)}
-                  >
-                    Change topics
-                  </Button>
-                </Show>
-              </div>
-            </Surface>
-            <div class={styles.actions}>
-              {archiveButton()}
-              {offlineHint()}
-            </div>
-            <TopicsSheet
-              open={editingTopics()}
-              onOpenChange={setEditingTopics}
-              topicIds={topicIds.value()}
-              saving={topicIds.saving()}
-              onSave={(value) => void saveTopics(value)}
-            />
-          </>
+          </Columns>
         )}
       </Match>
       <Match when={true}>
@@ -321,12 +358,13 @@ function Approved(props: { item: Item }) {
         <Show
           when={active.value() || active.saving()}
           fallback={
-            <EmptyState title={UNREADABLE}>
+            <EmptyState icon="alert" title={UNREADABLE}>
               It is archived, so its cards are not in practice.
             </EmptyState>
           }
         >
           <EmptyState
+            icon="alert"
             title={UNREADABLE}
             action={
               <div class={[styles.actions, styles.centered]}>
@@ -343,40 +381,43 @@ function Approved(props: { item: Item }) {
   );
 }
 
-/** Each card of the item and its state in words, in the order the templates teach. */
+/** When each card of the item comes back, in the order the templates teach. */
 function CardStates(props: { itemId: string; archived: boolean }) {
   const app = useApp();
   const library = useLibrary();
-  const headingId = createUniqueId();
   const cards = createMemo(() => library.cards([props.itemId]));
   const sorted = () =>
     [...cards()(props.itemId)].sort(
       (a, b) => TEMPLATES.indexOf(a.template) - TEMPLATES.indexOf(b.template),
     );
+  // An active item's card is paused only when its level no longer needs it (domain/cards.ts).
+  const pausedByLevel = () => !props.archived && sorted().some((card) => card.suspended);
   return (
-    <section class={styles.section} aria-labelledby={headingId}>
-      <h2 id={headingId} class={styles.heading}>
-        Cards
-      </h2>
-      <Surface padding="none">
-        <Loading fallback={<CardRowsSkeleton />}>
-          <Show when={sorted().length > 0} fallback={<p class={styles.row}>No cards yet.</p>}>
-            <ul class={styles.cards}>
-              <For each={sorted()} keyed={(card) => card.id}>
-                {(card) => (
-                  <li class={styles.row}>
-                    <span class={styles.template}>{TEMPLATE_NAMES[card().template]}</span>
-                    <span class={styles.state}>
-                      {cardState(card(), props.archived, app.clock())}
-                    </span>
-                  </li>
-                )}
-              </For>
-            </ul>
+    <Panel
+      title="Next review"
+      mark={
+        <Loading>
+          <Show when={pausedByLevel()}>
+            <Hint about="paused cards" text={PAUSED_BY_LEVEL} />
           </Show>
         </Loading>
-      </Surface>
-    </section>
+      }
+    >
+      <Loading fallback={<CardStatesSkeleton />}>
+        <Show when={sorted().length > 0} fallback={<p class={styles.none}>No cards yet.</p>}>
+          <dl class={styles.states}>
+            <For each={sorted()} keyed={(card) => card.id}>
+              {(card) => (
+                <div class={styles.state}>
+                  <dt class={styles.template}>{TEMPLATE_NAMES[card().template]}</dt>
+                  <dd class={styles.due}>{cardState(card(), app.clock())}</dd>
+                </div>
+              )}
+            </For>
+          </dl>
+        </Show>
+      </Loading>
+    </Panel>
   );
 }
 
@@ -413,53 +454,53 @@ function Discarded(props: { item: Item }) {
     }
   };
 
-  const kind = () => kindOf(props.item);
   return (
-    <>
+    <Columns
+      aside={
+        <div class={styles.actions}>
+          <Button
+            variant="secondary"
+            block
+            icon="archive-arrow-up"
+            busy={moving()}
+            disabled={!app.online() && !moving()}
+            aria-describedby={app.online() ? undefined : hintId}
+            onClick={() => void moveBack()}
+          >
+            Move back to the Inbox
+          </Button>
+          <Show when={!app.online()}>
+            <p id={hintId} class={styles.hint}>
+              {OFFLINE}
+            </p>
+          </Show>
+        </div>
+      }
+    >
       <p class={styles.notice}>
         <Icon name="archive" size="small" />
         Discarded from the Inbox. It has no cards.
       </p>
-      <div class={styles.top}>
-        <Show when={kind()}>{(known) => <p class={styles.kind}>{KIND_LABELS[known()]}</p>}</Show>
-        <Surface class={styles.card}>
-          <Show
-            when={props.item.draft.proposal}
-            fallback={<p class={styles.captured}>{props.item.text}</p>}
-          >
-            {(proposal) => <CardView {...draftContent(proposal())} headingLevel={2} />}
-          </Show>
-        </Surface>
-      </div>
-      <div class={styles.actions}>
-        <Button
-          variant="secondary"
-          icon="archive-arrow-up"
-          busy={moving()}
-          disabled={!app.online() && !moving()}
-          aria-describedby={app.online() ? undefined : hintId}
-          onClick={() => void moveBack()}
+      <CardPanel kind={kindOf(props.item) ?? undefined}>
+        <Show
+          when={props.item.draft.proposal}
+          fallback={<p class={styles.captured}>{props.item.text}</p>}
         >
-          Move back to the Inbox
-        </Button>
-        <Show when={!app.online()}>
-          <p id={hintId} class={styles.hint}>
-            {OFFLINE}
-          </p>
+          {(proposal) => <CardView {...draftContent(proposal())} headingLevel={2} />}
         </Show>
-      </div>
-    </>
+      </CardPanel>
+    </Columns>
   );
 }
 
-function CardRowsSkeleton() {
+function CardStatesSkeleton() {
   return (
-    <div aria-hidden="true">
+    <div class={styles.states} aria-hidden="true">
       <Repeat count={2}>
         {() => (
-          <div class={styles.row}>
-            <Skeleton width="35%" />
-            <Skeleton width="30%" height="var(--text-small)" />
+          <div class={styles.state}>
+            <Skeleton width="45%" />
+            <Skeleton width="25%" />
           </div>
         )}
       </Repeat>
@@ -467,23 +508,30 @@ function CardRowsSkeleton() {
   );
 }
 
-/** The screen while the item loads: the kind, then the card's shape. */
+/** The screen while the item loads: the card's shape, and the panel beside it. */
 function ItemSkeleton() {
   return (
-    <div class={styles.top} aria-busy="true">
+    <div aria-busy="true">
       <span class="visually-hidden" role="status">
         Loading
       </span>
-      <Skeleton width="25%" height="var(--text-small)" />
-      <Surface class={styles.card}>
-        <div class={styles.skeleton}>
-          <Skeleton width="55%" height="var(--text-headline)" />
-          <Skeleton width="40%" />
-          <Skeleton width="90%" class={styles.gapAbove} />
-          <Skeleton width="75%" />
-          <Skeleton width="60%" />
-        </div>
-      </Surface>
+      <Columns
+        aside={
+          <Surface>
+            <CardStatesSkeleton />
+          </Surface>
+        }
+      >
+        <CardPanel>
+          <div class={styles.skeleton}>
+            <Skeleton width="55%" height="var(--text-headline)" />
+            <Skeleton width="40%" />
+            <Skeleton width="90%" class={styles.gapAbove} />
+            <Skeleton width="75%" />
+            <Skeleton width="60%" />
+          </div>
+        </CardPanel>
+      </Columns>
     </div>
   );
 }

@@ -1,7 +1,8 @@
 /*
  * The app frame (screens.md §2, DESIGN.md Layout). Phones: navy header on top, navy tab bar at
- * the bottom. Laptops (64 rem and wider): a navy sidebar on the left, the title above the
- * content. Practice hides both (.focus).
+ * the bottom. From 40 rem the navigation is on the left and the title above the content: a rail
+ * of icons with short labels on tablets, a full sidebar on laptops (80 rem and wider).
+ * Practice hides them all (.focus).
  */
 
 .frame {
@@ -101,9 +102,8 @@
   width: 100%;
   max-width: var(--width-layout);
   margin-inline: auto;
-  padding: var(--space-5) calc(var(--space-4) + var(--safe-right))
-    calc(var(--size-tabbar) + var(--safe-bottom) + var(--space-8))
-    calc(var(--space-4) + var(--safe-left));
+  padding: var(--space-4) calc(var(--page-gutter) + var(--safe-right))
+    calc(var(--nav-bottom) + var(--page-end)) calc(var(--page-gutter) + var(--safe-left));
 }
 
 /* Focus moves here after "Skip to content" and after navigation; it needs no ring. */
@@ -159,15 +159,21 @@
   outline-offset: calc(var(--focus-width) * -1);
 }
 
+/*
+ * Focus Not Obscured (WCAG 2.4.11, technique C43): a control scrolled into view for focus stops
+ * clear of the header and the tab bar, with room for its ring. A screen with an action bar of
+ * its own adds that bar, so this rule gives way (:where).
+ */
+:global(html):where(:has(.tabbar)) {
+  scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+    calc(var(--nav-bottom) + var(--space-2));
+}
+
 /* The icon sits in a pill that fills when its tab is the current one. */
 .linkIcon {
   position: relative;
   display: grid;
   place-items: center;
-}
-
-.sideLink .linkIcon {
-  position: static;
 }
 
 .tab .linkIcon {
@@ -194,81 +200,18 @@
   inset-inline-start: calc(50% + var(--space-1));
 }
 
-/* Laptop sidebar: hidden on phones. */
+/* The side navigation: hidden on phones. */
 
 .sidebar {
   display: none;
 }
 
-@media (min-width: 64rem) {
-  .frame {
-    display: grid;
-    grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
-  }
-
-  .sidebar {
-    position: sticky;
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    height: 100dvh;
-    padding: calc(var(--space-5) + var(--safe-top)) var(--space-3) var(--space-4)
-      calc(var(--space-3) + var(--safe-left));
-    overflow-y: auto;
-    background: var(--color-shell);
-    color: var(--color-on-shell);
-  }
-
-  .tabbar,
-  .headerCapture {
-    display: none;
-  }
-
-  .header {
-    position: static;
-    width: 100%;
-    max-width: var(--width-layout);
-    min-height: 0;
-    margin-inline: auto;
-    padding: var(--space-8) var(--space-8) 0;
-    background: none;
-    color: var(--color-ink);
-  }
-
-  .header:has(.back) {
-    padding-inline-start: var(--space-6);
-  }
-
-  .title {
-    font-size: var(--text-headline);
-    letter-spacing: var(--tracking-display);
-  }
-
-  @media (hover: hover) {
-    .back:hover {
-      background: var(--color-surface-2);
-    }
-  }
-
-  .back:focus-visible {
-    outline-color: var(--color-accent);
-  }
-
-  .main {
-    padding: var(--space-6) var(--space-8) var(--space-12);
-  }
-}
-
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-2-5);
+  justify-content: center;
   min-height: var(--size-touch);
-  margin-bottom: var(--space-5);
-  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-lg);
-  color: inherit;
   font-size: var(--text-brand);
   font-weight: var(--weight-bold);
   letter-spacing: var(--tracking-tight);
@@ -280,19 +223,21 @@
   height: var(--space-8);
 }
 
+/* A quiet Capture button on the navy shell; the page keeps the one primary action. */
 .sideCapture {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-3);
   min-height: var(--size-control);
-  margin-bottom: var(--space-4);
-  padding-inline: var(--space-3);
   border-radius: var(--radius-lg);
   background: var(--color-shell-fill);
   box-shadow: inset 0 0 0 var(--border-width) var(--color-shell-line);
   color: var(--color-on-shell);
   font-weight: var(--weight-semibold);
-  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    transform var(--duration-quick) var(--ease-smooth-out);
 }
 
 @media (hover: hover) {
@@ -305,14 +250,15 @@
   transform: scale(var(--scale-small));
 }
 
-.kbd {
+.key {
   margin-inline-start: auto;
-  padding: var(--space-0-5) var(--space-1-5);
-  border-radius: var(--radius-sm);
-  box-shadow: inset 0 0 0 var(--border-width) var(--color-shell-line);
-  color: var(--color-on-shell-2);
-  font-family: var(--font-ui);
-  font-size: var(--text-caption);
+}
+
+/* The rail has room for the icon and its label only. */
+@media (width < 80rem) {
+  .sideCapture .key {
+    display: none;
+  }
 }
 
 .sideLinks {
@@ -321,16 +267,19 @@
   gap: var(--space-1);
 }
 
+/* On the rail, a link is an icon over a short label, as in the tab bar. */
 .sideLink {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  min-height: var(--size-touch);
-  padding-inline: var(--space-3);
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: calc(var(--size-button) + var(--space-2));
   border-radius: var(--radius-lg);
   color: var(--color-on-shell-2);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
   text-decoration: none;
   transition:
     background-color var(--duration-quick) var(--ease-smooth-out),
@@ -347,20 +296,19 @@
 .sideLink[data-active] {
   background: var(--color-shell-hover);
   color: var(--color-on-shell);
-  font-weight: var(--weight-semibold);
 }
 
 .sideLink .badge {
   position: absolute;
-  top: 50%;
-  inset-inline-end: var(--space-3);
-  translate: 0 -50%;
+  top: calc(var(--space-2) * -1);
+  inset-inline-start: calc(100% - var(--space-2));
 }
 
 .brand:focus-visible,
 .sideCapture:focus-visible,
 .sideLink:focus-visible {
   outline-color: var(--color-on-shell);
+  outline-offset: calc(var(--focus-width) * -1);
 }
 
 .linkLabel {
@@ -370,10 +318,10 @@
 .account {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-3);
   margin-top: auto;
-  padding: var(--space-4) var(--space-2) 0;
-  box-shadow: inset 0 var(--border-width) 0 var(--color-shell-line);
+  padding-top: var(--space-4);
 }
 
 .avatar {
@@ -410,15 +358,179 @@
   font-size: var(--text-caption);
 }
 
-/* Practice: the screen brings its own top bar; nothing else frames it. */
-.focus .main {
-  max-width: var(--width-reading);
-  padding: calc(var(--space-4) + var(--safe-top)) calc(var(--space-4) + var(--safe-right))
-    calc(var(--space-6) + var(--safe-bottom)) calc(var(--space-4) + var(--safe-left));
+/* From tablets up: the navigation on the left, the title above the content. */
+@media (min-width: 40rem) {
+  .frame {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    width: calc(var(--size-rail) + var(--safe-left));
+    height: 100dvh;
+    padding: calc(var(--space-4) + var(--safe-top)) var(--space-2)
+      calc(var(--space-4) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left));
+    overflow-y: auto;
+    /* It shows only when the links do not fit, in a very short window. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-on-shell-2) transparent;
+    background: var(--color-shell);
+    color: var(--color-on-shell);
+  }
+
+  .tabbar,
+  .headerCapture {
+    display: none;
+  }
+
+  /* The title's line. With the space above the content it is --page-head high. */
+  .header {
+    position: static;
+    width: 100%;
+    max-width: var(--width-layout);
+    min-height: 0;
+    margin-inline: auto;
+    padding: calc(var(--space-6) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right)) 0
+      var(--page-gutter);
+    background: none;
+    color: var(--color-ink);
+  }
+
+  .header:has(.back) {
+    padding-inline-start: calc(var(--page-gutter) - var(--space-3));
+  }
+
+  .title {
+    min-height: var(--size-touch);
+    font-size: var(--text-headline);
+    line-height: var(--size-touch);
+    letter-spacing: var(--tracking-display);
+  }
+
+  @media (hover: hover) {
+    .back:hover {
+      background: var(--color-surface-2);
+    }
+  }
+
+  .back:focus-visible {
+    outline-color: var(--color-accent);
+  }
+
+  .main {
+    padding-inline-start: var(--page-gutter);
+  }
 }
 
-@media (min-width: 64rem) {
-  .focus {
-    display: block;
+/* The rail shows an icon for these; their words stay for screen readers. */
+@media (40rem <= width < 80rem) {
+  .brandName,
+  .sideCapture .linkLabel,
+  .accountText {
+    position: absolute;
+    width: var(--border-width);
+    height: var(--border-width);
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
+}
+
+/*
+ * A short window, such as a phone held sideways or a laptop's page zoomed in: Capture and the
+ * four links share its height. The logo leads to Today, as the first link does.
+ */
+@media (40rem <= width < 80rem) and (max-height: 32rem) {
+  .sidebar {
+    gap: var(--space-2);
+    padding-block: calc(var(--space-2) + var(--safe-top)) calc(var(--space-2) + var(--safe-bottom));
+  }
+
+  .brand,
+  .account {
+    display: none;
+  }
+
+  .sideLinks {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .sideLinks > li {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 calc(var(--size-button) + var(--space-2));
+    min-height: var(--size-touch);
+  }
+
+  .sideLink {
+    flex: 1;
+    min-height: 0;
+  }
+}
+
+/* Laptops: a full sidebar, with a label beside each icon. */
+@media (min-width: 80rem) {
+  .sidebar {
+    gap: var(--space-5);
+    width: calc(var(--size-sidebar) + var(--safe-left));
+    padding-inline: calc(var(--space-3) + var(--safe-left)) var(--space-3);
+  }
+
+  .brand {
+    justify-content: flex-start;
+    gap: var(--space-3);
+    padding-inline: var(--space-2);
+  }
+
+  .sideCapture {
+    justify-content: flex-start;
+    padding-inline: var(--space-3);
+  }
+
+  .sideLink {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-3);
+    min-height: var(--size-touch);
+    padding-inline: var(--space-3);
+    font-size: var(--text-body);
+    font-weight: var(--weight-medium);
+  }
+
+  .sideLink[data-active] {
+    font-weight: var(--weight-semibold);
+  }
+
+  .sideLink .linkIcon {
+    position: static;
+  }
+
+  .sideLink .badge {
+    top: 50%;
+    inset-inline: auto var(--space-3);
+    translate: 0 -50%;
+  }
+
+  .account {
+    justify-content: flex-start;
+    padding: var(--space-4) var(--space-2) 0;
+    box-shadow: inset 0 var(--border-width) 0 var(--color-shell-line);
+  }
+}
+
+/* Practice: the screen brings its own top bar; nothing else frames it. */
+.focus {
+  display: block;
+}
+
+.focus .main {
+  max-width: calc(var(--width-stage) + var(--page-gutter) * 2);
+  padding: calc(var(--space-4) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right))
+    calc(var(--space-6) + var(--safe-bottom)) calc(var(--page-gutter) + var(--safe-left));
 }

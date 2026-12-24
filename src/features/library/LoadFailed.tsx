@@ -9,6 +9,7 @@ export function LoadFailed(props: { title: string; error: unknown; onRetry: () =
   );
   return (
     <EmptyState
+      icon="alert"
       title={props.title}
       action={
         <Button variant="secondary" icon="refresh" onClick={() => props.onRetry()}>

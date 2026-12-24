@@ -8,9 +8,10 @@ import {
   type QuestionContent,
   type VocabContent,
 } from '~/domain/content';
-import { Disclosure } from '~/ui';
+import { useLanguageOrder } from '~/features/item-row';
+import { Disclosure, Hint } from '~/ui';
 import styles from './CardView.module.css';
-import { languageName, useLanguageOrder } from './languages';
+import { languageName } from './languages';
 import { Pronunciation } from './Pronunciation';
 
 /** The parts of a word or phrase card, as {@link CardView} shows them, top to bottom. */
@@ -66,7 +67,7 @@ export type CardViewProps = (
   changed?: ReadonlySet<string> | undefined;
   /** A control at the end of each word family member, such as the Inbox's "Learn this too". */
   familyAction?: ((member: FamilyMember) => JSX.Element) | undefined;
-  /** One line under the word family, about `familyAction`. */
+  /** Help about `familyAction`, behind an info button beside the word family's title. */
   familyHint?: string | undefined;
   class?: string | undefined;
 };
@@ -182,6 +183,8 @@ function Heading(props: {
 function Section(props: {
   title: string;
   level: HeadingLevel;
+  /** Help behind an info button beside the title. */
+  hint?: string | undefined;
   changed?: boolean | undefined;
   /** Its key for {@link Fresh}, for a section the highlight can mark. */
   mark?: object | undefined;
@@ -190,10 +193,13 @@ function Section(props: {
   return (
     <Fresh mark={props.mark ?? UNMARKED}>
       <section class={[styles.section, props.changed && styles.changed]}>
-        <Heading level={(props.level + 1) as keyof typeof HEADINGS} class={styles.sectionTitle}>
-          <Changed when={props.changed ?? false} />
-          {props.title}
-        </Heading>
+        <div class={styles.sectionHead}>
+          <Heading level={(props.level + 1) as keyof typeof HEADINGS} class={styles.sectionTitle}>
+            <Changed when={props.changed ?? false} />
+            {props.title}
+          </Heading>
+          <Show when={props.hint}>{(text) => <Hint about={props.title} text={text()} />}</Show>
+        </div>
         {props.children}
       </section>
     </Fresh>
@@ -355,60 +361,61 @@ function Vocab(
         </ol>
       </Show>
 
-      <Show when={props.shows('examples')}>
-        <Sentences
-          title="Examples"
-          items={props.content.examples}
-          path="examples"
-          changed={props.changed}
-          mark={props.mark}
-          level={props.level}
-        />
-      </Show>
+      <div class={styles.parts}>
+        <Show when={props.shows('examples')}>
+          <Sentences
+            title="Examples"
+            items={props.content.examples}
+            path="examples"
+            changed={props.changed}
+            mark={props.mark}
+            level={props.level}
+          />
+        </Show>
 
-      <Show when={props.shows('family') && props.content.family.length > 0}>
-        <Section title="Word family" level={props.level}>
-          <ul class={styles.family}>
-            <For each={props.content.family}>
-              {(member, index) => (
-                <Fresh mark={props.mark(`family.${index()}`)}>
-                  <li
-                    class={[
-                      styles.familyMember,
-                      props.changed(`family.${index()}`) && styles.changed,
-                    ]}
-                  >
-                    <span class={styles.familyText}>
-                      <span class={styles.familyTerm}>
-                        <Changed when={props.changed(`family.${index()}`)} />
-                        {member.term}
+        <Show when={props.shows('family') && props.content.family.length > 0}>
+          <Section title="Word family" level={props.level} hint={props.familyHint}>
+            <ul class={styles.family}>
+              <For each={props.content.family}>
+                {(member, index) => (
+                  <Fresh mark={props.mark(`family.${index()}`)}>
+                    <li
+                      class={[
+                        styles.familyMember,
+                        props.changed(`family.${index()}`) && styles.changed,
+                      ]}
+                    >
+                      <span class={styles.familyText}>
+                        <span class={styles.familyTerm}>
+                          <Changed when={props.changed(`family.${index()}`)} />
+                          {member.term}
+                        </span>
+                        <Show when={member.note}>
+                          {(note) => <span class={styles.familyNote}>{note()}</span>}
+                        </Show>
                       </span>
-                      <Show when={member.note}>
-                        {(note) => <span class={styles.familyNote}>{note()}</span>}
+                      <Show when={props.familyAction} keyed>
+                        {(action) => action(member)}
                       </Show>
-                    </span>
-                    <Show when={props.familyAction} keyed>
-                      {(action) => action(member)}
-                    </Show>
-                  </li>
-                </Fresh>
-              )}
-            </For>
-          </ul>
-          <Show when={props.familyHint}>{(hint) => <p class={styles.familyHint}>{hint()}</p>}</Show>
-        </Section>
-      </Show>
+                    </li>
+                  </Fresh>
+                )}
+              </For>
+            </ul>
+          </Section>
+        </Show>
 
-      <Show when={props.shows('mistakes')}>
-        <Sentences
-          title="Typical mistakes"
-          items={props.content.mistakes}
-          path="mistakes"
-          changed={props.changed}
-          mark={props.mark}
-          level={props.level}
-        />
-      </Show>
+        <Show when={props.shows('mistakes')}>
+          <Sentences
+            title="Typical mistakes"
+            items={props.content.mistakes}
+            path="mistakes"
+            changed={props.changed}
+            mark={props.mark}
+            level={props.level}
+          />
+        </Show>
+      </div>
 
       <Show when={props.shows('gaps')}>
         <Fresh mark={props.mark('gaps')}>
@@ -527,41 +534,43 @@ function Grammar(props: KindProps<GrammarContent>) {
           <p class={styles.pattern}>{props.content.pattern}</p>
         </Section>
       </Show>
-      <Show when={props.shows('examples')}>
-        <Sentences
-          title="Examples"
-          items={props.content.examples}
-          path="examples"
-          changed={props.changed}
-          mark={props.mark}
-          level={props.level}
-        />
-      </Show>
-      <Show when={props.shows('mistakes')}>
-        <Sentences
-          title="Typical mistakes"
-          items={props.content.mistakes}
-          path="mistakes"
-          changed={props.changed}
-          mark={props.mark}
-          level={props.level}
-        />
-      </Show>
-      <Show when={props.shows('translations') && ordered(props.content.translations).length > 0}>
-        <Section
-          title="In your languages"
-          level={props.level}
-          changed={props.changed('translations')}
-          mark={props.mark('translations')}
-        >
-          <Translations
-            entries={ordered(props.content.translations).map((entry) => ({
-              ...entry,
-              text: entry.value,
-            }))}
+      <div class={styles.parts}>
+        <Show when={props.shows('examples')}>
+          <Sentences
+            title="Examples"
+            items={props.content.examples}
+            path="examples"
+            changed={props.changed}
+            mark={props.mark}
+            level={props.level}
           />
-        </Section>
-      </Show>
+        </Show>
+        <Show when={props.shows('mistakes')}>
+          <Sentences
+            title="Typical mistakes"
+            items={props.content.mistakes}
+            path="mistakes"
+            changed={props.changed}
+            mark={props.mark}
+            level={props.level}
+          />
+        </Show>
+        <Show when={props.shows('translations') && ordered(props.content.translations).length > 0}>
+          <Section
+            title="In your languages"
+            level={props.level}
+            changed={props.changed('translations')}
+            mark={props.mark('translations')}
+          >
+            <Translations
+              entries={ordered(props.content.translations).map((entry) => ({
+                ...entry,
+                text: entry.value,
+              }))}
+            />
+          </Section>
+        </Show>
+      </div>
       <Show when={props.shows('prompts')}>
         <Fresh mark={props.mark('prompts')}>
           <Disclosure

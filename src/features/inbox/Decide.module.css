@@ -1,13 +1,14 @@
 /*
- * Decide (screens.md §6): level and topics close the page; the menu and Approve stay in a
- * sticky bar above the tab bar (phones) or the window's edge (laptops).
+ * Decide (screens.md §6): level and topics, then the menu and Approve. On phones and tablets the
+ * choices close the page, and Approve stays in a bar at the window's bottom edge; from 64 rem
+ * the panel beside the card holds both (InboxItem.module.css), and the bar is its foot.
  */
 
 .choices {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--space-4);
+  padding: var(--panel-padding);
   border-radius: var(--radius-xl);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
@@ -33,21 +34,27 @@
 /* The marble strip lets the page scroll under the bar without a third shadow height. */
 .bar {
   position: sticky;
-  bottom: calc(var(--size-tabbar) + var(--safe-bottom));
+  bottom: var(--nav-bottom);
   z-index: var(--layer-sticky);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-top: auto;
-  padding-block: var(--space-3);
+  /*
+   * As wide as the page, so the cards pass under it whole, with their shadows. It takes the
+   * free space under the content too, so it stays in place at the end of the page.
+   */
+  margin: auto calc(var(--page-gutter) * -1) calc(var(--page-end) * -1);
+  padding: var(--space-3) var(--page-gutter);
+  border-top: var(--border-width) solid var(--color-border);
   background: var(--color-bg);
-  box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
 }
 
-@media (min-width: 64rem) {
+/* Without a tab bar below it, the bar reaches the window's edge, under a home indicator. */
+@media (40rem <= width < 64rem) {
   .bar {
     bottom: 0;
-    padding-bottom: var(--space-5);
+    margin-bottom: calc((var(--page-end) + var(--nav-bottom)) * -1);
+    padding-bottom: calc(var(--space-3) + var(--nav-bottom));
   }
 }
 
@@ -65,12 +72,13 @@
  * Focus Not Obscured (WCAG 2.4.11, technique C43): while the bar is on screen, an element
  * scrolled into view for focus stops clear of what covers the page's edges: the sticky header
  * and the tab bar on phones, and the bar itself. The bar is its padding and the Approve button,
- * plus a line when it shows a hint.
+ * plus a line when it shows a hint. From 64 rem it covers only the side column, which reads the
+ * same `--bar-height` (Columns.module.css).
  */
 :global(html):has(.bar) {
   --bar-height: calc(var(--space-3) * 2 + var(--size-button));
-  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
-    calc(var(--size-tabbar) + var(--safe-bottom) + var(--bar-height));
+  scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+    calc(var(--nav-bottom) + var(--bar-height) + var(--space-2));
 }
 
 :global(html):has(.bar .hint) {
@@ -85,19 +93,34 @@
 }
 
 @media (min-width: 64rem) {
-  :global(html):has(.bar) {
-    --bar-height: calc(var(--space-3) + var(--space-5) + var(--size-button));
-    scroll-padding-block: 0 var(--bar-height);
+  .choices {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
   }
 
-  :global(html):has(.bar .hint) {
-    --bar-height: calc(
-      var(--space-3) +
-      var(--space-5) +
-      var(--size-button) +
-      var(--space-2) +
-      var(--text-meta) *
-      var(--leading-body)
-    );
+  /*
+   * The panel's foot, from edge to edge. When a long list of topics makes the panel taller than
+   * the window, it stays at the column's bottom edge and the choices scroll under it. There it
+   * looks like the panel's end: it has the panel's shadow (not above, where the hairline is),
+   * and under that the page's colour covers what shows around its rounded corners.
+   */
+  .bar {
+    --bar-inset: var(--panel-padding);
+    bottom: 0;
+    margin: 0 calc(var(--bar-inset) * -1) calc(var(--bar-inset) * -1);
+    padding: var(--space-4) var(--bar-inset) var(--bar-inset);
+    border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+    background: var(--color-surface);
+    box-shadow:
+      var(--shadow-card),
+      0 var(--space-2) 0 var(--space-2) var(--color-bg);
+    clip-path: inset(0 calc(var(--space-2) * -1) calc(var(--space-2) * -1));
+  }
+
+  :global(html):has(.bar) {
+    scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+      calc(var(--nav-bottom) + var(--space-2));
   }
 }

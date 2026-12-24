@@ -26,7 +26,8 @@
 }
 
 .label {
-  font-weight: var(--weight-medium);
+  font-size: var(--label-size, var(--text-body));
+  font-weight: var(--label-weight, var(--weight-medium));
   cursor: inherit;
 }
 

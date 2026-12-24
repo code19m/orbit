@@ -1,8 +1,10 @@
 import { I18nProvider } from '@kobalte/core/i18n';
 import { NumberField } from '@kobalte/core/number-field';
-import { createMemo, createSignal, flush, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createMemo, createSignal, flush } from 'solid-js';
 import { Icon } from './Icon';
 import buttonStyles from './IconButton.module.css';
+import { LabelRow } from './LabelRow';
 import styles from './Stepper.module.css';
 
 /**
@@ -16,7 +18,8 @@ export type StepperFormat = Pick<
 
 export interface StepperProps {
   label: string;
-  description?: string | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   value: number;
   min: number;
   max: number;
@@ -116,14 +119,9 @@ export function Stepper(props: StepperProps) {
         changeOnWheel={false}
         disabled={props.disabled ?? false}
       >
-        <div class={styles.text}>
+        <LabelRow hint={props.hint}>
           <NumberField.Label class={styles.label}>{props.label}</NumberField.Label>
-          <Show when={props.description}>
-            <NumberField.Description class={styles.description}>
-              {props.description}
-            </NumberField.Description>
-          </Show>
-        </div>
+        </LabelRow>
         <div
           class={styles.control}
           ref={(node) => node.addEventListener('keydown', onPageKey, true)}

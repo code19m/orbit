@@ -1,4 +1,5 @@
 export { CardEditor, type CardEditorProps, fixCardHint, focusFirstIssue } from './CardEditor';
+export { CardPanel } from './CardPanel';
 export {
   CardView,
   type CardViewProps,
@@ -7,5 +8,4 @@ export {
   type QuestionPart,
   type VocabPart,
 } from './CardView';
-export { KIND_LABELS } from './kinds';
-export { LEVEL_LABELS, LEVEL_OPTIONS, levelNote } from './levels';
+export { LEVEL_LABELS, LEVEL_OPTIONS, levelHint } from './levels';

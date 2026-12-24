@@ -1,13 +1,8 @@
+/* Settings (screens.md §9): groups one under the other, each a title and a card (Section). */
 .page {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  max-width: var(--width-reading);
-}
-
-.note {
-  font-size: var(--text-small);
-  color: var(--color-ink-2);
 }
 
 /* Lines up with the group titles below it. */
@@ -17,45 +12,31 @@
   color: var(--color-ink-2);
 }
 
-.action {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
+/* What the AI is sent: short facts, their names in a column of their own where it fits. */
+.privacy {
+  display: grid;
+  gap: var(--space-3);
+  font-size: var(--text-small);
 }
 
-.account {
-  overflow-wrap: anywhere;
+.fact {
+  display: grid;
+  gap: var(--space-0-5);
 }
 
-.email {
-  font-weight: var(--weight-semibold);
+.term {
+  color: var(--color-ink-2);
+}
+
+@container (width >= 32rem) {
+  .fact {
+    grid-template-columns: var(--width-label) minmax(0, 1fr);
+    column-gap: var(--space-4);
+  }
 }
 
 .error {
   font-size: var(--text-meta);
   font-weight: var(--weight-medium);
   color: var(--color-danger);
-}
-
-.skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-}
-
-.skeletonGroup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.skeletonBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.skeletonControl {
-  border-radius: var(--radius-lg);
 }

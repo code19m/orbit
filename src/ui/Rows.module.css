@@ -1,0 +1,197 @@
+/* The rows look at this box's width, whatever the window's (Rows.tsx). */
+.box {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* The tile, the text, two values and the chevron. A part that is missing takes no room. */
+.main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+}
+
+/* A hairline between rows starts at the text, so the tiles read as one column. */
+.row + .row::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  height: var(--border-width);
+  margin-inline-start: calc(var(--panel-padding) + var(--size-tile) + var(--space-3-5));
+  background: var(--color-border);
+}
+
+/* As tall as the tallest usual row (a title and a line under it), so a list keeps one rhythm. */
+.main {
+  align-content: center;
+  align-items: center;
+  min-height: calc(var(--size-tile) + 2 * var(--space-4));
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--panel-padding);
+  color: var(--color-ink);
+}
+
+.link {
+  text-decoration: none;
+  transition: background-color var(--duration-quick) var(--ease-smooth-out);
+}
+
+/* Only where a pointer hovers: on a touch screen a tapped row would stay grey (DESIGN.md). */
+@media (hover: hover) {
+  .link:hover {
+    background: var(--color-well);
+  }
+}
+
+/* The ring is inside the row, and round, so the panel's corners do not cut it. */
+.link:focus-visible {
+  border-radius: var(--radius-xl);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.leading {
+  grid-row: 1 / span 2;
+  grid-column: 1;
+  display: grid;
+  margin-inline-end: var(--space-3-5);
+}
+
+/* A part with nothing in it takes no room. */
+:is(.leading, .description, .values, .footer):empty {
+  display: none;
+}
+
+/* Long questions show two lines; what the row opens shows the rest. */
+.title {
+  grid-row: 1;
+  grid-column: 2 / -2;
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-snug);
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.description {
+  grid-row: 2;
+  grid-column: 2;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A placeholder bar in place of the line. */
+.coming {
+  margin-top: var(--space-2);
+}
+
+/* Under the title, at the end of its line. */
+.values {
+  grid-row: 2;
+  grid-column: 3 / -2;
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-start: var(--space-3);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* With no line of text to stand after, they are that line. */
+.main:not(:has(.description:not(:empty))) .values {
+  grid-column: 2 / -2;
+  justify-self: start;
+  margin-inline-start: 0;
+}
+
+.value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+}
+
+.chevron {
+  grid-column: -2;
+  grid-row: 1 / span 2;
+  margin-inline-start: var(--space-2);
+  color: var(--color-ink-3);
+}
+
+.footer {
+  grid-column: 1 / -1;
+  padding: 0 var(--space-4) var(--space-4)
+    calc(var(--panel-padding) + var(--size-tile) + var(--space-3-5));
+}
+
+/* A row with no second line: its tile and chevron stand beside the title alone. */
+.main:not(:has(:is(.description, .values):not(:empty))) :is(.leading, .chevron) {
+  grid-row: 1;
+}
+
+/* No room for it: it stays for screen readers. */
+@container (width < 38rem) {
+  .secondary {
+    position: absolute;
+    width: var(--border-width);
+    height: var(--border-width);
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/*
+ * Room for the values beside the text: each in a column of its own. The rows then take the list's
+ * columns as theirs, so the values line up from row to row.
+ */
+@container (width >= 38rem) {
+  .rows {
+    grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
+  }
+
+  .row,
+  .main {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  .title {
+    grid-column: 2;
+  }
+
+  .values,
+  .main:not(:has(.description:not(:empty))) .values {
+    display: contents;
+  }
+
+  .value {
+    grid-row: 1 / span 2;
+    grid-column: 4;
+    margin-inline-start: var(--space-8);
+  }
+
+  .value:first-child:not(:last-child) {
+    grid-column: 3;
+  }
+
+  .main:not(:has(.description:not(:empty))) :is(.leading, .value, .chevron) {
+    grid-row: 1;
+  }
+
+  .chevron {
+    margin-inline-start: var(--space-5);
+  }
+}

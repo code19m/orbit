@@ -1,26 +1,33 @@
+import { Show } from 'solid-js';
 import styles from './Logo.module.css';
 
+/** An orbit drawn as a letter O, heavier on the far side and open where its moon passes. */
+const ORBIT =
+  'M312.5 106.3A160 160 0 1 0 405.7 199.5A66 66 0 0 1 370.6 215.4A104 104 0 1 1 296.6 141.4A66 66 0 0 1 312.5 106.3Z';
+
+export interface LogoProps {
+  /** Draw the mark on its navy tile, as the app icon does. Without it, for the navy shell. */
+  tile?: boolean | undefined;
+  class?: string | undefined;
+}
+
 /**
- * Orbit's mark: a planet with one moon on a tilted orbit, as in the app icon. Decorative;
- * the app name always appears next to it. Its shapes, the orbit's stroke included, are drawn in
- * the 512-unit grid of public/favicon.svg and scale with the mark; only the colours are tokens.
+ * Orbit's mark: an item on its orbit, on its way back. Decorative; the app name always appears
+ * next to it. Its shapes are drawn in the 512-unit grid of public/favicon.svg, which must stay
+ * the same; without the tile the view is cut to the mark.
  */
-export function Logo(props: { class?: string | undefined }) {
+export function Logo(props: LogoProps) {
   return (
-    <svg class={[styles.logo, props.class]} viewBox="0 0 512 512" aria-hidden="true">
-      <rect class={styles.tile} width="512" height="512" rx="112" />
-      <ellipse
-        class={styles.orbit}
-        cx="256"
-        cy="256"
-        rx="176"
-        ry="78"
-        stroke-width="22"
-        transform="rotate(-24 256 256)"
-      />
-      <circle class={styles.body} cx="256" cy="256" r="58" />
-      <circle class={styles.tile} cx="403" cy="183" r="40" />
-      <circle class={styles.body} cx="403" cy="183" r="27" />
+    <svg
+      class={[styles.logo, props.class]}
+      viewBox={props.tile ? '0 0 512 512' : '96 96 320 320'}
+      aria-hidden="true"
+    >
+      <Show when={props.tile}>
+        <rect class={styles.tile} width="512" height="512" rx="112" />
+      </Show>
+      <path class={styles.orbit} d={ORBIT} />
+      <circle class={styles.moon} cx="362" cy="150" r="42" />
     </svg>
   );
 }

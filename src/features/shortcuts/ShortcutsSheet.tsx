@@ -1,4 +1,5 @@
 import { For, Show } from 'solid-js';
+import { commandKey } from '~/platform';
 import { Sheet } from '~/ui';
 import styles from './ShortcutsSheet.module.css';
 
@@ -16,15 +17,16 @@ interface Shortcut {
 
 const key = (label: string, spoken?: string): Key => (spoken ? { label, spoken } : { label });
 
+/** A key pressed with the command key, as this device's keyboard names it. */
+const withCommand = (label: string): Key =>
+  commandKey() === '⌘' ? key(`⌘${label}`, `Command ${label}`) : key(`Ctrl+${label}`);
+
 /** The table in screens.md §10, by where each shortcut works. */
-const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
+const groups = (): readonly { where: string; shortcuts: readonly Shortcut[] }[] => [
   {
     where: 'Anywhere',
     shortcuts: [
-      {
-        action: 'Capture',
-        ways: [[key('⌘K', 'Command K')], [key('Ctrl+K')], [key('C')]],
-      },
+      { action: 'Capture', ways: [[withCommand('K')], [key('C')]] },
       { action: 'Go to Today', ways: [[key('G'), key('T')]] },
       { action: 'Go to Inbox', ways: [[key('G'), key('I')]] },
       { action: 'Go to Library', ways: [[key('G'), key('L')]] },
@@ -34,7 +36,7 @@ const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
   },
   {
     where: 'Today',
-    shortcuts: [{ action: 'Start the session', ways: [[key('Enter')], [key('S')]] }],
+    shortcuts: [{ action: 'Start practice', ways: [[key('Enter')], [key('S')]] }],
   },
   {
     where: 'Practice',
@@ -49,31 +51,19 @@ const GROUPS: readonly { where: string; shortcuts: readonly Shortcut[] }[] = [
   {
     where: 'Inbox item',
     shortcuts: [
-      {
-        action: 'Approve',
-        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
-      },
-      {
-        action: 'Save the capture you are editing',
-        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
-      },
-      { action: 'Cancel editing the capture', ways: [[key('Escape')]] },
-      {
-        action: 'Ask, in the Ask the AI field',
-        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
-      },
+      { action: 'Approve', ways: [[withCommand('Enter')]] },
+      { action: 'Save the capture', ways: [[withCommand('Enter')]] },
+      { action: 'Cancel the edit', ways: [[key('Escape')]] },
+      { action: 'Ask the AI', ways: [[withCommand('Enter')]] },
     ],
   },
   {
     where: 'Library',
     shortcuts: [
       { action: 'Search', ways: [[key('/', 'Slash')]] },
-      { action: 'Clear the search, in its field', ways: [[key('Escape')]] },
-      {
-        action: 'Save the card you are editing',
-        ways: [[key('⌘Enter', 'Command Enter')], [key('Ctrl+Enter')]],
-      },
-      { action: 'Cancel editing the card', ways: [[key('Escape')]] },
+      { action: 'Clear the search', ways: [[key('Escape')]] },
+      { action: 'Save the card', ways: [[withCommand('Enter')]] },
+      { action: 'Cancel the edit', ways: [[key('Escape')]] },
     ],
   },
 ];
@@ -105,9 +95,15 @@ function Keys(props: { keys: readonly Key[] }) {
 /** The list of keyboard shortcuts, opened with ? (screens.md §10). */
 export function ShortcutsSheet(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange} title="Keyboard shortcuts" textOnly>
+    <Sheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title="Keyboard shortcuts"
+      size="wide"
+      textOnly
+    >
       <div class={styles.groups}>
-        <For each={GROUPS}>
+        <For each={groups()}>
           {(group) => (
             <section class={styles.group}>
               <h3 class={styles.where}>{group.where}</h3>

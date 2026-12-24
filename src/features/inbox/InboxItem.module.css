@@ -1,53 +1,41 @@
 /*
- * The Inbox item (screens.md §6), top to bottom: the capture, the draft, the choices, and the
- * sticky bar with Approve. One reading column; the page fills the height the frame leaves
- * (its main is a flex column), so the bar sits at the bottom even when the draft is short.
+ * The Inbox item (screens.md §6). On phones and tablets one column: the capture, the draft, Ask
+ * the AI, the choices, then a bar with Approve at the window's bottom edge. From 64 rem the
+ * choices and Approve are one panel beside the card, always in view.
  */
 
 .page {
-  flex: 1;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-6);
-  max-width: var(--width-reading);
+}
+
+/* No box of its own on phones and tablets, so the bar sticks along the whole page. */
+.decide {
+  display: contents;
+}
+
+@media (min-width: 64rem) {
+  .decide {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    padding: var(--panel-padding);
+    border-radius: var(--radius-xl);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
 }
 
 .draft {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2-5);
-}
-
-/* The section's name, with Edit card or Done at the end, as in the capture above. */
-.head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
-  min-height: var(--size-touch);
 }
 
-/* Cancel, then Edit card or Done, while the learner writes their own card. */
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.label {
-  color: var(--color-ink-2);
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
-}
-
-.card {
-  padding: var(--space-5);
-}
-
-@media (min-width: 40rem) {
-  .card {
-    padding: var(--space-6) var(--space-8);
-  }
+.title {
+  font-size: var(--text-body);
+  letter-spacing: var(--tracking-tight);
 }
 
 .notice {
@@ -103,7 +91,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1-5);
-  padding: var(--space-5);
 }
 
 .failedTitle {

@@ -5,8 +5,8 @@
 }
 
 .label {
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
+  font-size: var(--label-size, var(--text-small));
+  font-weight: var(--label-weight, var(--weight-semibold));
 }
 
 .field {
@@ -54,6 +54,10 @@
 
 .control::placeholder {
   color: var(--color-ink-3);
+}
+
+.control:placeholder-shown {
+  text-overflow: ellipsis;
 }
 
 .trailing {

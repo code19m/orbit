@@ -51,18 +51,18 @@ export const TEMPLATE_NAMES: Readonly<Record<Template, string>> = {
 };
 
 /**
- * A card's state in words, for the item screen (screens.md §8): "Next review in 12 days",
- * "Learning", "New, not practised yet", or why it is paused.
+ * When a card comes back, for the item screen (screens.md §8, Next review): "In 12 days",
+ * "Tomorrow", "Now", "Learning" while its first steps run, "New" before the first practice, or
+ * "Paused" while the item is archived or its level does not need the card.
  */
-export function cardState(card: Card, archived: boolean, now: Date): string {
-  if (card.suspended) {
-    // An active item's card is paused only when its level no longer needs it: Recall at Recognize.
-    return archived ? 'Paused while archived' : 'Paused at the Recognize level';
-  }
-  if (isNew(card.fsrs)) return 'New, not practised yet';
+export function cardState(card: Card, now: Date): string {
+  if (card.suspended) return 'Paused';
+  if (isNew(card.fsrs)) return 'New';
   if (card.fsrs.state !== 2) return 'Learning';
   const due = card.fsrs.dueAt;
-  return due <= now ? 'Due now' : `Next review ${inWords(due, now)}`;
+  if (due <= now) return 'Now';
+  const words = inWords(due, now);
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** The kind once it is known: set at approval, or found by the AI's draft of a discarded item. */

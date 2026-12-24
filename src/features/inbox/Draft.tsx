@@ -15,22 +15,14 @@ import type { CardContent } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind } from '~/domain/model';
 import {
   CardEditor,
+  CardPanel,
   CardView,
   type FamilyMember,
   focusFirstIssue,
-  KIND_LABELS,
 } from '~/features/card';
 import { needsConnection } from '~/features/common';
-import {
-  Button,
-  Icon,
-  SegmentedControl,
-  type SegmentOption,
-  ShimmerText,
-  Skeleton,
-  Surface,
-} from '~/ui';
-import type { DraftView } from './draft-view';
+import { type DraftView, KIND_LABELS } from '~/features/item-row';
+import { Button, Icon, SegmentedControl, type SegmentOption, ShimmerText, Skeleton } from '~/ui';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */
@@ -173,63 +165,6 @@ export function DraftSection(props: DraftSectionProps) {
         lastFocused = event.target as Element;
       }}
     >
-      <div class={styles.head}>
-        <h2
-          id={headingId}
-          class={styles.label}
-          tabindex={-1}
-          ref={(node) => {
-            heading = node;
-          }}
-        >
-          Draft
-        </h2>
-        <div class={styles.tools}>
-          {/* Back to the draft, also from the kind. Focus then goes to the heading. */}
-          <Show when={props.own}>
-            <Button
-              variant="ghost"
-              size="small"
-              icon="x"
-              disabled={props.locked}
-              onClick={() => props.onCancelOwn()}
-            >
-              Cancel
-            </Button>
-          </Show>
-          <Show when={props.card}>
-            <Show
-              when={props.editing}
-              fallback={
-                <Button
-                  ref={(node: HTMLButtonElement) => {
-                    editButton = node;
-                  }}
-                  variant="ghost"
-                  size="small"
-                  icon="pencil"
-                  disabled={props.locked}
-                  onClick={() => props.onEdit()}
-                >
-                  Edit card
-                </Button>
-              }
-            >
-              {/* Edit card is off while editing waits, so Done waits too: it would leave focus
-                  nowhere. */}
-              <Button
-                variant="ghost"
-                size="small"
-                icon="check"
-                disabled={props.locked}
-                onClick={done}
-              >
-                Done
-              </Button>
-            </Show>
-          </Show>
-        </div>
-      </div>
       <Show when={props.changedElsewhere}>
         <p
           class={styles.notice}
@@ -257,105 +192,162 @@ export function DraftSection(props: DraftSectionProps) {
           </div>
         )}
       </Show>
-      <Show when={props.card !== undefined && (props.editing || props.edited)}>
-        <p class={styles.hint}>{props.own ? OWN_SAVED_ON_APPROVE : SAVED_ON_APPROVE}</p>
-      </Show>
-      {/* Only for an item of no known kind: a known one is changed with Change kind. */}
-      <Show when={props.own?.pick ? props.own : undefined}>
-        {(own) => (
-          <div
+      <CardPanel
+        title={
+          <h2
+            id={headingId}
+            class={styles.title}
+            tabindex={-1}
             ref={(node) => {
-              kindChoice = node;
+              heading = node;
             }}
           >
-            <SegmentedControl
-              label="Kind"
-              options={KIND_OPTIONS}
-              value={own().kind ?? ''}
-              onChange={(kind) => {
-                if (kind !== '') props.onOwnKind(kind);
-              }}
-              description={own().kind === null ? PICK_KIND : undefined}
-              disabled={props.locked}
-            />
-          </div>
-        )}
-      </Show>
-      <Switch>
-        <Match when={props.card}>
-          {(card) => (
-            <>
-              <Surface class={styles.card}>
-                <Show
-                  when={props.editing}
-                  fallback={
-                    <CardView
-                      {...card()}
-                      headingLevel={3}
-                      changed={props.changed}
-                      familyAction={props.familyAction}
-                      familyHint={props.familyHint}
-                    />
-                  }
-                >
-                  <EditorPanel
-                    ref={(node) => {
-                      editor = node;
+            Draft
+          </h2>
+        }
+        kind={props.card?.kind}
+        actions={
+          <>
+            {/* Back to the draft, also from the kind. Focus then goes to the heading. */}
+            <Show when={props.own}>
+              <Button
+                variant="ghost"
+                size="small"
+                icon="x"
+                disabled={props.locked}
+                onClick={() => props.onCancelOwn()}
+              >
+                Cancel
+              </Button>
+            </Show>
+            <Show when={props.card}>
+              <Show
+                when={props.editing}
+                fallback={
+                  <Button
+                    ref={(node: HTMLButtonElement) => {
+                      editButton = node;
                     }}
-                    card={card()}
-                    issues={issues(card())}
+                    variant="ghost"
+                    size="small"
+                    icon="pencil"
                     disabled={props.locked}
-                    onChange={props.onChange}
-                  />
-                </Show>
-              </Surface>
-              {props.children}
-            </>
-          )}
-        </Match>
-        <Match when={failed()}>
-          {(failure) => (
-            <Surface class={styles.failed}>
-              {/* What happened, then what helps (draft-view.ts). */}
-              <p class={styles.failedTitle}>{failure().title}</p>
-              <p class={styles.reason}>{failure().reason}</p>
-              <div class={styles.retry}>
+                    onClick={() => props.onEdit()}
+                  >
+                    Edit card
+                  </Button>
+                }
+              >
+                {/* Edit card is off while editing waits, so Done waits too: it would leave focus
+                    nowhere. */}
                 <Button
+                  variant="ghost"
                   size="small"
-                  variant="secondary"
-                  icon="refresh"
-                  busy={props.retrying}
-                  disabled={!props.online}
-                  onClick={() => props.onRetry()}
-                >
-                  Try again
-                </Button>
-                {/* Writing needs no connection; Approve says when it waits for one. */}
-                <Button
-                  size="small"
-                  variant="secondary"
-                  icon="pencil"
+                  icon="check"
                   disabled={props.locked}
-                  onClick={writeOwn}
+                  onClick={done}
                 >
-                  Write it yourself
+                  Done
                 </Button>
-                <Show when={!props.online}>
-                  <span class={styles.hint}>{needsConnection('Drafting')}</span>
-                </Show>
-              </div>
-            </Surface>
+              </Show>
+            </Show>
+          </>
+        }
+      >
+        <Show when={props.card !== undefined && (props.editing || props.edited)}>
+          <p class={styles.hint}>{props.own ? OWN_SAVED_ON_APPROVE : SAVED_ON_APPROVE}</p>
+        </Show>
+        {/* Only for an item of no known kind: a known one is changed with Change kind. */}
+        <Show when={props.own?.pick ? props.own : undefined}>
+          {(own) => (
+            <div
+              ref={(node) => {
+                kindChoice = node;
+              }}
+            >
+              <SegmentedControl
+                label="Kind"
+                options={KIND_OPTIONS}
+                value={own().kind ?? ''}
+                onChange={(kind) => {
+                  if (kind !== '') props.onOwnKind(kind);
+                }}
+                description={own().kind === null ? PICK_KIND : undefined}
+                disabled={props.locked}
+              />
+            </div>
           )}
-        </Match>
-        <Match when={!props.own && props.view.state === 'writing'}>
-          <Surface class={styles.card}>
+        </Show>
+        <Switch>
+          <Match when={props.card}>
+            {(card) => (
+              <Show
+                when={props.editing}
+                fallback={
+                  <CardView
+                    {...card()}
+                    headingLevel={3}
+                    changed={props.changed}
+                    familyAction={props.familyAction}
+                    familyHint={props.familyHint}
+                  />
+                }
+              >
+                <EditorPanel
+                  ref={(node) => {
+                    editor = node;
+                  }}
+                  card={card()}
+                  issues={issues(card())}
+                  disabled={props.locked}
+                  onChange={props.onChange}
+                />
+              </Show>
+            )}
+          </Match>
+          <Match when={failed()}>
+            {(failure) => (
+              <div class={styles.failed}>
+                {/* What happened, then what helps (draft-view.ts). */}
+                <p class={styles.failedTitle}>{failure().title}</p>
+                <p class={styles.reason}>{failure().reason}</p>
+                <div class={styles.retry}>
+                  <Button
+                    size="medium"
+                    variant="secondary"
+                    icon="refresh"
+                    busy={props.retrying}
+                    disabled={!props.online}
+                    onClick={() => props.onRetry()}
+                  >
+                    Try again
+                  </Button>
+                  {/* Writing needs no connection; Approve says when it waits for one. */}
+                  <Button
+                    size="medium"
+                    variant="secondary"
+                    icon="pencil"
+                    disabled={props.locked}
+                    onClick={writeOwn}
+                  >
+                    Write it yourself
+                  </Button>
+                  <Show when={!props.online}>
+                    <span class={styles.hint}>{needsConnection('Drafting')}</span>
+                  </Show>
+                </div>
+              </div>
+            )}
+          </Match>
+          <Match when={!props.own && props.view.state === 'writing'}>
             <div class={styles.writing} aria-busy="true">
               <ShimmerText>Writing the card</ShimmerText>
               <CardSkeleton />
             </div>
-          </Surface>
-        </Match>
-      </Switch>
+          </Match>
+        </Switch>
+      </CardPanel>
+      <Show when={props.card !== undefined}>{props.children}</Show>
     </section>
   );
 }

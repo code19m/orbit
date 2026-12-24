@@ -1,5 +1,7 @@
+import type { JSX } from '@solidjs/web';
 import { createUniqueId, For, Show } from 'solid-js';
 import { Icon } from './Icon';
+import { LabelRow } from './LabelRow';
 import styles from './Select.module.css';
 
 export interface SelectOption<T extends string> {
@@ -11,7 +13,8 @@ export interface SelectProps<T extends string> {
   label: string;
   /** Hide the label visually; it stays the field's accessible name. */
   hideLabel?: boolean | undefined;
-  description?: string | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   options: readonly SelectOption<T>[];
   /** The chosen value; '' shows the placeholder. */
   value: T | '';
@@ -30,12 +33,13 @@ export interface SelectProps<T extends string> {
  */
 export function Select<T extends string>(props: SelectProps<T>) {
   const id = createUniqueId();
-  const descriptionId = `${id}-description`;
   return (
     <div class={[styles.root, props.class]}>
-      <label for={id} class={[styles.label, props.hideLabel && 'visually-hidden']}>
-        {props.label}
-      </label>
+      <LabelRow hint={props.hint} hidden={props.hideLabel}>
+        <label for={id} class={styles.label}>
+          {props.label}
+        </label>
+      </LabelRow>
       <div class={styles.field}>
         {/* Each option says whether it is chosen. A value set once on the select is lost when
             the options are rebuilt, such as when the device's voices load, and the browser then
@@ -45,7 +49,6 @@ export function Select<T extends string>(props: SelectProps<T>) {
           ref={props.ref}
           class={styles.control}
           disabled={props.disabled ?? false}
-          aria-describedby={props.description ? descriptionId : undefined}
           onChange={(event) => props.onChange(event.currentTarget.value as T)}
         >
           <Show when={props.placeholder}>
@@ -65,11 +68,6 @@ export function Select<T extends string>(props: SelectProps<T>) {
         </select>
         <Icon name="chevron-down" class={styles.chevron} />
       </div>
-      <Show when={props.description}>
-        <p id={descriptionId} class={styles.description}>
-          {props.description}
-        </p>
-      </Show>
     </div>
   );
 }

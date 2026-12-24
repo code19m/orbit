@@ -1,0 +1,28 @@
+/* Square corners and no outline: a tag never looks like a chip, which can be pressed. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  max-width: 100%;
+  min-height: var(--size-tag);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A long name, such as a topic's, ends in an ellipsis. */
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}

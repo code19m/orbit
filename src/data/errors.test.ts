@@ -2,6 +2,10 @@ import { FirebaseError } from 'firebase/app';
 import { describe, expect, it } from 'vitest';
 import { isDenied, isInvalid, isUnavailable } from './errors';
 
+it('isUnavailable is true for a sign-in token that could not be renewed', () => {
+  expect(isUnavailable(new FirebaseError('auth/network-request-failed', 'Offline.'))).toBe(true);
+});
+
 describe.each([
   ['isUnavailable', isUnavailable, 'unavailable'],
   ['isDenied', isDenied, 'permission-denied'],

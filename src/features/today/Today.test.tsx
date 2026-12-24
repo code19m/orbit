@@ -102,6 +102,7 @@ function setup(start: Start = {}) {
       },
       synced: () => true,
       whenSynced: () => true,
+      keeps: () => true,
       signOut: async () => {},
     };
     return (
@@ -311,20 +312,33 @@ describe('Today: the session card', () => {
     expect(cardsAhead).not.toHaveBeenCalled();
   });
 
-  it('reads none either when this device keeps an item of the topic', async () => {
-    // As without a connection, or before the server has answered.
+  it('waits for no answer when this device keeps an item of the topic', async () => {
     vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
     const { history } = setup({ kept: [item('a', WORD)], topics: [NETWORKING] });
     await vi.waitFor(() => expect(start()).not.toBeNull());
     await userEvent.click(screen.getByRole('button', { name: 'English' }));
     await vi.waitFor(() => expect(start()).not.toBeNull());
-    expect(cardsAhead).not.toHaveBeenCalled();
 
     // The word is English, so only the server knows about Networking.
     await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
-    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(counts()).toEqual(LOADING));
     press('s');
     expect(history.get()).toBe('/');
+  });
+
+  it('takes the server’s word over an item kept here, whose cards may be archived', async () => {
+    let answer: (page: CardsPage) => void = () => {};
+    vi.mocked(cardsAhead).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    setup({ kept: [item('a', WORD)] });
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+
+    answer(pageOf());
+    expect(await screen.findByText('No cards yet.')).toBeTruthy();
+    expect(start()).toBeNull();
   });
 
   it('counts the new cards of a topic it knows until the topic’s own list arrives', async () => {

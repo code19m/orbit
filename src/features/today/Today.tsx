@@ -11,6 +11,7 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
+import { live, type Source } from '~/data/live';
 import type { Item } from '~/data/schemas';
 import { LIMITS } from '~/domain/model';
 import { topicFilters, topicIdsFor } from '~/domain/topics';
@@ -82,11 +83,8 @@ function PracticePanel() {
   );
   // Practice also shows cards that are not due yet, so it can start when the learner has any
   // card. The lists hold only some of them.
-  const noneListed = createMemo(() => order().length === 0);
-  const startable = createMemo((): boolean | Promise<boolean> => {
-    if (!noneListed()) return true;
-    return hasCards(app, topicId());
-  });
+  const listed = createMemo(() => order().length > 0);
+  const startable = live(() => (listed() ? LISTED : hasCards(app, topicId())));
   // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
   /** "7", or "50+" when the list of new cards is cut: more of them wait. */
@@ -159,23 +157,39 @@ function PracticePanel() {
   );
 }
 
+/** A card is on one of the lists, so there is nothing to look for. */
+const LISTED: Source<boolean> = (next) => {
+  next(true);
+  return () => {};
+};
+
 /**
- * Whether the learner has a card to practise that no list on this device holds. An item kept
- * from an earlier session has one; else a single card is read to know. Without an answer,
- * practice may start: it says itself when it cannot go on.
+ * Whether the learner has a card to practise that no list on this device holds: a single card is
+ * read to know. Until that answers, an item kept from an earlier session says yes, though its
+ * cards may be archived since. Without an answer, practice may start: it says itself when it
+ * cannot go on.
  */
-async function hasCards(app: AppServices, topicId: string | undefined): Promise<boolean> {
-  const kept = [...(await app.practice.items.kept()).values()];
-  if (topicId === undefined ? kept.length > 0 : kept.some((item) => hasTopic(item, topicId))) {
-    return true;
-  }
-  try {
-    const { cards, next } = await cardsAhead(app.store, app.now(), { topicId, max: 1 });
-    // The card is left out when it is damaged, but others may follow it.
-    return cards.length > 0 || next !== undefined;
-  } catch {
-    return true;
-  }
+function hasCards(app: AppServices, topicId: string | undefined): Source<boolean> {
+  return (next) => {
+    let over = false;
+    const answer = (has: boolean) => {
+      if (!over) next(has);
+      over = true;
+    };
+    void app.practice.items.kept().then((items) => {
+      const kept = [...items.values()];
+      const has = topicId ? kept.some((item) => hasTopic(item, topicId)) : kept.length > 0;
+      if (has && !over) next(true);
+    });
+    cardsAhead(app.store, app.now(), { topicId, max: 1 }).then(
+      // The card is left out when it is damaged, but others may follow it.
+      ({ cards, next: more }) => answer(cards.length > 0 || more !== undefined),
+      () => answer(true),
+    );
+    return () => {
+      over = true;
+    };
+  };
 }
 
 const hasTopic = ({ kind, topicIds }: Item, topicId: string) =>

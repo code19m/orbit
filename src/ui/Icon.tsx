@@ -45,6 +45,13 @@ import styles from './Icon.module.css';
 
 /** Line icons on a 24 px grid, 1.9 px stroke. */
 const ICONS = {
+  alert: () => (
+    <>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </>
+  ),
   archive: () => (
     <>
       <rect width="20" height="5" x="2" y="3" rx="1" />
@@ -115,6 +122,21 @@ const ICONS = {
       <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
     </>
   ),
+  info: () => (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4" />
+      <path d="M12 8h.01" />
+    </>
+  ),
+  letters: () => (
+    <>
+      <path d="m3 16 4-9 4 9" />
+      <path d="M4.3 13h5.4" />
+      <circle cx="17.5" cy="13" r="3" />
+      <path d="M20.5 10v6" />
+    </>
+  ),
   library: () => (
     <>
       <path d="m16 6 4 14" />
@@ -152,10 +174,24 @@ const ICONS = {
       <path d="m15 5 4 4" />
     </>
   ),
+  pilcrow: () => (
+    <>
+      <path d="M13 4v16" />
+      <path d="M17 4v16" />
+      <path d="M19 4H9.5a4.5 4.5 0 0 0 0 9H13" />
+    </>
+  ),
   plus: () => (
     <>
       <path d="M5 12h14" />
       <path d="M12 5v14" />
+    </>
+  ),
+  question: () => (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.3 9.2a2.8 2.8 0 0 1 5.4.9c0 1.9-2.7 2.7-2.7 2.7" />
+      <path d="M12 16.5h.01" />
     </>
   ),
   redo: () => (

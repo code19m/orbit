@@ -1,8 +1,8 @@
-import { createUniqueId, For, Match, Show, Switch } from 'solid-js';
+import { For, Match, Show, Switch } from 'solid-js';
 import { LIMITS } from '~/domain/model';
 import { needsConnection } from '~/features/common';
 import { VoiceTextField } from '~/features/voice';
-import { Button, Icon, ShimmerText } from '~/ui';
+import { Button, Icon, Panel, ShimmerText } from '~/ui';
 import styles from './Ask.module.css';
 import {
   ADDED_TO_NOTES,
@@ -30,7 +30,6 @@ export interface AskSectionProps {
  * composer. ⌘/Ctrl+Enter in the composer asks; it never approves the card.
  */
 export function AskSection(props: AskSectionProps) {
-  const headingId = createUniqueId();
   const chat = () => props.conversation;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
 
@@ -61,10 +60,7 @@ export function AskSection(props: AskSectionProps) {
   };
 
   return (
-    <section class={styles.ask} aria-labelledby={headingId}>
-      <h2 id={headingId} class={styles.label}>
-        Ask the AI
-      </h2>
+    <Panel title="Ask the AI">
       {/* Each piece of news is a new node, so the same words twice are read twice. */}
       <p class="visually-hidden" role="status">
         <Show when={chat().news()} keyed>
@@ -135,7 +131,7 @@ export function AskSection(props: AskSectionProps) {
         </div>
         <Show when={hint()}>{(text) => <p class={styles.hint}>{text()}</p>}</Show>
       </form>
-    </section>
+    </Panel>
   );
 }
 

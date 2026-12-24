@@ -1,4 +1,5 @@
 import { useLocation, useSearchParams } from '@solidjs/router';
+import type { JSX } from '@solidjs/web';
 import {
   createEffect,
   createMemo,
@@ -10,15 +11,14 @@ import {
   Match,
   onCleanup,
   onSettled,
-  Repeat,
   Show,
   Switch,
   untrack,
 } from 'solid-js';
-import type { LibraryPage } from '~/data/items';
-import type { Card, Item } from '~/data/schemas';
+import type { LibraryPage, LibraryStatus } from '~/data/items';
+import { type Card, type Item, itemContent } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
-import { KIND_LABELS, LEVEL_LABELS } from '~/features/card';
+import { Gloss, KIND_LABELS, KindTile, LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import {
@@ -42,7 +42,12 @@ import {
   Chip,
   ChipRow,
   EmptyState,
-  Icon,
+  Row as ListRow,
+  Rows,
+  RowsSkeleton,
+  RowValue,
+  SegmentedControl,
+  type SegmentOption,
   Skeleton,
   Surface,
 } from '~/ui';
@@ -52,6 +57,8 @@ import { LoadFailed } from './LoadFailed';
 const NOTHING_MATCHES = 'Nothing matches.';
 const EMPTY = 'Your Library is empty.';
 const NO_ACTIVE = 'No active items.';
+const DISCARDED = 'Discarded from the Inbox';
+const UNREADABLE = 'Could not be read';
 
 /**
  * How long typing pauses before the address follows the search field. Safari allows 100
@@ -62,6 +69,11 @@ const NO_ACTIVE = 'No active items.';
 const ADDRESS_PAUSE_MS = 300;
 
 type FilterName = 'kind' | 'level' | 'topic' | 'state';
+
+const STATES: readonly SegmentOption<LibraryStatus>[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'archived', label: 'Archived' },
+];
 
 /**
  * Library (screens.md §8, list): every approved item, newest first, with search and filters
@@ -141,8 +153,8 @@ export function Library() {
   const toggleShown = () => toggle !== undefined && toggle.getClientRects().length > 0;
   /**
    * For a button that leaves with the list it belongs to: the search field, or Filters where it
-   * shows (phones), since focusing the field there would open the keyboard over the list. An
-   * empty Library hides Filters once the new list settles: focus then goes to the field.
+   * shows (phones and tablets), since focusing the field there would open the keyboard over the
+   * list. An empty Library hides Filters once the new list settles: focus then goes to the field.
    */
   const focusTop = () => {
     (toggleShown() ? toggle : field)?.focus();
@@ -155,13 +167,17 @@ export function Library() {
     write('', { kind: null, level: null, topic: null, state: null });
     focusTop();
   };
+  const clearChips = () => {
+    write(untrack(query), { kind: null, level: null, topic: null, state: null });
+    focusTop();
+  };
   const showArchived = () => {
     write(untrack(query), { state: 'archived' });
     focusTop();
   };
 
   const chosen = createMemo(() => chosenFilters(filters()));
-  // Phones show the filters behind Filters (screens.md §8). They open by themselves when a filter
+  // Narrow windows show the filters behind Filters (screens.md §8). They open by themselves when a filter
   // becomes chosen without them, such as from the address or Show archived, in the same update as
   // that change. A writable memo: Filters writes it, and it derives again only when the first
   // filter is chosen or the last one cleared. It waits for the topics: a deleted topic in the
@@ -235,101 +251,95 @@ export function Library() {
           Filters <Badge count={chosen()} label={`${chosen()} chosen`} />
         </Button>
       </div>
-      <FilterChips id={filtersId} open={filtersOpen()} filters={filters()} onChoose={choose} />
-      <Errored
-        fallback={(error, reset) => (
-          <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
-        )}
-      >
-        {/* A new state is another list: its skeleton shows, not the other state's rows. */}
-        <Loading fallback={<ListSkeleton />} on={state()}>
-          <Results filters={filters()} onClear={clear} onShowArchived={showArchived} />
-        </Loading>
-      </Errored>
+      <FilterPanel
+        id={filtersId}
+        open={filtersOpen()}
+        filters={filters()}
+        chosen={chosen()}
+        onChoose={choose}
+        onClear={clearChips}
+      />
+      <div class={styles.list}>
+        <Errored
+          fallback={(error, reset) => (
+            <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
+          )}
+        >
+          {/* A new state is another list: its skeleton shows, not the other state's rows. */}
+          <Loading fallback={<ListSkeleton />} on={state()}>
+            <Results filters={filters()} onClear={clear} onShowArchived={showArchived} />
+          </Loading>
+        </Errored>
+      </div>
     </div>
   );
 }
 
-function FilterChips(props: {
+/**
+ * The filters, a group for each: beside the list where there is room, else behind Filters. A
+ * chosen chip is let go by pressing it again, so no group needs a chip for "all".
+ */
+function FilterPanel(props: {
   id: string;
-  /** Shown on phones too; wider screens always show them. */
+  /** Shown in narrow windows too; wide ones always show it. */
   open: boolean;
   filters: Filters;
+  chosen: number;
   onChoose: (name: FilterName, value: string | undefined) => void;
+  onClear: () => void;
 }) {
   const app = useApp();
+  const chip = (name: 'kind' | 'level' | 'topic', value: string, label: JSX.Element) => {
+    const pressed = () => props.filters[name] === value;
+    return (
+      <Chip pressed={pressed()} onClick={() => props.onChoose(name, pressed() ? undefined : value)}>
+        {label}
+      </Chip>
+    );
+  };
   return (
-    <div id={props.id} class={styles.filters} data-open={props.open ? '' : undefined}>
-      <ChipRow label="Kind" scroll>
-        <Chip
-          pressed={props.filters.kind === undefined}
-          onClick={() => props.onChoose('kind', undefined)}
-        >
-          All kinds
-        </Chip>
-        <For each={ITEM_KINDS}>
-          {(kind) => (
-            <Chip
-              pressed={props.filters.kind === kind}
-              onClick={() => props.onChoose('kind', kind)}
-            >
-              {KIND_LABELS[kind]}
-            </Chip>
-          )}
-        </For>
-      </ChipRow>
-      <ChipRow label="Level" scroll>
-        <Chip
-          pressed={props.filters.level === undefined}
-          onClick={() => props.onChoose('level', undefined)}
-        >
-          All levels
-        </Chip>
-        <For each={LEVELS}>
-          {(level) => (
-            <Chip
-              pressed={props.filters.level === level}
-              onClick={() => props.onChoose('level', level)}
-            >
-              {LEVEL_LABELS[level]}
-            </Chip>
-          )}
-        </For>
-      </ChipRow>
+    <section
+      id={props.id}
+      class={styles.filters}
+      data-open={props.open ? '' : undefined}
+      aria-label="Filters"
+    >
+      <FilterGroup title="Kind">
+        <For each={ITEM_KINDS}>{(kind) => chip('kind', kind, KIND_LABELS[kind])}</For>
+      </FilterGroup>
+      <FilterGroup title="Level">
+        <For each={LEVELS}>{(level) => chip('level', level, LEVEL_LABELS[level])}</For>
+      </FilterGroup>
       <Show when={app.topics().length > 0}>
-        <ChipRow label="Topic" scroll>
-          <Chip
-            pressed={props.filters.topic === undefined}
-            onClick={() => props.onChoose('topic', undefined)}
-          >
-            All topics
-          </Chip>
+        <FilterGroup title="Topic">
           <For each={app.topics()} keyed={(topic) => topic.id}>
-            {(topic) => (
-              <Chip
-                pressed={props.filters.topic === topic().id}
-                onClick={() => props.onChoose('topic', topic().id)}
-              >
-                {topic().name}
-              </Chip>
-            )}
+            {(topic) => chip('topic', topic().id, topic().name)}
           </For>
-        </ChipRow>
+        </FilterGroup>
       </Show>
-      <ChipRow label="State" scroll>
-        <Chip
-          pressed={props.filters.state === 'active'}
-          onClick={() => props.onChoose('state', undefined)}
-        >
-          Active
-        </Chip>
-        <Chip
-          pressed={props.filters.state === 'archived'}
-          onClick={() => props.onChoose('state', 'archived')}
-        >
-          Archived
-        </Chip>
-      </ChipRow>
+      <SegmentedControl
+        label="State"
+        options={STATES}
+        value={props.filters.state}
+        onChange={(state) => props.onChoose('state', state === 'archived' ? state : undefined)}
+      />
+      <Show when={props.chosen > 0}>
+        <Button variant="secondary" size="medium" onClick={() => props.onClear()}>
+          Clear filters
+        </Button>
+      </Show>
+    </section>
+  );
+}
+
+function FilterGroup(props: { title: string; children: JSX.Element }) {
+  return (
+    <div class={styles.group}>
+      {/* The chips' group carries the same name for screen readers. */}
+      <span class={styles.groupTitle} aria-hidden="true">
+        {props.title}
+      </span>
+      <ChipRow label={props.title}>{props.children}</ChipRow>
     </div>
   );
 }
@@ -437,15 +447,20 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
           <div class={styles.results} aria-busy={short() ? 'true' : undefined}>
             <Surface padding="none">
               <Show when={visible().length > 0}>
-                <ul ref={list} class={styles.list} aria-label="Library items">
+                <Rows
+                  ref={(element) => {
+                    list = element;
+                  }}
+                  label="Library items"
+                >
                   {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
                   <For each={visible()} keyed={(item) => item.id}>
                     {(item) => <Row item={item()} cards={cards()} now={app.clock()} />}
                   </For>
-                </ul>
+                </Rows>
               </Show>
               <Show when={short()}>
-                <SkeletonRows count={3} />
+                <RowsSkeleton count={3} />
               </Show>
             </Surface>
             <Show when={more() && visible().length > 0}>
@@ -467,42 +482,41 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
 
 function Row(props: { item: Item; cards: (itemId: string) => Card[]; now: Date }) {
   const kind = createMemo(() => kindOf(props.item));
-  const unreadable = () => props.item.approvedAt !== null && props.item.content === null;
+  const content = createMemo(() => itemContent(props.item));
   return (
-    <li class={styles.row}>
-      <a class={styles.link} href={`/library/${encodeURIComponent(props.item.id)}`}>
-        <span class={styles.body}>
-          <span class={styles.title}>{titleOf(props.item)}</span>
-          <span class={styles.meta}>
-            <Show when={kind()}>{(known) => <span>{KIND_LABELS[known()]}</span>}</Show>
-            <Show when={props.item.level}>{(level) => <span>{LEVEL_LABELS[level()]}</span>}</Show>
-            <Switch>
-              <Match when={props.item.approvedAt === null}>
-                <span>Discarded from the Inbox</span>
-              </Match>
-              <Match when={unreadable()}>
-                <span>Could not be read</span>
-              </Match>
-              <Match when={props.item.status === 'active'}>
-                <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
-                  <Due cards={props.cards(props.item.id)} now={props.now} />
-                </Loading>
-              </Match>
-            </Switch>
-          </span>
-        </span>
-        <Icon name="chevron-right" class={styles.chevron} />
-      </a>
-    </li>
+    <ListRow
+      href={`/library/${encodeURIComponent(props.item.id)}`}
+      leading={<Show when={kind()}>{(known) => <KindTile kind={known()} />}</Show>}
+      title={titleOf(props.item)}
+      description={
+        <Show when={content()} fallback={props.item.approvedAt === null ? DISCARDED : UNREADABLE}>
+          {(card) => (
+            <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
+              <Gloss card={card()} />
+            </Loading>
+          )}
+        </Show>
+      }
+      values={
+        <Show when={content()}>
+          <Show when={props.item.level}>
+            {(level) => <RowValue secondary>{LEVEL_LABELS[level()]}</RowValue>}
+          </Show>
+          <Show when={props.item.status === 'active'}>
+            <RowValue>
+              <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
+                <Due cards={props.cards(props.item.id)} now={props.now} />
+              </Loading>
+            </RowValue>
+          </Show>
+        </Show>
+      }
+    />
   );
 }
 
 function Due(props: { cards: Card[]; now: Date }) {
-  return (
-    <Show when={nextDue(props.cards, props.now)}>
-      {(words) => <span class={styles.due}>{words()}</span>}
-    </Show>
-  );
+  return <Show when={nextDue(props.cards, props.now)}>{(words) => <>{words()}</>}</Show>;
 }
 
 /**
@@ -567,21 +581,6 @@ function NoCards(props: { empty: boolean }) {
   );
 }
 
-function SkeletonRows(props: { count: number }) {
-  return (
-    <div aria-hidden="true">
-      <Repeat count={props.count}>
-        {() => (
-          <div class={[styles.row, styles.skeletonRow]}>
-            <Skeleton width="55%" />
-            <Skeleton width="35%" height="var(--text-meta)" />
-          </div>
-        )}
-      </Repeat>
-    </div>
-  );
-}
-
 /** The list on its way, in its shape. */
 function ListSkeleton() {
   return (
@@ -590,7 +589,7 @@ function ListSkeleton() {
         Loading
       </span>
       <Surface padding="none">
-        <SkeletonRows count={5} />
+        <RowsSkeleton count={6} />
       </Surface>
     </div>
   );

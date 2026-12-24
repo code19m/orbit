@@ -16,20 +16,26 @@ import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { buildPlan, createFreshCards, mixLabel, sizeLabel } from '~/features/practice';
+import { InboxRow } from '~/features/inbox';
+import { buildPlan, createFreshCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
   ButtonLink,
   Chip,
   ChipRow,
-  ListRowLink,
-  ShimmerText,
+  Hint,
+  Panel,
+  Rows,
   Skeleton,
-  Surface,
+  Stat,
+  Stats,
   showToast,
+  Tag,
 } from '~/ui';
 import styles from './Today.module.css';
+
+const CAPTURE_HINT = 'The AI drafts a card from what you save. Check it in the Inbox.';
 
 /** True when a key press is typing, not a shortcut (screens.md §1, Focus and keyboard). */
 function isTyping(event: KeyboardEvent): boolean {
@@ -40,15 +46,14 @@ function isTyping(event: KeyboardEvent): boolean {
 export function Today() {
   return (
     <div class={styles.page}>
-      <h2 class="visually-hidden">Practice</h2>
-      <SessionCard />
-      <QuickCapture />
-      <InboxRow />
+      <SessionPanel />
+      <CapturePanel />
+      <InboxPanel />
     </div>
   );
 }
 
-function SessionCard() {
+function SessionPanel() {
   const app = useApp();
   const navigate = useNavigate();
   const [topicId, setTopicId] = createSignal<string | undefined>(undefined);
@@ -102,7 +107,7 @@ function SessionCard() {
   );
 
   return (
-    <Surface as="section" class={styles.session}>
+    <Panel title="Practice" class={styles.session}>
       <Show when={app.topics().length > 0}>
         <ChipRow label="Topic" scroll>
           <Chip pressed={topicId() === undefined} onClick={() => setTopicId(undefined)}>
@@ -127,14 +132,17 @@ function SessionCard() {
             </Loading>
           }
         >
-          <p class={styles.size}>{sizeLabel(plan())}</p>
-          <p class={styles.mix}>{mixLabel(plan())}</p>
-          <Button block class={styles.start} onClick={start}>
+          <Stats>
+            <Stat label="Due" value={plan().due} />
+            <Stat label="New" value={plan().fresh} />
+            <Stat label="Time" value={plan().minutes} unit="min" />
+          </Stats>
+          <Button class={styles.start} shortcut="S" onClick={start}>
             Start
           </Button>
         </Show>
       </div>
-    </Surface>
+    </Panel>
   );
 }
 
@@ -174,7 +182,7 @@ function NothingDue(props: { topicId: string | undefined; newCardsOff: boolean; 
   );
 }
 
-function QuickCapture() {
+function CapturePanel() {
   const app = useApp();
   const [text, setText] = createSignal('');
   const [saving, setSaving] = createSignal(false);
@@ -216,15 +224,16 @@ function QuickCapture() {
   };
 
   return (
-    <section class={styles.capture} aria-labelledby="quick-capture">
-      <h2 id="quick-capture" class={styles.heading}>
-        Capture
-      </h2>
+    <Panel
+      title="Capture"
+      mark={<Hint label="About Capture" text={CAPTURE_HINT} />}
+      class={styles.capture}
+    >
       <form ref={form} class={styles.captureForm} onSubmit={save}>
         <VoiceTextField
           label="Add a word, phrase or question"
           hideLabel
-          placeholder="Add a word, phrase or question"
+          placeholder="Word, phrase or question"
           value={text()}
           onChange={setText}
           ref={(node) => {
@@ -232,11 +241,7 @@ function QuickCapture() {
           }}
           maxLength={LIMITS.itemText}
           enterKeyHint="done"
-          description={
-            app.online()
-              ? 'The AI drafts a card for you. Check it in the Inbox when you have time.'
-              : needsConnection('Saving')
-          }
+          description={app.online() ? undefined : needsConnection('Saving')}
           class={styles.captureField}
         />
         <Button
@@ -250,44 +255,45 @@ function QuickCapture() {
           Save
         </Button>
       </form>
-    </section>
+    </Panel>
   );
 }
 
-function InboxRow() {
+/** How many of the Inbox's items Today shows; the panel links to the rest. */
+const INBOX_ROWS = 4;
+
+/** The Inbox's first items, to check right from here. Hidden while the Inbox is empty. */
+function InboxPanel() {
   const app = useApp();
-  const counts = createMemo(() => {
-    let ready = 0;
-    let writing = 0;
-    const now = app.clock();
-    for (const item of app.inbox()) {
-      // A draft whose last attempt was abandoned counts as failed, not as being written.
-      const state = draftStatus(item.draft, now);
-      if (state === 'ready') ready += 1;
-      else if (state !== 'failed') writing += 1;
-    }
-    return { ready, writing };
-  });
-  const label = () => {
-    const { ready } = counts();
-    if (ready === 0) return 'Inbox';
-    return ready === 1 ? '1 card ready to check' : `${ready} cards ready to check`;
-  };
+  const first = createMemo(() => app.inbox().slice(0, INBOX_ROWS));
+  // A draft whose last attempt was abandoned counts as failed, not as ready.
+  const ready = createMemo(
+    () => app.inbox().filter((item) => draftStatus(item.draft, app.clock()) === 'ready').length,
+  );
   return (
-    <Show when={app.inbox().length > 0}>
-      <Surface padding="none">
-        <ListRowLink
-          href="/inbox"
-          icon="inbox"
-          detail={
-            counts().writing > 0 ? (
-              <ShimmerText>{`${counts().writing} being written`}</ShimmerText>
-            ) : undefined
-          }
-        >
-          {label()}
-        </ListRowLink>
-      </Surface>
+    <Show when={first().length > 0}>
+      <Panel
+        title="Inbox"
+        mark={
+          <Show when={ready() > 0}>
+            <Tag tone="accent">{ready()} ready</Tag>
+          </Show>
+        }
+        action={
+          <ButtonLink href="/inbox" variant="ghost" size="small">
+            Open Inbox
+          </ButtonLink>
+        }
+        padding="none"
+        class={styles.inbox}
+      >
+        <Rows label="Inbox items">
+          {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
+          <For each={first()} keyed={(item) => item.id}>
+            {(item) => <InboxRow item={item()} />}
+          </For>
+        </Rows>
+      </Panel>
     </Show>
   );
 }

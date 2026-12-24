@@ -3,6 +3,7 @@ import { NumberField } from '@kobalte/core/number-field';
 import { createMemo, createSignal, flush, Show } from 'solid-js';
 import { Icon } from './Icon';
 import buttonStyles from './IconButton.module.css';
+import { LabelRow } from './LabelRow';
 import styles from './Stepper.module.css';
 
 /**
@@ -16,6 +17,8 @@ export type StepperFormat = Pick<
 
 export interface StepperProps {
   label: string;
+  /** Help behind an info button beside the label. */
+  hint?: string | undefined;
   description?: string | undefined;
   value: number;
   min: number;
@@ -117,7 +120,9 @@ export function Stepper(props: StepperProps) {
         disabled={props.disabled ?? false}
       >
         <div class={styles.text}>
-          <NumberField.Label class={styles.label}>{props.label}</NumberField.Label>
+          <LabelRow label={props.label} hint={props.hint}>
+            <NumberField.Label class={styles.label}>{props.label}</NumberField.Label>
+          </LabelRow>
           <Show when={props.description}>
             <NumberField.Description class={styles.description}>
               {props.description}

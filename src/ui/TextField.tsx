@@ -1,6 +1,7 @@
 import { TextField as Kobalte } from '@kobalte/core/text-field';
 import type { JSX } from '@solidjs/web';
 import { createUniqueId, Show } from 'solid-js';
+import { LabelRow } from './LabelRow';
 import styles from './TextField.module.css';
 
 export interface TextFieldProps {
@@ -9,6 +10,8 @@ export interface TextFieldProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string | undefined;
+  /** Help behind an info button beside the label. */
+  hint?: string | undefined;
   description?: string | undefined;
   /** Shown below the field and announced; also marks the field invalid. */
   error?: string | undefined;
@@ -82,9 +85,9 @@ export function TextField(props: TextFieldProps) {
       disabled={props.disabled ?? false}
       required={props.required ?? false}
     >
-      <Kobalte.Label class={[styles.label, props.hideLabel && 'visually-hidden']}>
-        {props.label}
-      </Kobalte.Label>
+      <LabelRow label={props.label} hint={props.hint} hidden={props.hideLabel}>
+        <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
+      </LabelRow>
       <div class={styles.field}>
         <Show when={props.multiline} fallback={<Kobalte.Input {...shared()} ref={props.ref} />}>
           <Kobalte.TextArea {...shared()} ref={props.ref} rows={props.rows ?? 3} autoResize />

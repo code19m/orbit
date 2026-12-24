@@ -1,0 +1,45 @@
+/* It fills the height the frame leaves (its main is a flex column), for a bar at the bottom. */
+.columns {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--page-gap);
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--page-gap);
+  min-width: 0;
+}
+
+.aside {
+  display: contents;
+}
+
+/*
+ * The side column stays in view while the main one scrolls, and scrolls on its own when it is
+ * taller than the window. Its padding, taken back by the margin, keeps the panels' shadows
+ * inside what a scrolling box shows.
+ */
+@media (min-width: 64rem) {
+  .columns {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) var(--width-aside);
+    align-items: start;
+  }
+
+  .aside {
+    position: sticky;
+    top: calc(var(--page-gutter) - var(--space-2));
+    display: flex;
+    flex-direction: column;
+    gap: var(--page-gap);
+    max-height: calc(100dvh - 2 * var(--page-gutter) + 2 * var(--space-2));
+    margin: calc(var(--space-2) * -1);
+    padding: var(--space-2);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}

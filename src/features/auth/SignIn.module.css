@@ -11,15 +11,15 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-4);
-  width: min(100%, var(--width-prose-short));
+  width: min(100%, var(--width-panel));
   text-align: center;
   /* No entrance animation: the panel replaces the loading frame at once. A fade from nothing
      would show an empty page in between. */
 }
 
 .logo {
-  width: var(--space-12);
-  height: var(--space-12);
+  width: var(--size-mark);
+  height: var(--size-mark);
 }
 
 .name {
@@ -27,6 +27,46 @@
   font-weight: var(--weight-bold);
   line-height: var(--leading-tight);
   letter-spacing: var(--tracking-display);
+}
+
+/* Three stops on the route line: what the app does, without a paragraph about it. */
+.route {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  margin-block: var(--space-4) var(--space-6);
+}
+
+.stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2-5);
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.stop::before {
+  content: "";
+  z-index: 1;
+  width: var(--size-stop-current);
+  height: var(--size-stop-current);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 var(--space-1) var(--color-accent);
+}
+
+/* The line to the next stop, under both rings. */
+.stop:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: calc((var(--size-stop-current) - var(--space-0-5)) / 2);
+  left: 50%;
+  width: 100%;
+  height: var(--space-0-5);
+  background: var(--color-accent);
 }
 
 .lead {
@@ -53,4 +93,14 @@
 
 .error {
   color: var(--color-danger);
+}
+
+/* With room around it, the panel is a card of its own. */
+@media (min-width: 40rem) {
+  .panel {
+    padding: var(--space-12) var(--space-10) var(--space-10);
+    border-radius: var(--radius-sheet);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
 }

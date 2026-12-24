@@ -30,7 +30,7 @@ export function Chip(props: ChipProps) {
 export interface ChipRowProps {
   /** Accessible name of the group, for example "Topic". */
   label: string;
-  /** Scroll horizontally instead of wrapping (mobile filter rows). */
+  /** On phones, scroll sideways instead of wrapping (a row above other content). */
   scroll?: boolean | undefined;
   children: JSX.Element;
 }

@@ -1,0 +1,21 @@
+/* Square corners and no outline: a tag never looks like a chip, which can be pressed. */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+  min-height: var(--size-tag);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  color: var(--color-ink-2);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.accent {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}

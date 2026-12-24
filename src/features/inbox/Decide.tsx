@@ -1,7 +1,8 @@
 import { createSignal, createUniqueId, For, Show } from 'solid-js';
 import { type ItemKind, type Level, LIMITS } from '~/domain/model';
-import { LEVEL_OPTIONS, levelNote } from '~/features/card';
+import { LEVEL_OPTIONS, levelHint } from '~/features/card';
 import { VoiceTextField } from '~/features/voice';
+import { commandKey } from '~/platform';
 import {
   BottomBar,
   Button,
@@ -50,7 +51,7 @@ export function DecideChoices(props: DecideChoicesProps) {
         options={LEVEL_OPTIONS}
         value={props.level}
         onChange={(level) => props.onLevel(level)}
-        description={levelNote(props.kind, props.level)}
+        hint={levelHint(props.kind)}
       />
       <div class={styles.topics}>
         <p class={styles.label} aria-hidden="true">
@@ -159,6 +160,7 @@ export function ActionBar(props: ActionBarProps) {
           busy={props.approving}
           disabled={!props.canApprove && !props.approving}
           aria-describedby={props.hint ? hintId : undefined}
+          shortcut={`${commandKey()} ↵`}
           onClick={() => props.onApprove()}
         >
           Approve

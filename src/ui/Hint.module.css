@@ -1,0 +1,57 @@
+/* A 28 px circle on a line of text, with a 44 px hit area through an invisible extension. */
+.trigger {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: calc(var(--size-tag) + var(--space-1));
+  height: calc(var(--size-tag) + var(--space-1));
+  margin: calc(var(--space-1) * -1) 0;
+  border-radius: var(--radius-full);
+  color: var(--color-ink-3);
+  transition:
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
+}
+
+.trigger::before {
+  content: "";
+  position: absolute;
+  inset: calc((var(--size-tag) + var(--space-1) - var(--size-touch)) / 2);
+}
+
+@media (hover: hover) {
+  .trigger:hover {
+    background: var(--color-surface-2);
+    color: var(--color-ink);
+  }
+}
+
+.trigger[data-expanded] {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+}
+
+/* Navy, like a toast: a short message over the page that goes away by itself. */
+.bubble {
+  z-index: var(--layer-overlay);
+  max-width: min(var(--width-hint), calc(100vw - 2 * var(--space-4)));
+  padding: var(--space-2-5) var(--space-3-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-shell);
+  color: var(--color-on-shell);
+  box-shadow: var(--shadow-raised);
+  font-size: var(--text-small);
+  text-wrap: pretty;
+  transform-origin: var(--kb-popover-content-transform-origin);
+  outline: none;
+  /* Kobalte 2 removes it at once on close, so only opening animates. */
+  animation: hint-in var(--duration-fast) var(--ease-smooth-out);
+}
+
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--scale-medium));
+  }
+}

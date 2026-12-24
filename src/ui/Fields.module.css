@@ -1,0 +1,15 @@
+.fields {
+  /* The controls inside read these: a setting's name is body text, not a small label. */
+  --label-size: var(--text-body);
+  --label-weight: var(--weight-medium);
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fields > * + * {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  box-shadow: inset 0 var(--border-width) 0 var(--color-border);
+}

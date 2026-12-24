@@ -30,10 +30,19 @@ import type { Item, Topic } from '~/data/schemas';
 import { blankCard, type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { tidyTopicName, topicKey } from '~/domain/topics';
-import { type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
+import { CardPanel, type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { ButtonLink, Chip, EmptyState, type MenuItem, Skeleton, Surface, showToast } from '~/ui';
+import {
+  ButtonLink,
+  Chip,
+  Columns,
+  EmptyState,
+  type MenuItem,
+  Skeleton,
+  Surface,
+  showToast,
+} from '~/ui';
 import { AskSection } from './Ask';
 import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { createConversation } from './conversation';
@@ -53,7 +62,7 @@ const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
 const PICK_FIRST = 'Choose the kind of card first.';
 const CHANGING = 'The AI is changing the card.';
-const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve.';
+const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve this card.';
 const RELATED_FAILED = 'Could not add the related words to your Inbox.';
 const relatedAdded = (count: number) =>
   `Added ${count} related ${count === 1 ? 'word' : 'words'} to your Inbox.`;
@@ -681,7 +690,32 @@ function ItemScreen(props: { id: string }) {
         </Match>
         <Match when={shown()}>
           {(item) => (
-            <>
+            <Columns
+              aside={
+                <div class={styles.decide}>
+                  <Show when={card()}>
+                    {(shownCard) => (
+                      <DecideChoices
+                        kind={shownCard().kind}
+                        level={level()}
+                        onLevel={setLevelChoice}
+                        topics={topicChoices()}
+                        selected={selected()}
+                        onToggleTopic={toggleTopic}
+                        onNewTopic={addTopic}
+                      />
+                    )}
+                  </Show>
+                  <ActionBar
+                    menu={menu()}
+                    approving={working() === 'approve'}
+                    canApprove={approvable() && working() === null}
+                    hint={hint()}
+                    onApprove={() => void approve()}
+                  />
+                </div>
+              }
+            >
               <CaptureSection
                 item={item()}
                 editing={editing()}
@@ -746,27 +780,7 @@ function ItemScreen(props: { id: string }) {
                   online={app.online()}
                 />
               </Show>
-              <Show when={card()}>
-                {(shownCard) => (
-                  <DecideChoices
-                    kind={shownCard().kind}
-                    level={level()}
-                    onLevel={setLevelChoice}
-                    topics={topicChoices()}
-                    selected={selected()}
-                    onToggleTopic={toggleTopic}
-                    onNewTopic={addTopic}
-                  />
-                )}
-              </Show>
-              <ActionBar
-                menu={menu()}
-                approving={working() === 'approve'}
-                canApprove={approvable() && working() === null}
-                hint={hint()}
-                onApprove={() => void approve()}
-              />
-            </>
+            </Columns>
           )}
         </Match>
       </Switch>
@@ -809,20 +823,32 @@ function Gone(props: { title: string }) {
   );
 }
 
-/** The screen while the Inbox loads. */
+/** The screen while the Inbox loads: the capture, the card, and the panel beside it. */
 function ItemSkeleton() {
   return (
     <div class={styles.page} aria-busy="true">
       <span class="visually-hidden" role="status">
         Loading
       </span>
-      <div class={styles.skeleton}>
-        <Skeleton width="25%" height="var(--text-small)" />
-        <Skeleton width="70%" height="var(--text-lead)" />
-      </div>
-      <Surface class={styles.card}>
-        <CardSkeleton />
-      </Surface>
+      <Columns
+        aside={
+          <Surface>
+            <div class={styles.skeleton}>
+              <Skeleton width="30%" />
+              <Skeleton height="var(--size-control)" />
+              <Skeleton height="var(--size-button)" class={styles.gapAbove} />
+            </div>
+          </Surface>
+        }
+      >
+        <div class={styles.skeleton}>
+          <Skeleton width="25%" height="var(--text-small)" />
+          <Skeleton width="60%" height="var(--text-lead)" />
+        </div>
+        <CardPanel>
+          <CardSkeleton />
+        </CardPanel>
+      </Columns>
     </div>
   );
 }

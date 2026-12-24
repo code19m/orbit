@@ -5,9 +5,9 @@
 }
 
 .label {
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
   color: var(--color-ink);
+  font-size: var(--label-size, var(--text-small));
+  font-weight: var(--label-weight, var(--weight-semibold));
 }
 
 .track {
@@ -104,4 +104,32 @@
 .description {
   font-size: var(--text-meta);
   color: var(--color-ink-2);
+}
+
+/*
+ * In a wide group of fields (Fields), the control stands at the end of the label's line, as wide
+ * as its options need: every segment takes the width of the longest one.
+ */
+@container (width >= 32rem) {
+  .root {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-6);
+  }
+
+  .track {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+  }
+
+  .itemLabel {
+    padding-inline: var(--space-4);
+  }
+
+  .description {
+    flex-basis: 100%;
+  }
 }

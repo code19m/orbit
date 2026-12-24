@@ -75,7 +75,8 @@ export function CaptureSection(props: CaptureSectionProps) {
             <Show when={props.item.context.source}>
               {(source) => (
                 <p class={styles.source}>
-                  Source: <Source value={source()} />
+                  <span class="visually-hidden">Source: </span>
+                  <Source value={source()} />
                 </p>
               )}
             </Show>

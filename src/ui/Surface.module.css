@@ -1,5 +1,5 @@
 .surface {
-  padding: var(--space-4);
+  padding: var(--panel-padding);
   border-radius: var(--radius-xl);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
@@ -8,54 +8,6 @@
 .flush {
   padding: 0;
   overflow: hidden;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3-5);
-  width: 100%;
-  min-height: calc(var(--size-button) + var(--space-2));
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
-  color: var(--color-ink);
-  text-align: start;
-  text-decoration: none;
-  transition: background-color var(--duration-quick) var(--ease-smooth-out);
-}
-
-.row + .row {
-  box-shadow: inset 0 var(--border-width) 0 var(--color-border);
-}
-
-/* Only where a pointer hovers: on a touch screen a tapped row would stay grey (DESIGN.md). */
-@media (hover: hover) {
-  .row:hover {
-    background: var(--color-surface-2);
-  }
-}
-
-.row:focus-visible {
-  outline-offset: calc(var(--focus-width) * -1);
-}
-
-.rowIcon {
-  color: var(--color-ink-2);
-}
-
-.rowLabel {
-  flex: 1;
-  min-width: 0;
-  font-weight: var(--weight-medium);
-}
-
-.rowDetail {
-  font-size: var(--text-small);
-  color: var(--color-ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.rowChevron {
-  color: var(--color-ink-3);
 }
 
 .badge {

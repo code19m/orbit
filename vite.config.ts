@@ -56,11 +56,13 @@ export default defineConfig({
         display: 'standalone',
         background_color: BG_LIGHT,
         theme_color: SHELL_LIGHT,
+        // Chrome keeps the icon of an installed app until its address changes, so a new mark
+        // gets new file names (scripts/generate-icons.mjs).
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icon-planet-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icon-planet-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           {
-            src: '/icon-maskable-512.png',
+            src: '/icon-planet-maskable-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

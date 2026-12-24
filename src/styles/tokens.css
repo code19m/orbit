@@ -43,8 +43,8 @@
   --color-highlight: light-dark(rgb(214 226 238 / 0.7), rgb(51 70 90 / 0.9));
   /* The app icon's own colours, the same in both themes (public/favicon.svg mirrors them). */
   --color-brand: #0e2a47;
-  --color-brand-orbit: #b8c9da;
-  --color-brand-moon: #ffffff;
+  --color-brand-planet: #ffbe45;
+  --color-brand-ring: #ffffff;
 
   --shadow-card:
     0 0 0 1px light-dark(rgb(15 28 43 / 0.05), rgb(255 255 255 / 0.05)),

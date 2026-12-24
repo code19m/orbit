@@ -218,9 +218,10 @@
   text-decoration: none;
 }
 
+/* The planet is centred over the icons below it; its ring reaches out on both sides. */
 .logo {
-  width: var(--space-8);
-  height: var(--space-8);
+  width: var(--space-10);
+  height: var(--space-10);
 }
 
 /* A quiet Capture button on the navy shell; the page keeps the one primary action. */
@@ -494,8 +495,8 @@
 
   .brand {
     justify-content: flex-start;
-    gap: var(--space-3);
-    padding-inline: var(--space-2);
+    gap: var(--space-2-5);
+    padding-inline: var(--space-0-5);
   }
 
   .sideCapture {

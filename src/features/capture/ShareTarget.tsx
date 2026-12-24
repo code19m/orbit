@@ -33,7 +33,7 @@ const TITLES: Readonly<Record<View['status'], string>> = {
   undone: 'Removed from your Inbox.',
   empty: 'There was nothing to save in what you shared.',
 };
-const SAVED_HERE = 'Saved on this device until you are back online.';
+const SAVED_HERE = 'Saved on this device.';
 
 const ICONS: Readonly<Record<View['status'], IconName>> = {
   arriving: 'inbox',

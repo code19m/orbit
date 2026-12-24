@@ -521,7 +521,10 @@
 .focus .banners:not(:empty) {
   padding-top: var(--safe-top);
 
+  /* As wide as the card under it. */
   @media (min-width: 40rem) {
+    grid-template-columns: minmax(0, var(--width-stage));
+    justify-content: center;
     max-width: none;
     padding: calc(var(--space-4) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right)) 0
       calc(var(--page-gutter) + var(--safe-left));

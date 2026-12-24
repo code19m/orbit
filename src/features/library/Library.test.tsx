@@ -1089,8 +1089,8 @@ describe('Library: without a connection', () => {
     // The only match is older than the rows this device has.
     await userEvent.clear(field);
     await userEvent.type(field, 'w35');
-    expect(await findShown(REST)).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe(REST);
+    expect(await findShown('Nothing matches on this device.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(`Nothing matches on this device. ${REST}`);
     expect(screen.queryByText('Nothing matches.')).toBeNull();
 
     reconnect();

@@ -405,7 +405,7 @@ describe('Today: quick capture', () => {
 
     await user.type(await findField(), 'take for granted{Enter}');
     expect(save).toHaveBeenCalledWith({ kind: 'capture', itemId: 'item-1', capture });
-    expect(screen.getByText('Saved on this device until you are back online.')).toBeTruthy();
+    expect(screen.getByText('Saved on this device.')).toBeTruthy();
   });
 
   it('saves nothing from an empty field', async () => {

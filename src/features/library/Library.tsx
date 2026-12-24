@@ -55,6 +55,7 @@ import {
 import styles from './Library.module.css';
 
 const NOTHING_MATCHES = 'Nothing matches.';
+const NOTHING_HERE = 'Nothing matches on this device.';
 const EMPTY = 'Your Library is empty.';
 const NO_ACTIVE = 'No active items.';
 const REST = 'The rest of the Library needs a connection.';
@@ -489,7 +490,9 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
             {NOTHING_MATCHES}
           </Show>
         </Show>
-        <Show when={visible().length === 0 && short() && !loading()}>{REST}</Show>
+        <Show when={visible().length === 0 && short() && !loading()}>
+          {NOTHING_HERE} {REST}
+        </Show>
       </p>
       <Switch>
         <Match when={visible().length === 0 && !short()}>
@@ -513,7 +516,9 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
           </Show>
         </Match>
         <Match when={visible().length === 0 && !loading()}>
-          <EmptyState icon="wifi-off" title={REST} />
+          <EmptyState icon="wifi-off" title={NOTHING_HERE}>
+            {REST}
+          </EmptyState>
         </Match>
         <Match when={true}>
           <div class={styles.results} aria-busy={loading() ? 'true' : undefined}>

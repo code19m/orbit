@@ -173,7 +173,7 @@ describe('ShareTarget', () => {
     arrive(SHARED);
     const { setOnline } = open({ online: false });
 
-    expect(await screen.findByText('Saved on this device until you are back online.')).toBeTruthy();
+    expect(await screen.findByText('Saved on this device.')).toBeTruthy();
     expect(save.mock.calls).toEqual([[SAVE]]);
 
     setOnline(true);

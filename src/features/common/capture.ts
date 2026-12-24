@@ -3,7 +3,7 @@ import type { AppServices } from '~/features/context';
 import { showToast } from '~/ui';
 
 const SAVED = 'Saved. The AI is drafting the card.';
-const SAVED_HERE = 'Saved on this device until you are back online.';
+const SAVED_HERE = 'Saved on this device.';
 
 /** Saves a capture in the background and says so, with Undo. */
 export function saveCapture(app: AppServices, capture: Capture): void {

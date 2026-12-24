@@ -159,7 +159,7 @@ describe('CaptureSheet: one item', () => {
 
     await user.click(saveButton());
     expect(save).toHaveBeenCalledTimes(1);
-    expect(screen.getByText('Saved on this device until you are back online.')).toBeTruthy();
+    expect(screen.getByText('Saved on this device.')).toBeTruthy();
   });
 });
 

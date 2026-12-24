@@ -1,26 +1,37 @@
 import { createEffect } from 'solid-js';
+import { isUnavailable } from '~/data/errors';
 import { live } from '~/data/live';
-import { moveToTopicList, oldTopicsStream } from '~/data/topics';
+import { hasWordWithoutTopic, moveToTopicList, oldTopicsStream } from '~/data/topics';
 import type { AppServices } from '~/features/context';
 
 /**
- * Moves the topics that earlier versions stored to the learner's one list (ADR 0019), in the
- * background, when the app starts and finds some. The learner waits for nothing: every screen
- * shows only topics on the list. A move that stopped, such as without a connection, starts
- * again when the connection returns or at the next start, and finishes.
+ * Moves what earlier versions of the app stored to the learner's one list of topics (ADR 0019),
+ * in the background, once per start of the app: a move reads the whole library. The learner
+ * waits for nothing, as every screen shows only topics on the list. A move that stopped, such
+ * as without a connection, starts again when the connection returns or at the next start, and
+ * finishes.
  */
 export function startTopicCleanUp(app: AppServices): void {
   const { store } = app;
-  const found = live(() => oldTopicsStream(store));
+  const oldTopics = live(() => oldTopicsStream(store));
   let running = false;
+  let done = false;
+
+  const cleanUp = async (found: boolean) => {
+    if (found || (await hasWordWithoutTopic(store))) await moveToTopicList(store, app.now());
+    done = true;
+  };
 
   createEffect(
-    () => found() && app.online(),
-    (needed) => {
-      if (!needed || running) return;
+    () => ({ found: oldTopics(), online: app.online() }),
+    ({ found, online }) => {
+      if (!online || running || done) return;
       running = true;
-      moveToTopicList(store, app.now())
-        .catch((error) => console.error('Could not move the topics to the list.', error))
+      cleanUp(found)
+        .catch((error: unknown) => {
+          // Without a connection it is expected to stop. Every other failure is reported.
+          if (!isUnavailable(error)) console.error('Orbit:', error);
+        })
         .finally(() => {
           running = false;
         });

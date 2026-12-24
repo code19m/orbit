@@ -5,6 +5,7 @@ import {
   addTopic,
   countTopicItems,
   deleteTopic,
+  hasWordWithoutTopic,
   moveToTopicList,
   oldTopicsStream,
   renameTopic,
@@ -190,6 +191,31 @@ describe('the move from topics of earlier versions', () => {
     expect(await found()).toBe(false);
     await seed({ [`topics/${OLD}`]: topic() });
     expect(await found()).toBe(true);
+  });
+
+  it('finds a word that an earlier version approved without a topic, and nothing else', async () => {
+    await seed({
+      [`topics/${ENGLISH.id}`]: topic(),
+      ...tagged('word', 'vocab', [ENGLISH.id]),
+      // A question can have no topic, and so can what was never approved.
+      ...tagged('question', 'question', []),
+      'items/waiting': inboxItem({ siblingKey: 'waiting', kind: 'vocab' }),
+      'items/discarded': inboxItem({
+        siblingKey: 'discarded',
+        kind: 'vocab',
+        status: 'archived',
+        archivedAt: NOW,
+      }),
+    });
+    expect(await hasWordWithoutTopic(store())).toBe(false);
+
+    for (const kind of ['vocab', 'grammar']) {
+      await seed(tagged('late', kind, []));
+      expect(await hasWordWithoutTopic(store()), kind).toBe(true);
+      await moveToTopicList(store(), NOW);
+      expect(await stored('items/late', 'topicIds'), kind).toEqual([ENGLISH.id]);
+      expect(await hasWordWithoutTopic(store()), kind).toBe(false);
+    }
   });
 
   it('gives words and grammar English alone, and takes the old topics off everything else', async () => {

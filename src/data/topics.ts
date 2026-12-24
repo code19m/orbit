@@ -7,6 +7,7 @@ import {
   doc,
   getCountFromServer,
   getDocsFromServer,
+  limit,
   orderBy,
   type QuerySnapshot,
   query,
@@ -19,7 +20,14 @@ import {
 } from 'firebase/firestore';
 import { LIMITS } from '~/domain/model';
 import { cutText } from '~/domain/text';
-import { ENGLISH, isListedTopic, listedTopicId, tidyTopicName, topicKey } from '~/domain/topics';
+import {
+  ENGLISH,
+  ENGLISH_KINDS,
+  isListedTopic,
+  listedTopicId,
+  tidyTopicName,
+  topicKey,
+} from '~/domain/topics';
 import { writeInBatches } from './batch';
 import { parseDocs, type Source, snapshotStream } from './live';
 import { parseTopic, type Topic } from './schemas';
@@ -195,13 +203,30 @@ export async function deleteTopic(
 /**
  * True while topics from before the list are stored, so {@link moveToTopicList} has work to
  * do: at the first start, and after an earlier version of the app, still open on another
- * device, made a topic. It follows the same query as {@link topicsStream}, which costs no reads.
+ * device, made a topic. It follows the same query as {@link topicsStream}, so it reads nothing
+ * more.
  */
 export function oldTopicsStream(store: UserStore): Source<boolean> {
   return snapshotStream(byName(store), ({ docs }) => {
     const ids = docs.map((topic) => topic.id);
     return !ids.includes(ENGLISH.id) || !ids.every(isListedTopic);
   });
+}
+
+/**
+ * True when an approved word or grammar rule has no topic. The move leaves none, but an earlier
+ * version of the app, still open on another device, can approve one later, and that makes no
+ * topic that {@link oldTopicsStream} would show. Reads one item at most.
+ */
+export async function hasWordWithoutTopic(store: UserStore): Promise<boolean> {
+  const words = query(
+    itemsRef(store),
+    where('status', '==', 'active'),
+    where('kind', 'in', ENGLISH_KINDS),
+    where('topicIds', '==', []),
+    limit(1),
+  );
+  return !(await getDocsFromServer(words)).empty;
 }
 
 /** One change of a stored item or card. */
@@ -221,7 +246,7 @@ function toList(doc: DocumentSnapshot, oldEnglish: ReadonlySet<unknown>): Change
   const kind: unknown = doc.get('kind');
   // A capture gets its topic when it is approved. A card has no such field: its item was.
   const approved = doc.get('approvedAt') !== null;
-  if (approved && (kind === 'vocab' || kind === 'grammar')) {
+  if (approved && ENGLISH_KINDS.some((english) => english === kind)) {
     if (ids.length === 1 && ids[0] === ENGLISH.id) return [];
     return [{ ref: doc.ref, data: { topicIds: [ENGLISH.id] } }];
   }

@@ -243,8 +243,9 @@ function TopicList(props: { saver: Saver }) {
 function AddTopic(props: { saver: Saver }) {
   const app = useApp();
   const [name, setName] = createSignal('');
-  /** Why the name was refused. */
-  const [refused, setRefused] = createSignal<string | undefined>(undefined);
+  // The learner tried to add this name and it was refused. Why is worked out from the list as
+  // it is now, so the message goes when its reason does, such as a topic they delete for it.
+  const [refused, setRefused] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   // Read by the handler: the signal shows a new value only after the next flush.
   let inFlight = false;
@@ -262,7 +263,7 @@ function AddTopic(props: { saver: Saver }) {
     if (inFlight || blank() || !app.online()) return;
     const typed = name();
     const problem = refusal(typed);
-    setRefused(problem);
+    setRefused(problem !== undefined);
     // Add turns disabled once the field is empty, which drops its focus.
     field?.focus();
     if (problem !== undefined) return;
@@ -290,9 +291,9 @@ function AddTopic(props: { saver: Saver }) {
         value={name()}
         onChange={(value) => {
           setName(value);
-          setRefused(undefined);
+          setRefused(false);
         }}
-        error={refused()}
+        error={refused() ? refusal(name()) : undefined}
         ref={(node) => {
           field = node;
         }}

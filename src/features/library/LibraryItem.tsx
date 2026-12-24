@@ -120,12 +120,17 @@ function ItemScreen(props: { id: string }) {
       </p>
       <Switch>
         <Match when={item() === null}>
-          <Elsewhere title={GONE} href="/library" icon="arrow-left">
+          <Elsewhere about="library" title={GONE} href="/library" icon="arrow-left">
             Back to Library
           </Elsewhere>
         </Match>
         <Match when={item()?.status === 'inbox'}>
-          <Elsewhere title={IN_INBOX} href={`/inbox/${encodeURIComponent(props.id)}`} icon="inbox">
+          <Elsewhere
+            about="inbox"
+            title={IN_INBOX}
+            href={`/inbox/${encodeURIComponent(props.id)}`}
+            icon="inbox"
+          >
             Open in Inbox
           </Elsewhere>
         </Match>
@@ -139,9 +144,16 @@ function ItemScreen(props: { id: string }) {
 }
 
 /** The item is not here to show: say where it is, and lead there. */
-function Elsewhere(props: { title: string; href: string; icon: IconName; children: string }) {
+function Elsewhere(props: {
+  about: IconName;
+  title: string;
+  href: string;
+  icon: IconName;
+  children: string;
+}) {
   return (
     <EmptyState
+      icon={props.about}
       title={props.title}
       action={
         <ButtonLink
@@ -380,12 +392,13 @@ function Approved(props: { item: Item }) {
         <Show
           when={active.value() || active.saving()}
           fallback={
-            <EmptyState title={UNREADABLE}>
+            <EmptyState icon="alert" title={UNREADABLE}>
               It is archived, so its cards are not in practice.
             </EmptyState>
           }
         >
           <EmptyState
+            icon="alert"
             title={UNREADABLE}
             action={
               <div class={[styles.actions, styles.centered]}>

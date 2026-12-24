@@ -12,8 +12,20 @@
   min-height: var(--size-chip);
 }
 
+/* The kind gives way before the button beside it: on the narrowest phones first its icon. */
+.kind {
+  flex-shrink: 1;
+}
+
+@media (width < 22.5rem) {
+  .kind > svg {
+    display: none;
+  }
+}
+
 .actions {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
   /* The ghost button's words, not its padding, end where the card's text ends. */

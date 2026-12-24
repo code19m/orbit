@@ -24,7 +24,7 @@ test('quick capture saves, stays in the field, and Undo takes it back', async ({
   // The fake AI drafts the card in the background; Today shows it and the navigation counts it.
   const inbox = page.getByRole('region', { name: 'Inbox' });
   await expect(inbox.getByText('1 ready')).toBeVisible();
-  await expect(inbox.getByRole('listitem')).toHaveText([/serendipity.*Ready$/s]);
+  await expect(inbox.getByRole('listitem')).toHaveText([/serendipity \(uz\)/]);
   await expectAccessible(page);
   await expect(
     navigation(page).getByRole('link', { name: '1 card ready to check Inbox' }),

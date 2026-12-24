@@ -46,7 +46,9 @@
   }
 }
 
+/* The ring is inside the row, and round, so the panel's corners do not cut it. */
 .link:focus-visible {
+  border-radius: var(--radius-xl);
   outline-offset: calc(var(--focus-width) * -1);
 }
 

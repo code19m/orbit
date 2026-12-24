@@ -22,9 +22,19 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding-block: var(--space-3);
+  /* As wide as the page, so the card passes under it whole, with its shadow. */
+  margin-inline: calc(var(--page-gutter) * -1);
+  padding: var(--space-3) var(--page-gutter);
   background: var(--color-bg);
   box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
+}
+
+/* Beside another column: only as far as the card's shadow. */
+@media (min-width: 64rem) {
+  .bar {
+    margin-inline: calc(var(--space-2) * -1);
+    padding-inline: var(--space-2);
+  }
 }
 
 .barActions {
@@ -45,8 +55,8 @@
  */
 :global(html):has(.bar) {
   --bar-height: calc(var(--space-3) * 2 + var(--size-button));
-  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
-    calc(var(--nav-bottom) + var(--bar-height));
+  scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+    calc(var(--nav-bottom) + var(--bar-height) + var(--space-2));
 }
 
 :global(html):has(.bar .hint) {
@@ -58,13 +68,6 @@
     var(--text-meta) *
     var(--leading-body)
   );
-}
-
-/* From 40 rem the header is in the page: only the bar covers an edge. */
-@media (min-width: 40rem) {
-  :global(html):has(.bar) {
-    scroll-padding-top: 0;
-  }
 }
 
 .captured {

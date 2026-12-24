@@ -600,6 +600,7 @@ function EmptyLibrary(props: { onShowArchived: () => void }) {
         fallback={<NoCards empty={archived().read === 0} />}
       >
         <EmptyState
+          icon="library"
           title={NO_ACTIVE}
           action={
             <Button variant="secondary" onClick={() => props.onShowArchived()}>
@@ -618,8 +619,16 @@ function NoCards(props: { empty: boolean }) {
   const text = 'Approved cards appear here.';
   return (
     <div class={props.empty ? styles.empty : undefined}>
-      <Show when={app.inbox().length > 0} fallback={<EmptyState title={EMPTY}>{text}</EmptyState>}>
+      <Show
+        when={app.inbox().length > 0}
+        fallback={
+          <EmptyState icon="library" title={EMPTY}>
+            {text}
+          </EmptyState>
+        }
+      >
         <EmptyState
+          icon="library"
           title={EMPTY}
           action={
             <ButtonLink href="/inbox" variant="secondary" icon="inbox">

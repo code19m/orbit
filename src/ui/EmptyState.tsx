@@ -1,12 +1,11 @@
 import { Dynamic, type JSX } from '@solidjs/web';
-import { Show } from 'solid-js';
 import styles from './EmptyState.module.css';
 import type { IconName } from './Icon';
 import { Tile } from './Tile';
 
 export interface EmptyStateProps {
   /** What the screen is about, above the title. */
-  icon?: IconName | undefined;
+  icon: IconName;
   title: string;
   /**
    * Make the title the page's heading, when the empty state is all the page shows and nothing
@@ -21,7 +20,7 @@ export interface EmptyStateProps {
 export function EmptyState(props: EmptyStateProps) {
   return (
     <div class={styles.empty}>
-      <Show when={props.icon}>{(name) => <Tile icon={name()} class={styles.icon} />}</Show>
+      <Tile icon={props.icon} class={styles.icon} />
       <Dynamic component={props.heading ? 'h1' : 'p'} class={styles.title}>
         {props.title}
       </Dynamic>

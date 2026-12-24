@@ -89,11 +89,17 @@ function WritingStatus() {
   );
 }
 
+export interface InboxRowProps {
+  item: Item;
+  /** Leave out the Ready tag, where a count beside the list says how many are ready. */
+  untagged?: boolean | undefined;
+}
+
 /**
  * One captured item: what it is, its text, and what its draft says or how it goes. Used by the
  * list, and by Today for the first few items.
  */
-export function InboxRow(props: { item: Item }) {
+export function InboxRow(props: InboxRowProps) {
   const app = useApp();
   const textId = createUniqueId();
   const view = createMemo(() => draftView(props.item, app.clock()));
@@ -109,7 +115,7 @@ export function InboxRow(props: { item: Item }) {
       titleId={textId}
       description={<Status view={view()} />}
       values={
-        <Show when={view().state === 'ready'}>
+        <Show when={view().state === 'ready' && !props.untagged}>
           {/* In a narrow list, the tile's accent and the card's words under the title say it. */}
           <RowValue secondary>
             <Tag tone="accent">Ready</Tag>

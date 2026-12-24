@@ -159,6 +159,16 @@
   outline-offset: calc(var(--focus-width) * -1);
 }
 
+/*
+ * Focus Not Obscured (WCAG 2.4.11, technique C43): a control scrolled into view for focus stops
+ * clear of the header and the tab bar, with room for its ring. A screen with an action bar of
+ * its own adds that bar, so this rule gives way (:where).
+ */
+:global(html):where(:has(.tabbar)) {
+  scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+    calc(var(--nav-bottom) + var(--space-2));
+}
+
 /* The icon sits in a pill that fills when its tab is the current one. */
 .linkIcon {
   position: relative;

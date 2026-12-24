@@ -68,10 +68,9 @@
   letter-spacing: var(--tracking-tight);
 }
 
-.next {
-  max-width: var(--width-reading);
-  margin-top: var(--space-1);
-  color: var(--color-ink-2);
+/* A new learner: the message takes the panel, in the middle of it. */
+.first {
+  flex: 1;
 }
 
 .captureForm {

@@ -24,6 +24,7 @@ import {
   ButtonLink,
   Chip,
   ChipRow,
+  EmptyState,
   Hint,
   Panel,
   Rows,
@@ -175,9 +176,10 @@ function NoCards(props: { inTopic: boolean; newCardsOff: boolean }) {
         <p class={styles.title}>No cards in this topic yet.</p>
       </Match>
       <Match when={true}>
-        <div>
-          <p class={styles.title}>No cards yet.</p>
-          <p class={styles.next}>Capture something to learn, then approve its card in the Inbox.</p>
+        <div class={styles.first}>
+          <EmptyState icon="library" title="No cards yet.">
+            Capture something to learn, then approve its card in the Inbox.
+          </EmptyState>
         </div>
       </Match>
     </Switch>
@@ -289,7 +291,7 @@ function InboxPanel() {
         <Rows label="Inbox items">
           {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
           <For each={first()} keyed={(item) => item.id}>
-            {(item) => <InboxRow item={item()} />}
+            {(item) => <InboxRow item={item()} untagged />}
           </For>
         </Rows>
       </Panel>

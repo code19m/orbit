@@ -195,13 +195,15 @@
    * The page grid (DESIGN.md, Layout). Phones first; wider screens change these values below,
    * so a screen uses one set of names at every size.
    *
-   * --nav-bottom is how much of the window's bottom edge the navigation takes, with the safe
-   * area. What sticks to the bottom (a bar of actions, a toast) stands on it.
+   * --nav-top and --nav-bottom are how much of the window's top and bottom edges the navigation
+   * takes, with the safe areas. What sticks to the bottom (a bar of actions, a toast) stands on
+   * it, and a control scrolled into view for focus stops clear of both.
    */
   --page-gutter: var(--space-4);
   --page-gap: var(--space-4);
   --panel-padding: var(--space-4);
   --width-aside: 20rem;
+  --nav-top: calc(var(--size-header) + var(--safe-top));
   --nav-bottom: calc(var(--size-tabbar) + var(--safe-bottom));
 }
 
@@ -211,6 +213,7 @@
     --page-gutter: var(--space-6);
     --page-gap: var(--space-5);
     --panel-padding: var(--space-5);
+    --nav-top: var(--safe-top);
     --nav-bottom: var(--safe-bottom);
   }
 }

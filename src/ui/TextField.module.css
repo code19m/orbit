@@ -56,6 +56,10 @@
   color: var(--color-ink-3);
 }
 
+.control:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 .trailing {
   display: flex;
   align-items: center;

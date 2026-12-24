@@ -803,6 +803,7 @@ interface OwnCard {
 function Gone(props: { title: string }) {
   return (
     <EmptyState
+      icon="inbox"
       title={props.title}
       action={
         <ButtonLink

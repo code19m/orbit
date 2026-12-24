@@ -10,7 +10,7 @@ export default function SetupNeeded(props: { missing: readonly string[] }) {
   return (
     <main class={styles.page}>
       <h1 class="visually-hidden">Orbit setup</h1>
-      <EmptyState title="Orbit is not set up yet.">
+      <EmptyState icon="settings" title="Orbit is not set up yet.">
         Add these values to .env.local, as .env.example explains, then build again.
       </EmptyState>
       <ul class={styles.list}>

@@ -187,7 +187,9 @@
   z-index: var(--layer-sticky);
   display: grid;
   gap: var(--space-2);
-  padding-block: var(--space-3);
+  /* As wide as the page, so the card passes under it whole, with its shadow. */
+  margin-inline: calc(var(--page-gutter) * -1);
+  padding: var(--space-3) var(--page-gutter);
   border-top: var(--border-width) solid transparent;
   background: var(--color-bg);
   box-shadow: 0 var(--safe-bottom) 0 var(--color-bg);

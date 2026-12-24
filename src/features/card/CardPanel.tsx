@@ -23,7 +23,11 @@ export function CardPanel(props: CardPanelProps) {
       <div class={styles.head}>
         {props.title}
         <Show when={props.kind}>
-          {(kind) => <Tag icon={KIND_ICONS[kind()]}>{KIND_LABELS[kind()]}</Tag>}
+          {(kind) => (
+            <Tag icon={KIND_ICONS[kind()]} class={styles.kind}>
+              {KIND_LABELS[kind()]}
+            </Tag>
+          )}
         </Show>
         <div class={styles.actions}>{props.actions}</div>
       </div>

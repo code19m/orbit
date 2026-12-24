@@ -57,7 +57,7 @@ describe('SignIn', () => {
     renderTest(() => <SignIn signIn={async () => {}} online={online} />);
 
     expect((button() as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('No connection. Signing in needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Signing in needs a connection.')).toBeTruthy();
 
     setOnline(true);
     await vi.waitFor(() => expect((button() as HTMLButtonElement).disabled).toBe(false));

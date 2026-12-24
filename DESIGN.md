@@ -341,7 +341,9 @@ A dropdown of actions from an icon button. Destructive items are red; put them l
 
 ### Toast
 
-One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. Their region is named "Notifications". 4 s, or 6 s with an action. At most two at once. They rise in and leave at once.
+One short sentence at the bottom (above the tab bar on phones), with at most one action, usually Undo. Toasts announce politely (`aria-live="polite"`) and never take focus. Their region is named "Notifications". 4 s, or 6 s with an action. At most two at once: a third takes the place of the oldest, so toasts never queue. They rise in and leave at once.
+
+Nothing pauses a toast. Moving over it, touching it, or coming back to the page starts its time again. When the time is up it leaves, unless the keyboard's focus is on it.
 
 A toast never covers a screen's bottom bar, and keeps 12 px from it: when the screen has one that comes within 12 px of the toasts' usual place, toasts sit 12 px above it, on phones and laptops. A bar that ends higher, such as Practice's actions under a short card on a laptop, leaves the toasts there: lifted above it, they would cover the card. They move up at once when a bar comes or grows, so they never pass over it, and glide down (250 ms, `--ease-smooth-out`) when a bar goes or gets shorter. When toasts that stood above such a higher bar no longer reach it, as when one of two goes, they move back below it at once, for the same reason. When scrolling or the page's layout moves the bar, as when it rises off its edge at the end of the page, they follow it at once. With reduced motion they always move at once. The lift is a `translate` above the usual place, so the move needs no layout.
 
@@ -349,9 +351,11 @@ A toast never covers a screen's bottom bar, and keeps 12 px from it: when the sc
 
 The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. There it is as wide as the page, so a card passes under it whole, with its shadow, and its buttons line up with the card's edges. When it ends the page, it takes the free space under the content (`--page-end`) as well, so its buttons do not move at the end of a scroll. Where there is room, the actions go to the card instead: from tablets up Practice puts them right under it, at most 32 rem wide, and from 64 rem Approve stands in the panel beside it. While a sticky bar sits at its sticky edge, with content scrolling under it, it has `data-stuck`: Practice and the Library's **Save** show the bar's hairline only then, as right under the card nothing scrolls under it. It tells the toasts how high it reaches, so they show above it when it reaches their place (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
 
+The next actions often stand where the last ones did: Approve on the next card, the grades after **Show answer**. So actions that come into a bar take no click for 400 ms (`--duration-double-click`, the same with reduced motion), and the second click of a double click does nothing to a card nobody has seen. Keys work at once.
+
 ### Banner and empty state
 
-- **Banner:** a calm full-width notice (update ready, no connection). It slides in and stays until resolved.
+- **Banner:** a calm notice (update ready, no connection, cannot save): an icon, one short sentence, and at the end of the line a short value, one action, or both. On phones it is a strip under the header, as wide as the screen. From tablets up it stands in the page with rounded corners, as wide as the content; in Practice, as wide as the card. It slides in and stays until resolved.
 - **Empty state:** a tile with the icon of what the screen is about (an alert when something failed), a short title, one sentence and one action, centred in its column at the top of its room. Never apologetic, never guilt.
 
 ### Shimmer and skeleton

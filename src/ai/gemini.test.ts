@@ -1,5 +1,5 @@
 import { AIError, AIErrorCode, type GenerateContentResponse } from 'firebase/ai';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { AiError, type AskRequest } from './client';
 import { AI_MODEL, createGeminiClient, toAiError } from './gemini';
 import { ANSWER_JSON_SCHEMA } from './json-schemas';
@@ -81,7 +81,7 @@ describe('toAiError', () => {
       'invalid-output',
     ],
     ['a project without the API', new AIError(AIErrorCode.API_NOT_ENABLED, 'x'), 'failed'],
-    ['the SDK timeout', new DOMException('Timeout has expired.', 'AbortError'), 'unavailable'],
+    ['a request that took too long', new DOMException('Aborted', 'AbortError'), 'unavailable'],
     ['an unknown error', new TypeError('x'), 'failed'],
   ])('maps %s', (_, error, expected) => {
     expect(reason(toAiError(error))).toBe(expected);
@@ -103,16 +103,15 @@ describe('createGeminiClient', () => {
     sdk.getGenerativeModel.mockReset().mockReturnValue({ generateContent: sdk.generateContent });
   });
 
-  it('asks for JSON that follows the schema, with a timeout, and forwards the signal', async () => {
+  it('asks for JSON that follows the schema', async () => {
     sdk.generateContent.mockResolvedValue({
       response: { text: () => JSON.stringify({ answer: 'Because.' }) },
     });
-    const signal = new AbortController().signal;
 
-    const answer = await createGeminiClient().ask(askRequest, { signal });
+    const answer = await createGeminiClient().ask(askRequest);
 
     expect(answer).toBe('Because.');
-    const [, params, options] = sdk.getGenerativeModel.mock.calls[0] ?? [];
+    const [, params] = sdk.getGenerativeModel.mock.calls[0] ?? [];
     expect(params).toEqual({
       model: AI_MODEL,
       systemInstruction: ASK_SYSTEM,
@@ -121,11 +120,47 @@ describe('createGeminiClient', () => {
         responseJsonSchema: ANSWER_JSON_SCHEMA,
       },
     });
-    expect(options).toEqual({ timeout: 60_000 });
     expect(sdk.generateContent).toHaveBeenCalledWith(
       { contents: [{ role: 'user', parts: [{ type: 'text', text: expect.any(String) }] }] },
-      { signal },
+      { signal: expect.any(AbortSignal) },
     );
+  });
+
+  describe('a request that never answers, as when no App Check token comes', () => {
+    /** The signal the SDK got, which it may not listen to yet. */
+    const sent = () => sdk.generateContent.mock.calls[0]?.[1].signal as AbortSignal;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      sdk.generateContent.mockReturnValue(new Promise(() => {}));
+    });
+
+    it('is given up after a minute', async () => {
+      const heard = vi.fn();
+      void createGeminiClient().ask(askRequest).catch(heard);
+      await vi.advanceTimersByTimeAsync(59_999);
+      expect(heard).not.toHaveBeenCalled();
+      expect(sent().aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reason(heard.mock.calls[0]?.[0])).toBe('unavailable');
+      expect(sent().aborted).toBe(true);
+    });
+
+    it.each([
+      ['while it waits', false],
+      ['before it starts', true],
+    ])('ends at once when it is cancelled %s', async (_, early) => {
+      const controller = new AbortController();
+      if (early) controller.abort();
+      const heard = vi.fn();
+      void createGeminiClient().ask(askRequest, { signal: controller.signal }).catch(heard);
+      await vi.advanceTimersByTimeAsync(0);
+      controller.abort();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(heard).toHaveBeenCalledExactlyOnceWith(controller.signal.reason);
+      expect(sent().aborted).toBe(true);
+    });
   });
 
   it('starts the AI service on the first request, after App Check is running, and only once', async () => {

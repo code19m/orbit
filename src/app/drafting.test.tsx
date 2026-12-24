@@ -1,16 +1,17 @@
 // A .tsx test so it runs with Solid's browser build, as the app does (see prefs.test.tsx).
 import { createRoot, createSignal, flush } from 'solid-js';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { claimDraft } from '~/data/drafts';
 import type { Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import { NEW_DRAFT } from '~/domain/draft';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
-import type { AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { startDrafting } from './drafting';
+import type { SignedInServices } from './services';
 
 // A refused claim: the worker waits and drafts nothing, which is all this test needs.
 vi.mock('~/data/drafts', () => ({
@@ -39,35 +40,76 @@ const ITEM = {
   approvedAt: null,
 } as Item;
 
-describe('startDrafting', () => {
-  it('starts a waiting draft when the connection returns', () => {
-    const [online, setOnline] = createSignal(false);
-    const store = { uid: 'u1' } as UserStore;
-    const app: AppServices = {
-      account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
-      store,
-      now: () => NOW,
-      clock: () => NOW,
-      online,
-      prefs: {} as DevicePrefs,
-      ai: {} as AiClient,
-      settings: () => DEFAULT_SETTINGS,
-      topics: () => [],
-      inbox: () => [ITEM],
-      practice: {} as AppServices['practice'],
-      signOut: async () => {},
-      showTheme: () => {},
-    };
-    const dispose = createRoot((dispose) => {
-      startDrafting(app);
-      return dispose;
-    });
-    onTestFinished(dispose);
-    flush();
-    expect(claimDraft).not.toHaveBeenCalled();
+/** Drafts for an Inbox with one item. `sent` is whether the server has it. */
+function setup(sent: () => Promise<boolean>) {
+  const [online, setOnline] = createSignal(false);
+  const store = { uid: 'u1' } as UserStore;
+  const app: SignedInServices = {
+    account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
+    store,
+    copies: noCopies(),
+    now: () => NOW,
+    clock: () => NOW,
+    online,
+    prefs: {} as DevicePrefs,
+    ai: {} as AiClient,
+    settings: () => DEFAULT_SETTINGS,
+    topics: () => [],
+    inbox: () => [ITEM],
+    practice: {} as SignedInServices['practice'],
+    synced: () => true,
+    whenSynced: () => true,
+    keeps: () => true,
+    save: async () => true,
+    saves: { unsaved: () => 0, failing: () => false, sent },
+    signOut: async () => {},
+    showTheme: () => {},
+  };
+  const dispose = createRoot((dispose) => {
+    startDrafting(app);
+    return dispose;
+  });
+  onTestFinished(dispose);
+  flush();
+  return {
+    claimed: [store, 'i1', expect.any(String), app.now],
+    connect: async () => {
+      setOnline(true);
+      flush();
+      await new Promise((done) => setTimeout(done));
+    },
+  };
+}
 
-    setOnline(true);
-    flush();
-    expect(claimDraft).toHaveBeenCalledWith(store, 'i1', expect.any(String), app.now);
+beforeEach(() => {
+  vi.mocked(claimDraft).mockClear();
+});
+
+describe('startDrafting', () => {
+  it('starts a waiting draft when the connection returns', async () => {
+    const { claimed, connect } = setup(async () => true);
+    expect(claimDraft).not.toHaveBeenCalled();
+    await connect();
+    expect(claimDraft).toHaveBeenCalledExactlyOnceWith(...claimed);
+  });
+
+  it('claims a capture as soon as the server has it', async () => {
+    let answer = (_sent: boolean) => {};
+    const { claimed, connect } = setup(
+      () =>
+        new Promise((done) => {
+          answer = done;
+        }),
+    );
+    await connect();
+    expect(claimDraft).not.toHaveBeenCalled();
+    answer(true);
+    await vi.waitFor(() => expect(claimDraft).toHaveBeenCalledExactlyOnceWith(...claimed));
+  });
+
+  it('leaves an item alone that the server refused', async () => {
+    const { connect } = setup(async () => false);
+    await connect();
+    expect(claimDraft).not.toHaveBeenCalled();
   });
 });

@@ -1,19 +1,27 @@
 import { FirebaseError } from 'firebase/app';
 import { describe, expect, it } from 'vitest';
-import { isUnavailable } from './errors';
+import { isDenied, isInvalid, isUnavailable } from './errors';
 
-describe('isUnavailable', () => {
-  it('is true for a Firestore failure to reach the server', () => {
-    expect(isUnavailable(new FirebaseError('unavailable', 'The client is offline.'))).toBe(true);
+it('isUnavailable is true for a sign-in token that could not be renewed', () => {
+  expect(isUnavailable(new FirebaseError('auth/network-request-failed', 'Offline.'))).toBe(true);
+});
+
+describe.each([
+  ['isUnavailable', isUnavailable, 'unavailable'],
+  ['isDenied', isDenied, 'permission-denied'],
+  ['isInvalid', isInvalid, 'invalid-argument'],
+])('%s', (_, check, code) => {
+  it('is true for the Firestore failure it names', () => {
+    expect(check(new FirebaseError(code, 'What Firestore says.'))).toBe(true);
   });
 
   it.each([
-    ['another Firestore failure', new FirebaseError('permission-denied', 'Missing permissions.')],
-    ['another service’s failure', new FirebaseError('auth/network-request-failed', 'Offline.')],
+    ['another Firestore failure', new FirebaseError('aborted', 'Another write came first.')],
+    ['another service’s failure', new FirebaseError(`auth/${code}`, 'Offline.')],
     ['a bug in the app', new TypeError('Cannot read properties of undefined')],
-    ['an error that only looks like it', Object.assign(new Error('x'), { code: 'unavailable' })],
-    ['something that is not an error', 'unavailable'],
+    ['an error that only looks like it', Object.assign(new Error('x'), { code })],
+    ['something that is not an error', code],
   ])('is false for %s', (_, error) => {
-    expect(isUnavailable(error)).toBe(false);
+    expect(check(error)).toBe(false);
   });
 });

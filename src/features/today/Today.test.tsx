@@ -5,7 +5,6 @@ import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { type CardsPage, cardsAhead, newCardsStream } from '~/data/cards';
-import { captureItem, removeItem } from '~/data/items';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Proposal } from '~/domain/content';
@@ -18,6 +17,8 @@ import { STATUS_PAUSE_MS } from '~/features/item-row';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { VOCAB } from '~/test/content';
+import { noCopies, noItems } from '~/test/device';
+import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
@@ -28,13 +29,14 @@ vi.mock('~/data/cards', () => ({
   // A small page, so a test can fill it.
   NEW_CARDS_LIMIT: 3,
 }));
-vi.mock('~/data/items', () => ({ captureItem: vi.fn(), removeItem: vi.fn() }));
+vi.mock('~/data/items', () => ({ newItemId: () => 'item-1' }));
 
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
 
 const NETWORKING: Topic = { id: 'list-net', name: 'Networking' };
-const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master' };
+const WORD = { kind: 'vocab', content: VOCAB } as const;
+const PROPOSAL: Proposal = { ...WORD, level: 'master' };
 
 /** A page of cards ahead, with no page behind it. */
 const pageOf = (...cards: Card[]): CardsPage => ({ cards, next: undefined });
@@ -49,6 +51,8 @@ interface Start {
   /** The topics the learner added; English is always there. */
   topics?: Topic[];
   settings?: Settings;
+  /** The items this device keeps from earlier sessions, by default none. */
+  kept?: Item[];
   /** The card waits for this, as it waits for the scheduler to load. */
   loading?: Promise<void>;
 }
@@ -59,6 +63,9 @@ function setup(start: Start = {}) {
   const [settings, setSettings] = createSignal(start.settings ?? DEFAULT_SETTINGS);
   const [inbox, setInbox] = createSignal<Item[]>([]);
   const [online, setOnline] = createSignal(true);
+  const save = vi.fn<AppServices['save']>(async () => true);
+  const prepare = vi.fn(async (_itemIds: readonly string[]) => {});
+  const kept = new Map(start.kept?.map((entry) => [entry.id, entry]));
   const [added, setTopics] = createSignal(start.topics ?? []);
   const history = memoryHistory('/');
   const Router = createRouter({
@@ -76,6 +83,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: {} as UserStore,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -83,9 +91,18 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings,
       showTheme: () => {},
+      save,
       topics: () => [ENGLISH, ...added()],
       inbox,
-      practice: { due, fresh, schedulers: loaded },
+      practice: {
+        due,
+        fresh,
+        items: { ...noItems(), kept: async () => kept, prepare },
+        schedulers: loaded,
+      },
+      synced: () => true,
+      whenSynced: () => true,
+      keeps: () => true,
       signOut: async () => {},
     };
     return (
@@ -95,7 +112,7 @@ function setup(start: Start = {}) {
       </AppContext>
     );
   });
-  return { history, setSettings, setInbox, setOnline, setTopics };
+  return { history, save, prepare, setSettings, setInbox, setOnline, setTopics };
 }
 
 const FIELD = { name: 'Add a word, phrase or question' };
@@ -112,6 +129,8 @@ const counts = () =>
     (count) =>
       `${count.querySelector('dt')?.textContent} ${count.querySelector('dd')?.textContent}`,
   );
+/** The labels, before their numbers are known. */
+const LOADING = ['Due ', 'New '];
 
 beforeEach(() => {
   vi.mocked(cardsAhead).mockResolvedValue(pageOf());
@@ -122,6 +141,12 @@ beforeEach(() => {
 });
 
 describe('Today: the session card', () => {
+  it('reads the cards that come first ahead, now and later, for practice to open at once', async () => {
+    const due = [card('a'), card('b', { due: minutes(60) }), card('c', { due: minutes(90) })];
+    const { prepare } = setup({ due, fresh: [card('n', { fresh: true })] });
+    await vi.waitFor(() => expect(prepare).toHaveBeenLastCalledWith(['a', 'n', 'b', 'c']));
+  });
+
   it('shows what waits, and Enter or S starts practice, not while typing', async () => {
     const { history } = setup({ due: [card('a'), card('b')], fresh: [card('n', { fresh: true })] });
 
@@ -240,13 +265,13 @@ describe('Today: the session card', () => {
     const { history } = setup({ due: [card('a')], topics: [NETWORKING] });
     await vi.waitFor(() => expect(counts()).toEqual(['Due 1', 'New 0']));
 
-    // The topic's own new cards take a moment.
-    vi.mocked(newCardsStream).mockReturnValue(() => () => {});
+    // Whether the topic has a card takes a moment.
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
     const chip = screen.getByRole('button', { name: 'Networking' });
     await userEvent.click(chip);
     expect(chip.getAttribute('aria-pressed')).toBe('true');
     // Never the numbers of the topic before.
-    expect(counts()).toEqual(['Due ', 'New ']);
+    expect(counts()).toEqual(LOADING);
     press('s');
     await vi.waitFor(() => expect(history.get()).toBe('/practice?topic=list-net'));
   });
@@ -267,17 +292,16 @@ describe('Today: the session card', () => {
   });
 
   it('never holds back the returning connection while it looks for a card', async () => {
-    vi.mocked(captureItem).mockResolvedValue('i1');
-    const { setOnline } = setup();
+    const { prepare, setOnline } = setup();
     await screen.findByText('No cards yet.');
     setOnline(false);
     flush();
+    prepare.mockClear();
 
     // An async memo that read the connection would keep the app offline until it answers.
     vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
     setOnline(true);
-    await userEvent.type(field(), 'ubiquitous{Enter}');
-    await vi.waitFor(() => expect(captureItem).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(prepare).toHaveBeenCalledOnce());
     expect(screen.getByText('No cards yet.')).toBeTruthy();
   });
 
@@ -286,6 +310,67 @@ describe('Today: the session card', () => {
 
     await vi.waitFor(() => expect(start()).not.toBeNull());
     expect(cardsAhead).not.toHaveBeenCalled();
+  });
+
+  it('waits for no answer when this device keeps an item of the topic', async () => {
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
+    const { history } = setup({ kept: [item('a', WORD)], topics: [NETWORKING] });
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'English' }));
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+
+    // The word is English, so only the server knows about Networking.
+    await userEvent.click(screen.getByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(counts()).toEqual(LOADING));
+    press('s');
+    expect(history.get()).toBe('/');
+  });
+
+  it('takes the server’s word over an item kept here, whose cards may be archived', async () => {
+    let answer: (page: CardsPage) => void = () => {};
+    vi.mocked(cardsAhead).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    setup({ kept: [item('a', WORD)] });
+    await vi.waitFor(() => expect(start()).not.toBeNull());
+
+    answer(pageOf());
+    expect(await screen.findByText('No cards yet.')).toBeTruthy();
+    expect(start()).toBeNull();
+  });
+
+  it('counts the new cards of a topic it knows until the topic’s own list arrives', async () => {
+    let answer = (_cards: Card[]) => {};
+    vi.mocked(newCardsStream).mockReturnValue((next) => {
+      answer = next;
+      return () => {};
+    });
+    const mine = { fresh: true, topicIds: [NETWORKING.id] };
+    setup({ topics: [NETWORKING], fresh: [card('n1', mine), card('n2', { fresh: true })] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 1']));
+
+    answer([card('n1', mine), card('n3', mine)]);
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 2']));
+  });
+
+  it('waits for that list when the learner has more new cards than it knows', async () => {
+    let answer = (_cards: Card[]) => {};
+    vi.mocked(newCardsStream).mockReturnValue((next) => {
+      answer = next;
+      return () => {};
+    });
+    const fresh = ['n1', 'n2', 'n3'].map((id) => card(id, { fresh: true }));
+    setup({ topics: [NETWORKING], fresh });
+    await userEvent.click(await screen.findByRole('button', { name: 'Networking' }));
+    await vi.waitFor(() => expect(counts()).toEqual(LOADING));
+    // It may have cards that are newer than those.
+    expect(screen.queryByText('No cards in this topic yet.')).toBeNull();
+
+    answer([card('n4', { fresh: true, topicIds: [NETWORKING.id] })]);
+    await vi.waitFor(() => expect(counts()).toEqual(['Due 0', 'New 1']));
   });
 
   it('says why there is nothing to practise, with a way on', async () => {
@@ -313,53 +398,40 @@ describe('Today: the session card', () => {
 });
 
 describe('Today: quick capture', () => {
-  it('saves, keeps focus in the field, and Undo removes the item', async () => {
-    vi.mocked(captureItem).mockResolvedValue('item-1');
-    vi.mocked(removeItem).mockResolvedValue();
-    setup();
+  const capture = { text: 'take for granted', source: 'text' };
+
+  it('saves at once, keeps focus in the field, and Undo removes the item', async () => {
+    const { save } = setup();
     const user = userEvent.setup();
 
     await user.type(await findField(), 'take for granted');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Saved. The AI is drafting the card.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledWith(
-      expect.anything(),
-      { text: 'take for granted', source: 'text' },
-      NOW,
-    );
-    await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(save).toHaveBeenCalledWith({ kind: 'capture', itemId: 'item-1', capture });
+    expect(screen.getByText('Saved. The AI is drafting the card.')).toBeTruthy();
+    expect(document.activeElement).toBe(field());
     expect((field() as HTMLInputElement).value).toBe('');
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(vi.mocked(removeItem)).toHaveBeenCalledWith(expect.anything(), 'item-1');
+    expect(save).toHaveBeenLastCalledWith({ kind: 'uncapture', itemId: 'item-1' });
   });
 
-  it('keeps words typed while the save was on its way', async () => {
-    let finish = (_id: string) => {};
-    vi.mocked(captureItem).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    setup();
+  it('saves without a connection, and says where', async () => {
+    const { save, setOnline } = setup();
     const user = userEvent.setup();
-
-    await user.type(await findField(), 'first{Enter}');
-    await user.type(field(), ' second');
-    finish('item-1');
-
-    await screen.findByText('Saved. The AI is drafting the card.');
-    expect((field() as HTMLInputElement).value).toBe('first second');
-  });
-
-  it('says why saving waits while offline', async () => {
-    const { setOnline } = setup();
     setOnline(false);
     flush();
 
-    expect(await screen.findByText('No connection. Saving needs the internet.')).toBeTruthy();
+    await user.type(await findField(), 'take for granted{Enter}');
+    expect(save).toHaveBeenCalledWith({ kind: 'capture', itemId: 'item-1', capture });
+    expect(screen.getByText('Saved on this device.')).toBeTruthy();
+  });
+
+  it('saves nothing from an empty field', async () => {
+    const { save } = setup();
+    const user = userEvent.setup();
+    await user.type(await findField(), '  {Enter}');
+    expect(save).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

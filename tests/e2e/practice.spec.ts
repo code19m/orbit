@@ -10,15 +10,14 @@ import {
   noConnection,
   quickCapture,
   reachable,
-  screenMessage,
-  startPractice,
   startSession,
   summary,
   toast,
+  unsaved,
   waitingCards,
   wholeLabel,
 } from './support/app';
-import { practiseElsewhere } from './support/emulator';
+import { practiseElsewhere, storedGrades } from './support/emulator';
 import { expect, expectAccessible, settle, test } from './support/fixtures';
 
 test('a captured word, rule and question are approved, then practised to the summary', async ({
@@ -115,44 +114,36 @@ test.describe('with approved questions', () => {
     await expect(waitingCards(page, 'New')).toHaveText('2');
   });
 
-  test('without a connection, grading waits and says why, and a session starts once back online', async ({
+  test('without a connection, practice goes on, and the grades are saved once back online', async ({
     signedIn: page,
     context,
+    learner,
   }) => {
-    // Two trips offline, and a start that tries again for up to 15 seconds.
-    test.slow();
     await startSession(page);
-    await page.getByRole('button', { name: 'Show answer' }).click();
-    const remembered = page.getByRole('button', { name: 'Remembered' });
+    await expect(page.getByRole('article').getByText('why is the sky blue?')).toBeVisible();
 
     await context.setOffline(true);
-
     await expect(noConnection(page)).toBeVisible();
-    await expect(remembered).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Forgot' })).toBeDisabled();
-    await expect(page.getByText('No connection. Saving needs the internet.')).toBeVisible();
+    await answer(page, 'Remembered');
+    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
+    await expect(unsaved(page, '1 change')).toBeVisible();
+    await expectAccessible(page);
+    await answer(page, 'Forgot');
+    await page.getByRole('button', { name: 'Stop' }).click();
+    await expectCounted(page, { cards: 2, remembered: 1 });
+    await page.getByRole('link', { name: 'Done' }).click();
+
+    // A new session starts with the cards this device keeps.
+    await startSession(page);
+    await expect(page.getByRole('article').getByText('how do tides work?')).toBeVisible();
+    expect(await storedGrades(learner)).toBe(0);
 
     await context.setOffline(false);
 
     await expect(noConnection(page)).toBeHidden();
-    await expect(remembered).toBeEnabled();
-    await remembered.click();
-    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
-    await page.getByRole('button', { name: 'Stop' }).click();
-    await page.getByRole('link', { name: 'Done' }).click();
-
-    await context.setOffline(true);
-    await startPractice(page).click();
-
-    await expect(screenMessage(page, 'Could not start the session.')).toBeVisible();
-    await expect(screenMessage(page, 'Check your connection and try again.')).toBeVisible();
-
-    await context.setOffline(false);
-
-    // It tries again for 15 seconds while Firestore reconnects (screens.md §7).
-    await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect.poll(() => storedGrades(learner)).toBe(2);
+    await answer(page, 'Remembered');
+    await expect.poll(() => storedGrades(learner)).toBe(3);
   });
 
   test('a card practised on another device meanwhile is skipped, and not counted', async ({
@@ -166,10 +157,7 @@ test.describe('with approved questions', () => {
     await practiseElsewhere(learner, approvedIds[0] ?? '', 'answer', Rating.Forgot);
     await answer(page, 'Remembered');
 
-    const skipped = toast(
-      page,
-      'This card was practised on another device, so it is skipped here.',
-    );
+    const skipped = toast(page, '“why is the sky blue?” was practised on another device.');
     await expect(skipped).toBeVisible();
     await expect(page.getByRole('article').getByText('what is a noun?')).toBeVisible();
     // The toast stands above the next card's bar.
@@ -250,10 +238,7 @@ test.describe('with approved questions', () => {
 
       await practiseElsewhere(learner, approvedIds[0] ?? '', 'answer', Rating.Forgot);
       await answer(page, 'Remembered');
-      const skipped = toast(
-        page,
-        'This card was practised on another device, so it is skipped here.',
-      );
+      const skipped = toast(page, '“why is the sky blue?” was practised on another device.');
       await expect(skipped).toBeVisible();
       await expect(card.getByText('what is a noun?')).toBeVisible();
 

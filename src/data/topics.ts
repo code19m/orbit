@@ -18,6 +18,7 @@ import {
   type WriteBatch,
   where,
 } from 'firebase/firestore';
+import * as v from 'valibot';
 import { LIMITS } from '~/domain/model';
 import { cutText } from '~/domain/text';
 import {
@@ -29,9 +30,12 @@ import {
   topicKey,
 } from '~/domain/topics';
 import { writeInBatches } from './batch';
+import { listOf } from './copies';
 import { parseDocs, type Source, snapshotStream } from './live';
 import { parseTopic, type Topic } from './schemas';
 import { cardsRef, itemsRef, topicRef, topicsRef, type UserStore } from './store';
+
+const StoredTopic = v.object({ name: v.string() });
 
 const byName = (store: UserStore) => query(topicsRef(store), orderBy('name'));
 
@@ -47,6 +51,12 @@ export function topicsStream(store: UserStore): Source<Topic[]> {
     ),
   ]);
 }
+
+/** The list as this device stored it (copies.ts), or null when it cannot be shown. */
+export const parseTopicList = listOf((id, stored): Topic | null => {
+  const topic = v.safeParse(StoredTopic, stored);
+  return topic.success ? { id, name: topic.output.name } : null;
+});
 
 /** A topic name tidied (domain/topics.ts), cut to the limit. Fails for a blank name. */
 function topicName(name: string): string {

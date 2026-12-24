@@ -19,7 +19,9 @@ export const STATUS_PAUSE_MS = 2000;
 export function WritingStatus() {
   const app = useApp();
   const writing = createMemo(
-    () => app.inbox().filter((item) => draftView(item, app.clock()).state === 'writing').length,
+    () =>
+      app.inbox().filter((item) => draftView(item, app.clock(), app.online()).state === 'writing')
+        .length,
   );
   const [said, setSaid] = createSignal(0);
   createEffect(writing, (count) => {

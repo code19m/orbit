@@ -1,6 +1,6 @@
 # 0008. Assume a connection, and draft in the open app
 
-- Status: Accepted. Amended by [0015](0015-library-search-follows-every-item.md) and [0016](0016-first-grade-wins.md)
+- Status: Accepted. Amended by [0015](0015-library-search-follows-every-item.md), [0016](0016-first-grade-wins.md) and [0020](0020-keep-what-the-learner-waits-for.md)
 - Date: 2026-12-05
 
 ## Context

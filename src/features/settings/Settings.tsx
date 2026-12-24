@@ -5,8 +5,8 @@ import {
   RETENTION_RANGE,
   type Settings as SettingsValue,
 } from '~/domain/settings';
-import { needsConnection } from '~/features/common';
-import { useApp } from '~/features/context';
+import { needsConnection, Waiting } from '~/features/common';
+import { UnsavedError, useApp } from '~/features/context';
 import { downloadFile } from '~/platform';
 import { Button, Field, Fields, Hint, SegmentedControl, Stepper, showToast } from '~/ui';
 import { AboutMe } from './AboutMe';
@@ -14,6 +14,7 @@ import { PERCENT } from './format';
 import { Pronunciation } from './Pronunciation';
 import { Section, SectionSkeleton } from './Section';
 import styles from './Settings.module.css';
+import { SignOutSheet } from './SignOutSheet';
 import { createSaver, type Saver } from './saver';
 import { Topics } from './Topics';
 import { Translations } from './Translations';
@@ -21,7 +22,7 @@ import { Translations } from './Translations';
 const EXPORT_FAILED = 'Could not export your data. Try again.';
 const SIGN_OUT_FAILED = 'Could not sign out. Try again in a moment.';
 /** Said once at the top of the page while offline; each group repeats it for screen readers. */
-const OFFLINE = 'No connection. Saving and exporting need the internet.';
+const OFFLINE = 'Saving and exporting need a connection.';
 
 const NEW_CARD_OPTIONS = NEW_CARD_LIMITS.map((count) => ({
   value: String(count),
@@ -42,18 +43,23 @@ export function Settings() {
       <Show when={!app.online()}>
         <p class={styles.offline}>{OFFLINE}</p>
       </Show>
-      {/* The groups that show settings wait for the stored ones, never the defaults
-          (settingsStream). Topics wait for their own list; Export and Sign out need no
-          settings, so they work meanwhile. */}
-      <Loading fallback={<SettingsSkeleton />}>
+      {/* These wait for what is stored, never the defaults (settingsStream). Export and Sign
+          out need none of it, so they work meanwhile. */}
+      <Loading
+        fallback={
+          <Waiting>
+            <SettingsSkeleton />
+          </Waiting>
+        }
+      >
         <Translations saver={saver} />
         <AboutMe saver={saver} />
         <Practice saver={saver} />
         <MemoryTargets saver={saver} />
         <Pronunciation saver={saver} />
         <Appearance saver={saver} />
+        <Topics saver={saver} />
       </Loading>
-      <Topics saver={saver} />
       <YourData />
       <Account />
     </div>
@@ -73,7 +79,6 @@ function SettingsSkeleton() {
 }
 
 function Practice(props: { saver: Saver }) {
-  const app = useApp();
   const session = () => props.saver.shown.session;
   return (
     <Section
@@ -97,7 +102,7 @@ function Practice(props: { saver: Saver }) {
             if (newCards !== undefined)
               void props.saver.save('practice', { session: { newCards } });
           }}
-          disabled={!app.online()}
+          disabled={!props.saver.open()}
         />
       </Fields>
     </Section>
@@ -105,7 +110,6 @@ function Practice(props: { saver: Saver }) {
 }
 
 function MemoryTargets(props: { saver: Saver }) {
-  const app = useApp();
   const retention = () => props.saver.shown.retention;
   return (
     <Section
@@ -124,7 +128,7 @@ function MemoryTargets(props: { saver: Saver }) {
           step={0.01}
           formatOptions={PERCENT}
           onChange={(recognize) => void props.saver.save('memory', { retention: { recognize } })}
-          disabled={!app.online()}
+          disabled={!props.saver.open()}
         />
         <Stepper
           label="Master"
@@ -135,7 +139,7 @@ function MemoryTargets(props: { saver: Saver }) {
           step={0.01}
           formatOptions={PERCENT}
           onChange={(master) => void props.saver.save('memory', { retention: { master } })}
-          disabled={!app.online()}
+          disabled={!props.saver.open()}
         />
       </Fields>
     </Section>
@@ -143,7 +147,6 @@ function MemoryTargets(props: { saver: Saver }) {
 }
 
 function Appearance(props: { saver: Saver }) {
-  const app = useApp();
   // The saver also shows a theme on its way across the app (createSaver).
   const theme = () => props.saver.shown.theme;
   return (
@@ -161,7 +164,7 @@ function Appearance(props: { saver: Saver }) {
           options={THEME_OPTIONS}
           value={theme()}
           onChange={(value) => void props.saver.save('appearance', { theme: value })}
-          disabled={!app.online()}
+          disabled={!props.saver.open()}
         />
       </Fields>
     </Section>
@@ -257,17 +260,23 @@ function Account() {
   const app = useApp();
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+  // Changes that signing out would lose: the learner decides.
+  const [unsaved, setUnsaved] = createSignal(0);
+  const [asking, setAsking] = createSignal(false);
   let inFlight = false;
 
-  const signOut = async () => {
+  const signOut = async (anyway: boolean) => {
     if (inFlight) return;
     inFlight = true;
     setBusy(true);
     setFailed(false);
     try {
-      await app.signOut();
-    } catch {
-      setFailed(true);
+      await app.signOut(anyway);
+    } catch (error) {
+      const losing = error instanceof UnsavedError;
+      if (losing) setUnsaved(error.count);
+      setAsking(losing);
+      setFailed(!losing);
     } finally {
       inFlight = false;
       setBusy(false);
@@ -278,7 +287,13 @@ function Account() {
     <Section title="Account">
       <Fields>
         <Field label={app.account().email ?? app.account().name ?? 'Signed in with Google'}>
-          <Button variant="secondary" size="medium" icon="log-out" busy={busy()} onClick={signOut}>
+          <Button
+            variant="secondary"
+            size="medium"
+            icon="log-out"
+            busy={busy()}
+            onClick={() => void signOut(false)}
+          >
             Sign out
           </Button>
         </Field>
@@ -288,6 +303,13 @@ function Account() {
           </p>
         </Show>
       </Fields>
+      <SignOutSheet
+        open={asking()}
+        onOpenChange={setAsking}
+        count={unsaved()}
+        busy={busy()}
+        onSignOut={() => void signOut(true)}
+      />
     </Section>
   );
 }

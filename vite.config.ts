@@ -73,7 +73,7 @@ export default defineConfig({
         },
       },
       workbox: {
-        // Precache the app only. Orbit is online-only and caches no data (ADR 0008).
+        // Precache the app only. What a device keeps of the data is not here (ADR 0020).
         globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
         navigateFallback: '/index.html',
         // Firebase Hosting serves the auth handler under /__/; the service worker must not answer it.
@@ -83,7 +83,11 @@ export default defineConfig({
     }),
   ],
   resolve: {
-    alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '~': fileURLToPath(new URL('./src', import.meta.url)),
+      // Firestore brings it in for a kind of query that Orbit does not have.
+      re2js: fileURLToPath(new URL('./src/data/no-patterns.ts', import.meta.url)),
+    },
   },
   build: {
     // Keep licence comments (/*! ... */): the icon set's ISC and MIT notices must ship.

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const BUDGET_KB = 150;
-const GATE_BUDGET_KB = 260;
+const GATE_BUDGET_KB = 220;
 /** Packages that must stay out of the first route. */
 const LATER_PACKAGES = ['firebase', '@firebase', 'valibot', 'ts-fsrs'];
 const GATE = 'src/app/Gate.tsx';

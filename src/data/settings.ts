@@ -1,6 +1,6 @@
 import { onSnapshot, setDoc } from 'firebase/firestore';
 import { parseSettings, type Settings } from '~/domain/settings';
-import type { Source } from './live';
+import { lasting, type Source } from './live';
 import { type UserStore, userRef } from './store';
 
 /**
@@ -13,7 +13,7 @@ import { type UserStore, userRef } from './store';
  * when the settings changed, not for metadata-only changes (a write confirmed, the cache state).
  */
 export function settingsStream(store: UserStore): Source<Settings> {
-  return (next, error) => {
+  return lasting((next, error) => {
     let synced = false;
     let last: string | undefined;
     return onSnapshot(
@@ -33,7 +33,7 @@ export function settingsStream(store: UserStore): Source<Settings> {
       },
       error,
     );
-  };
+  });
 }
 
 /** A change to some settings. Nested groups may be partial: `{ session: { newCards: 20 } }`. */

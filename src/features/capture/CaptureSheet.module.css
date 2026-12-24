@@ -12,11 +12,6 @@
 }
 
 /* Red is for deletes and invalid fields only (DESIGN.md, the No-Guilt Rule). */
-.failure {
-  color: var(--color-ink);
-  font-size: var(--text-small);
-  font-weight: var(--weight-medium);
-}
 
 /* Paste many: a quiet action at the bottom. Its words line up with the labels above. */
 .switch {

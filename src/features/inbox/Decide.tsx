@@ -75,8 +75,7 @@ export function DecideChoices(props: DecideChoicesProps) {
 
 export interface ActionBarProps {
   menu: readonly MenuItem[];
-  approving: boolean;
-  /** False while Approve cannot run: nothing to approve, offline, editing, or busy. */
+  /** False while Approve cannot run: nothing to approve, editing, or busy. */
   canApprove: boolean;
   /** Why Approve waits, when the learner cannot see it elsewhere. */
   hint: string | undefined;
@@ -93,8 +92,7 @@ export function ActionBar(props: ActionBarProps) {
         <Button
           class={styles.approve}
           icon="check"
-          busy={props.approving}
-          disabled={!props.canApprove && !props.approving}
+          disabled={!props.canApprove}
           aria-describedby={props.hint ? hintId : undefined}
           shortcut={`${commandKey()} ↵`}
           onClick={() => props.onApprove()}

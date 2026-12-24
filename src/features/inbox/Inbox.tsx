@@ -1,4 +1,5 @@
 import { For, Loading, Show } from 'solid-js';
+import { Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import { InboxRow, WritingStatus } from '~/features/item-row';
 import { EmptyState, Rows, RowsSkeleton, Surface } from '~/ui';
@@ -6,15 +7,25 @@ import { EmptyState, Rows, RowsSkeleton, Surface } from '~/ui';
 /** Inbox (screens.md §6, list): what was captured, oldest first, with each draft's state. */
 export function Inbox() {
   const app = useApp();
+  // An empty copy may be old, but without a connection it is all there is to go by.
+  const known = () => !app.online() || app.synced();
   return (
-    <Loading fallback={<ListSkeleton />}>
+    <Loading
+      fallback={
+        <Waiting>
+          <ListSkeleton />
+        </Waiting>
+      }
+    >
       <WritingStatus />
       <Show
         when={app.inbox().length > 0}
         fallback={
-          <EmptyState icon="inbox" title="Your Inbox is empty.">
-            Capture a word or a question, and its card appears here.
-          </EmptyState>
+          <Show when={known()} fallback={<ListSkeleton />}>
+            <EmptyState icon="inbox" title="Your Inbox is empty.">
+              Capture a word or a question, and its card appears here.
+            </EmptyState>
+          </Show>
         }
       >
         <Surface padding="none">

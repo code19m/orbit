@@ -9,6 +9,9 @@ export interface UserStore {
 
 export const userRef = (store: UserStore) => doc(store.db, 'users', store.uid);
 
+/** The learner's entry on the allowlist (ADR 0009). They may read it, also when there is none. */
+export const accessRef = (store: UserStore) => doc(store.db, 'access', store.uid);
+
 export const itemsRef = (store: UserStore) => collection(store.db, 'users', store.uid, 'items');
 export const itemRef = (store: UserStore, itemId: string) => doc(itemsRef(store), itemId);
 

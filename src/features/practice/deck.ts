@@ -1,6 +1,7 @@
 import { type CardsPage, cardsAhead, NEW_CARDS_LIMIT, newCardsAfter } from '~/data/cards';
-import { readItems } from '~/data/items';
-import type { Card } from '~/data/schemas';
+import { keepSame } from '~/data/copies';
+import type { PracticeItems } from '~/data/practice-items';
+import type { Card, Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
 import { type Choice, interleave, type Reason } from '~/domain/session';
@@ -9,7 +10,7 @@ import { type Turn, turnFor } from './session';
 
 /** What a session follows while it runs: it changes as cards are graded, here or elsewhere. */
 export interface DeckInputs {
-  /** Practised cards due by the end of today. */
+  /** Practised cards due by the end of tomorrow. */
   due: readonly Card[];
   /** The first page of new cards, of the session's topic. */
   fresh: readonly Card[];
@@ -22,8 +23,11 @@ export interface DeckOptions {
   store: UserStore;
   /** Only cards with this topic; undefined means all topics. */
   topicId: string | undefined;
-  /** The inputs as they are now; waits until they have loaded. */
+  /** The inputs as they are now; waits until the server has sent them. */
   inputs: () => Promise<DeckInputs>;
+  /** The inputs as this device knows them, which can be old; undefined when it knows none. */
+  known: () => Promise<DeckInputs | undefined>;
+  items: Pick<PracticeItems, 'read' | 'kept'>;
   now: () => Date;
 }
 
@@ -40,8 +44,21 @@ export interface Deck {
    * the call rejects, reads nothing more and changes nothing.
    */
   next: (count: number, previous: Card | undefined, signal: AbortSignal) => Promise<Turn[]>;
-  /** Cards from {@link Deck.next} joined the queue. */
-  take: (turns: readonly Turn[]) => void;
+  /**
+   * A card to open with, from what this device keeps (ADR 0020), so nothing waits for the
+   * server; undefined when it keeps none of those that come first.
+   */
+  first: () => Promise<Turn | undefined>;
+  /** The next cards from what this device keeps, for when the server's cannot come. */
+  kept: (count: number, previous: Card | undefined) => Promise<Turn[]>;
+  /**
+   * What this device keeps can be old. This gives the turns of {@link Deck.first} and
+   * {@link Deck.kept} as the server has them, once it has answered: the same object when nothing
+   * changed, null when the card was practised elsewhere or left practice.
+   */
+  check: (turns: readonly Turn[]) => Promise<ReadonlyMap<Turn, Turn | null>>;
+  /** Cards join the queue, except those that did already. Returns the ones that joined. */
+  take: (turns: readonly Turn[]) => Turn[];
   /** A grade was stored. `card` has its new schedule; `comesBack` when it joins the queue again. */
   graded: (card: Card, comesBack: boolean) => void;
   /** Leaves a card out of the rest of the session, because it cannot be practised here. */
@@ -77,6 +94,9 @@ function newest(...lists: Iterable<Card>[]): Card[] {
   return [...byId.values()];
 }
 
+const byId = <T extends { id: string }>(entries: readonly T[]) =>
+  new Map(entries.map((entry) => [entry.id, entry]));
+
 /** Cards that no list has yet: their place in the order, how to read them, and to keep them. */
 interface Unread {
   place: number;
@@ -93,8 +113,9 @@ export function createDeck(options: DeckOptions): Deck {
   const waiting = new Set<string>();
   const skipped = new Set<string>();
   // The cards that were due when the session started and are not done yet.
-  let dueAtStart: Set<string> | undefined;
+  let dueAtStart = new Set<string>();
   let inputs: DeckInputs | undefined;
+  let synced = false;
   // The last page read of cards not due yet, and of new cards after the shared page.
   let aheadPage: CardsPage | undefined;
   let freshPage: CardsPage | undefined;
@@ -158,19 +179,81 @@ export function createDeck(options: DeckOptions): Deck {
   const skip = (card: Card) => {
     skipped.add(card.id);
     waiting.delete(card.id);
-    dueAtStart?.delete(card.id);
+    dueAtStart.delete(card.id);
+  };
+
+  /** Takes the due cards of the lists as the ones the session starts with, and the queue's. */
+  const startWith = (current: DeckInputs, choices: readonly Choice[]) => {
+    inputs = current;
+    const due = choices.filter((choice) => choice.reason === 'due').map(({ card }) => card.id);
+    dueAtStart = new Set([...due, ...[...dueAtStart].filter((id) => waiting.has(id))]);
+  };
+
+  /** The cards with their items' content, in an order that mixes kinds and topics. */
+  const arrange = (
+    cards: readonly Entry[],
+    items: ReadonlyMap<string, Item>,
+    previous: Card | undefined,
+  ) =>
+    interleave(cards, previous && toEntry(previous)).map(({ stored }) => ({
+      card: stored,
+      turn: turnFor(stored, items.get(stored.itemId)),
+    }));
+
+  /** What this device could show now, and the reason that comes first with the server's cards. */
+  const atHand = async () => {
+    const [current, items] = await Promise.all([options.known(), options.items.kept()]);
+    if (current === undefined) return { choices: [], items };
+    const choices = order(current);
+    if (inputs === undefined) startWith(current, choices);
+    inputs = current;
+    return {
+      reason: choices[0]?.reason,
+      items,
+      choices: choices.filter(
+        // A card for a later reason comes only when no other is left, which this device cannot
+        // tell: it knows only the cards that come soon.
+        ({ card: { stored }, reason }) =>
+          PLACE[reason] <= PLACE.ahead && turnFor(stored, items.get(stored.itemId)) !== null,
+      ),
+    };
   };
 
   return {
+    first: async () => {
+      const { choices, items, reason } = await atHand();
+      const found = choices.find((choice) => choice.reason === reason)?.card.stored;
+      return (found && turnFor(found, items.get(found.itemId))) ?? undefined;
+    },
+    kept: async (count, previous) => {
+      const { choices, items } = await atHand();
+      const cards = choices.slice(0, count).map((choice) => choice.card);
+      return arrange(cards, items, previous).flatMap(({ turn }) => turn ?? []);
+    },
+    check: async (turns) => {
+      const [current, items] = await Promise.all([
+        options.inputs(),
+        options.items.read(turns.map((turn) => turn.card.itemId)),
+      ]);
+      const listed = byId(newest(current.fresh, current.due));
+      const read = byId(items);
+      return new Map(
+        turns.map((turn) => {
+          const { card } = turn;
+          const same = listed.get(card.id)?.fsrs.reps === card.fsrs.reps;
+          const now = same ? turnFor(card, read.get(card.itemId)) : null;
+          return [turn, now && keepSame(turn, now)];
+        }),
+      );
+    },
     next: async (count, previous, signal) => {
       for (;;) {
         const current = await options.inputs();
         signal.throwIfAborted();
         inputs = current;
         const choices = order(current);
-        dueAtStart ??= new Set(
-          choices.filter((choice) => choice.reason === 'due').map((choice) => choice.card.id),
-        );
+        if (!synced) startWith(current, choices);
+        synced = true;
         // Cards at hand never wait for a read, as long as no card to be read comes before them.
         const missing = unread(current, choices);
         const ready = choices
@@ -185,15 +268,9 @@ export function createDeck(options: DeckOptions): Deck {
           missing.keep(page);
           continue;
         }
-        const cards = interleave(ready, previous && toEntry(previous)).map((entry) => entry.stored);
-        const items = await readItems(
-          store,
-          cards.map((card) => card.itemId),
-        );
+        const items = await options.items.read(ready.map((card) => card.stored.itemId));
         signal.throwIfAborted();
-        const byId = new Map(items.map((item) => [item.id, item]));
-        const turns = cards.flatMap((card) => {
-          const turn = turnFor(card, byId.get(card.itemId));
+        const turns = arrange(ready, byId(items), previous).flatMap(({ card, turn }) => {
           // Its item was archived meanwhile or cannot be read; the card stays due.
           if (turn === null) skip(card);
           return turn ?? [];
@@ -201,21 +278,24 @@ export function createDeck(options: DeckOptions): Deck {
         if (turns.length > 0) return turns;
       }
     },
-    take: (turns) => {
-      for (const { card } of turns) {
+    take: (turns) =>
+      turns.filter(({ card }) => {
+        // The server's cards and those of this device can arrive in the same moment.
+        const sibling = shown.get(card.siblingKey);
+        if (waiting.has(card.id) || (sibling !== undefined && sibling !== card.id)) return false;
         shown.set(card.siblingKey, card.id);
         waiting.add(card.id);
-      }
-    },
+        return true;
+      }),
     graded: (card, comesBack) => {
       hold([card]);
-      dueAtStart?.delete(card.id);
+      dueAtStart.delete(card.id);
       if (!comesBack) waiting.delete(card.id);
     },
     skip,
     dueAhead: (queue) => {
       const left = dueAtStart;
-      if (left === undefined || inputs === undefined || left.size === 0) return 0;
+      if (inputs === undefined || left.size === 0) return 0;
       const later = order(inputs).filter(
         (choice) => choice.reason === 'due' && left.has(choice.card.id),
       ).length;

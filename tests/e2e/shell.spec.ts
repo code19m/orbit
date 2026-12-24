@@ -1,14 +1,17 @@
 import {
   captureButton,
   captureSheet,
-  draftCard,
   emptyInbox,
+  goTo,
+  inboxList,
+  inboxRow,
   navigation,
   noConnection,
   openInboxItem,
   quickCapture,
-  quickCaptureField,
   toast,
+  unsaved,
+  waitingCards,
 } from './support/app';
 import { expect, expectAccessible, test } from './support/fixtures';
 
@@ -37,63 +40,56 @@ test.describe('in a short window, as a laptop’s page zoomed to 200%', () => {
 });
 
 test.describe('without a connection', () => {
-  test('Today keeps what was typed, waits to save, and saves once back online', async ({
+  test('a capture is kept on the device, and saved by the next visit once back online', async ({
     signedIn: page,
     context,
   }) => {
-    await quickCaptureField(page).fill('serendipity');
-    const save = page.getByRole('button', { name: 'Save', exact: true });
-
+    // The development server cannot give a screen's code later on.
+    await goTo(page, 'Inbox');
+    await goTo(page, 'Today');
     await context.setOffline(true);
-
     await expect(noConnection(page)).toBeVisible();
-    await expect(quickCaptureField(page)).toHaveAccessibleDescription(
-      'No connection. Saving needs the internet.',
-    );
-    await expect(save).toBeDisabled();
-    await captureButton(page).click();
-    const sheet = captureSheet(page);
-    await expect(sheet.getByText('No connection. Saving needs the internet.')).toBeVisible();
-    await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
 
+    await quickCapture(page, 'serendipity');
+
+    await expect(toast(page, 'Saved on this device.')).toBeVisible();
+    await expect(unsaved(page, '1 change')).toBeVisible();
+    await goTo(page, 'Inbox');
+    await expect(inboxRow(page, 'serendipity')).toContainText('Waiting for a connection.');
+    await expectAccessible(page);
+
+    // The app is closed before the connection is back.
+    await page.goto('about:blank');
     await context.setOffline(false);
+    await page.goto('/inbox');
 
+    await expect(inboxRow(page, 'serendipity')).toContainText('serendipity (uz)');
     await expect(noConnection(page)).toBeHidden();
-    await expect(quickCaptureField(page)).toHaveValue('serendipity');
-    await save.click();
-    await expect(toast(page, 'Saved. The AI is drafting the card.')).toBeVisible();
+    await expect(inboxList(page).getByRole('link')).toHaveCount(1);
   });
 
-  test('an Inbox item cannot be approved or changed until back online', async ({
+  test('an approved card leaves the Inbox at once, and is ready to practise once back online', async ({
     signedIn: page,
     context,
   }) => {
     await quickCapture(page, 'serendipity');
     await openInboxItem(page, 'serendipity');
-    const approve = page.getByRole('button', { name: 'Approve' });
-
     await context.setOffline(true);
-
     await expect(noConnection(page)).toBeVisible();
-    await expect(approve).toBeDisabled();
-    await expect(approve).toHaveAccessibleDescription(
-      'No connection. Approving needs the internet.',
-    );
-    // Editing the capture writes at once; edits to the card wait on the screen for Approve.
+    // An edit still goes to the server first.
     await expect(page.getByRole('button', { name: 'Edit', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Edit card' })).toBeEnabled();
-    // Reading what is on screen still works.
-    await expect(draftCard(page, 'serendipity')).toBeVisible();
-    await page.getByRole('button', { name: 'More actions' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Discard' })).toBeDisabled();
-    await page.keyboard.press('Escape');
+    await expect(page.getByText('Editing needs a connection.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Approve' }).click();
+
+    await expect(emptyInbox(page)).toBeVisible();
+    await expect(unsaved(page, '1 change')).toBeVisible();
 
     await context.setOffline(false);
 
     await expect(noConnection(page)).toBeHidden();
-    await approve.click();
-    await expect(emptyInbox(page)).toBeVisible();
+    await goTo(page, 'Today');
+    // Today counts the cards that the server has.
+    await expect(waitingCards(page, 'New')).toHaveText('1');
   });
 });

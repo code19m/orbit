@@ -3,27 +3,19 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  flush,
   Loading,
   Match,
-  onCleanup,
-  resolve,
   Show,
   Switch,
   untrack,
 } from 'solid-js';
 import {
   type Approval,
-  approveItem,
-  captureRelated,
   DraftChangedError,
-  discardItem,
   editCapture,
   NotInInboxError,
   newItemId,
-  type Related,
   redraft,
-  restoreItem,
   setKind,
   splitItem,
 } from '~/data/items';
@@ -32,7 +24,7 @@ import { blankCard, type CardContent, checkContent, sameContent, withNote } from
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { topicNamed } from '~/domain/topics';
 import { CardPanel, type FamilyMember, fixCardHint } from '~/features/card';
-import { needsConnection, SAVE_FAILED } from '~/features/common';
+import { needsConnection, SAVE_FAILED, Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import { contentOf, type DraftView, draftView, KIND_LABELS, knownKind } from '~/features/item-row';
 import {
@@ -58,25 +50,29 @@ const MISSING = 'This item is no longer in the Inbox.';
 const READY = 'The card is ready.';
 const AI_TOO = 'The AI has written a card too.';
 const DISCARDED = 'Item discarded.';
-/** Undo runs once the toast is gone: a discarded item can still be restored. */
-const UNDO_FAILED = 'Could not undo. You can restore the item in the Library.';
 const FINISH_EDIT = 'Save or cancel the edit first.';
 const PICK_FIRST = 'Choose the kind of card first.';
 const CHANGING = 'The AI is changing the card.';
 const LEARN_TOO_HINT = 'Learn this too adds the word to your Inbox when you approve this card.';
-const RELATED_FAILED = 'Could not add the related words to your Inbox.';
 const relatedAdded = (count: number) =>
   `Added ${count} related ${count === 1 ? 'word' : 'words'} to your Inbox.`;
 const splitDone = (count: number) =>
   `Split into ${count} questions. The AI is drafting their cards.`;
 
-type Action = 'approve' | 'discard' | 'edit' | 'restart' | 'split';
+/** The writes the screen waits for. Approve and Discard are saved in the background. */
+type Action = 'edit' | 'restart' | 'split';
 
 /** Inbox item (screens.md §6): check the draft, then approve or change it. */
 export function InboxItem() {
   const params = useParams<{ id: string }>();
   return (
-    <Loading fallback={<ItemSkeleton />}>
+    <Loading
+      fallback={
+        <Waiting>
+          <ItemSkeleton />
+        </Waiting>
+      }
+    >
       {/* Keyed: the next item gets a fresh screen, with its own choices and notices. */}
       <Show when={params.id} keyed>
         {(id: string) => <ItemScreen id={id} />}
@@ -135,14 +131,15 @@ function ItemScreen(props: { id: string }) {
   // A write found the item already out of the Inbox, before the listener said so.
   const [gone, setGone] = createSignal(false);
   const presence = createMemo(() => {
-    if (shown() === undefined) return 'missing';
+    // This device's copy of the Inbox may be older than the item.
+    if (shown() === undefined) return app.synced() ? 'missing' : 'unknown';
     if (leaving()) return 'open';
     return gone() || current() === undefined ? 'handled' : 'open';
   });
 
   const view = createMemo((): DraftView => {
     const item = shown();
-    return item ? draftView(item, app.clock()) : { state: 'writing' };
+    return item ? draftView(item, app.clock(), app.online()) : { state: 'writing' };
   });
   const proposal = () => {
     const draft = view();
@@ -318,23 +315,6 @@ function ItemScreen(props: { id: string }) {
       Learn this too
     </Chip>
   );
-  /**
-   * Captures the marked members after the approval. The screen has moved on by then, so the
-   * result is a toast. Their ids are made once, so Try again never adds a word twice, even
-   * when the first try was saved but its answer was lost.
-   */
-  const addRelated = async (parent: Pick<Item, 'id' | 'siblingKey'>, related: Related[]) => {
-    try {
-      await captureRelated(app.store, parent, related, app.now());
-      showToast({ message: relatedAdded(related.length) });
-    } catch {
-      showToast({
-        message: RELATED_FAILED,
-        action: { label: 'Try again', onAction: () => void addRelated(parent, related) },
-      });
-    }
-  };
-
   // Choices. Until the learner picks, they follow the AI's suggestion for the current draft.
   const [levelChoice, setLevelChoice] = createDraftState<Level | null>(revision, null);
   const level = (): Level => levelChoice() ?? suggestion()?.level ?? 'recognize';
@@ -365,11 +345,12 @@ function ItemScreen(props: { id: string }) {
     },
   );
   createEffect(
-    () => ({ state: view().state, mine: ownCard() !== undefined }),
+    () => ({ state: shown() && view().state, mine: ownCard() !== undefined }),
     (now, before) => {
-      // Only a change of state is news; the learner's card coming or going is not.
-      if (before !== undefined && now.state === before.state) return;
-      const arrived = now.state === 'ready' && before !== undefined;
+      // Only a change of state is news; the learner's card coming or going is not, and neither
+      // is the item itself, once the Inbox from the server has it.
+      if (now.state === before?.state) return;
+      const arrived = now.state === 'ready' && before?.state !== undefined;
       setArrival(arrived ? (now.mine ? AI_TOO : READY) : null);
     },
   );
@@ -410,7 +391,8 @@ function ItemScreen(props: { id: string }) {
     setTopicChoice(next);
   };
 
-  // Writes. One at a time: a second press while one runs does nothing.
+  // Writes. One at a time: a second press while one runs does nothing. Approve and Discard
+  // leave the screen at once, and are the last ones.
   const [editing, setEditing] = createSignal<CaptureFields | null>(null);
   const [working, setWorking] = createSignal<Action | null>(null);
   // Read by the handlers: the signal shows a new value only after the next flush.
@@ -419,59 +401,39 @@ function ItemScreen(props: { id: string }) {
   // controls are removed and the shortcut goes with `approvable`.
   const idle = () => !inFlight && app.online();
 
-  /**
-   * Runs a write and explains a failure. Resolves true when it succeeded. The controls turn off
-   * while it runs, which takes focus from the one in use, such as a field the learner approved
-   * from with ⌘/Ctrl+Enter: after a failure, focus goes back to it.
-   */
+  /** Runs a write and explains a failure. Resolves true when it succeeded. */
   const attempt = async (action: Action, write: () => Promise<unknown>): Promise<boolean> => {
-    const focused = document.activeElement;
     inFlight = true;
     setWorking(action);
-    let done = false;
     try {
       await write();
-      done = true;
+      return true;
     } catch (error) {
       if (error instanceof NotInInboxError) setGone(true);
       else if (error instanceof DraftChangedError) noteChangedElsewhere();
       else showToast({ message: SAVE_FAILED });
+      return false;
     } finally {
       inFlight = false;
       setWorking(null);
     }
-    if (!done) {
-      // The controls are on again now, so focus can go back.
-      flush();
-      const lost = document.activeElement === null || document.activeElement === document.body;
-      if (lost && focused instanceof HTMLElement && focused.isConnected) focused.focus();
-    }
-    return done;
   };
 
   const approvable = () =>
     presence() === 'open' &&
     cardCheck()?.ok === true &&
-    app.online() &&
+    working() === null &&
     editing() === null &&
     !changing();
 
-  /**
-   * Moves on once this item left the Inbox. Back then skips the item, which is gone. A learner
-   * who opened another screen while the write ran stays there.
-   */
-  let onScreen = true;
-  onCleanup(() => {
-    onScreen = false;
-  });
-  const leave = (before: readonly Item[], doneId: string) => {
-    if (onScreen) navigate(nextPath(before, app.inbox(), doneId), { replace: true });
-  };
+  /** Moves on once this item left the Inbox. Back then skips the item, which is gone. */
+  const leave = (before: readonly Item[], doneId: string) =>
+    navigate(nextPath(before, app.inbox(), doneId), { replace: true });
 
-  const approve = async () => {
+  const approve = () => {
     const item = current();
     const check = cardCheck();
-    if (!idle() || !approvable() || item === undefined || !check?.ok) return;
+    if (inFlight || !approvable() || item === undefined || !check?.ok) return;
     const before = app.inbox();
     const approval: Approval = {
       // The card as the learner sees it, with their edits, tidied (domain/edit.ts).
@@ -481,26 +443,15 @@ function ItemScreen(props: { id: string }) {
       // The revision on screen: approval is refused if the stored draft has moved on since.
       revision: item.draft.revision,
     };
-    // Read now, as the learner may leave this screen while the approval is saved.
+    const { retention } = app.settings();
+    const { id: itemId, text: title, siblingKey } = item;
+    // Their ids are made once, so no word is added twice, however often this is sent.
     const related = relatedTerms(check.card).map((term) => ({ id: newItemId(app.store), term }));
+    inFlight = true;
+    void app.save({ kind: 'approve', itemId, title, approval, retention, related, siblingKey });
+    if (related.length > 0) showToast({ message: relatedAdded(related.length) });
     setLeaving(true);
-    const done = await attempt('approve', async () => {
-      const schedulers = await resolve(() => app.practice.schedulers());
-      await approveItem(
-        app.store,
-        item.id,
-        approval,
-        app.settings().retention,
-        schedulers,
-        app.now(),
-      );
-    });
-    if (!done) {
-      setLeaving(false);
-      return;
-    }
-    leave(before, item.id);
-    if (related.length > 0) void addRelated(item, related);
+    leave(before, itemId);
   };
 
   /** The parts the AI proposes for a question that asks several things. */
@@ -545,29 +496,23 @@ function ItemScreen(props: { id: string }) {
     },
   );
 
-  const undoDiscard = (itemId: string) => {
-    resolve(() => app.practice.schedulers())
-      .then((schedulers) =>
-        restoreItem(app.store, itemId, app.settings().retention, schedulers, app.now()),
-      )
-      .catch(() => showToast({ message: UNDO_FAILED }));
-  };
-
-  const discard = async () => {
+  const discard = () => {
     const item = current();
-    if (!idle() || item === undefined) return;
+    if (inFlight || item === undefined) return;
     const before = app.inbox();
-    setLeaving(true);
-    const done = await attempt('discard', () => discardItem(app.store, item.id, app.now()));
-    if (!done) {
-      setLeaving(false);
-      return;
-    }
+    const { retention } = app.settings();
+    const { id: itemId, text: title } = item;
+    inFlight = true;
+    void app.save({ kind: 'discard', itemId, title });
     showToast({
       message: DISCARDED,
-      action: { label: 'Undo', onAction: () => undoDiscard(item.id) },
+      action: {
+        label: 'Undo',
+        onAction: () => void app.save({ kind: 'restore', itemId, retention }),
+      },
     });
-    leave(before, item.id);
+    setLeaving(true);
+    leave(before, itemId);
   };
 
   /** Edit, Change kind and Draft again restart the draft from this device. */
@@ -594,8 +539,8 @@ function ItemScreen(props: { id: string }) {
       label: 'Discard',
       icon: 'trash',
       danger: true,
-      disabled,
-      onSelect: () => void discard(),
+      disabled: working() !== null,
+      onSelect: discard,
     };
     // A new draft would drop the learner's card without a word: while they have one, Cancel
     // drops it first, and these come back.
@@ -623,7 +568,7 @@ function ItemScreen(props: { id: string }) {
     const target = event.target as HTMLElement | null;
     if (target?.closest('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
     event.preventDefault();
-    void approve();
+    approve();
   };
   createEffect(approvable, (ready) => {
     if (!ready) return;
@@ -638,7 +583,6 @@ function ItemScreen(props: { id: string }) {
   };
 
   const hint = () => {
-    if (!app.online()) return needsConnection('Approving');
     if (editing() !== null) return FINISH_EDIT;
     if (changing()) return CHANGING;
     if (writingOwn() && ownCard() === undefined) return PICK_FIRST;
@@ -652,6 +596,11 @@ function ItemScreen(props: { id: string }) {
         {announcement()}
       </p>
       <Switch>
+        <Match when={presence() === 'unknown'}>
+          <Waiting>
+            <ItemSkeleton />
+          </Waiting>
+        </Match>
         <Match when={presence() === 'missing'}>
           <Gone title={MISSING} />
         </Match>
@@ -677,10 +626,9 @@ function ItemScreen(props: { id: string }) {
                   </Show>
                   <ActionBar
                     menu={menu()}
-                    approving={working() === 'approve'}
-                    canApprove={approvable() && working() === null}
+                    canApprove={approvable()}
                     hint={hint()}
-                    onApprove={() => void approve()}
+                    onApprove={approve}
                   />
                 </div>
               }

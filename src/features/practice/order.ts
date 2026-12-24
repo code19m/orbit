@@ -24,6 +24,24 @@ export function orderCards({ cards, schedulers, ...options }: OrderInput): Choic
   });
 }
 
+/** How many cards {@link comingItems} looks ahead, now and later. */
+const COMING = 20;
+
+/**
+ * The items of the cards that come first, now and when the next cards are due. This device
+ * reads them ahead, so the next session opens with a card at once, today or tomorrow, and goes
+ * on for a while without a connection.
+ */
+export function comingItems(
+  order: readonly Choice<Entry>[],
+  due: readonly Card[],
+  now: Date,
+): string[] {
+  const first = order.slice(0, COMING).map((choice) => choice.card.stored);
+  const later = due.filter((card) => card.fsrs.dueAt > now).slice(0, COMING);
+  return [...new Set([...first, ...later].map((card) => card.itemId))];
+}
+
 export interface Waiting {
   /** Cards whose review time has come, or their next learning step. */
   due: number;

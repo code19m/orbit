@@ -13,21 +13,14 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import {
-  archiveItem,
-  changeLevel,
-  discardItem,
-  itemStream,
-  restoreItem,
-  setTopics,
-} from '~/data/items';
+import { archiveItem, changeLevel, discardItem, restoreItem, setTopics } from '~/data/items';
 import { live } from '~/data/live';
 import { type Item, itemContent, type KindContent } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
 import { type Level, TEMPLATES } from '~/domain/model';
 import { topicIdsFor } from '~/domain/topics';
 import { CardPanel, CardView, LEVEL_OPTIONS, levelHint } from '~/features/card';
-import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { Failed, needsConnection, SAVE_FAILED, UNDO_FAILED, Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import { cardState, kindOf, TEMPLATE_NAMES, useLibrary } from '~/features/library-session';
 import {
@@ -49,7 +42,6 @@ import {
 import { createChoice } from './choice';
 import { ItemCard } from './ItemCard';
 import styles from './LibraryItem.module.css';
-import { LoadFailed } from './LoadFailed';
 import { TopicsSheet } from './TopicsSheet';
 
 /** Messages from screens.md §11. */
@@ -68,6 +60,7 @@ const PAUSED_BY_LEVEL =
 
 /** Library item (screens.md §8): the card, its cards' states, and what can change. */
 export function LibraryItem() {
+  const app = useApp();
   const params = useParams<{ id: string }>();
   const library = useLibrary();
   // Back to the search this item was opened from reads nothing again.
@@ -79,10 +72,21 @@ export function LibraryItem() {
         {(id: string) => (
           <Errored
             fallback={(error, reset) => (
-              <LoadFailed title="Could not load this item." error={error()} onRetry={reset} />
+              <Failed
+                title="Could not load this item."
+                error={error()}
+                online={app.online()}
+                onRetry={reset}
+              />
             )}
           >
-            <Loading fallback={<ItemSkeleton />}>
+            <Loading
+              fallback={
+                <Waiting>
+                  <ItemSkeleton />
+                </Waiting>
+              }
+            >
               <ItemScreen id={id} />
             </Loading>
           </Errored>
@@ -105,9 +109,9 @@ function draftContent(proposal: Proposal): KindContent {
 }
 
 function ItemScreen(props: { id: string }) {
-  const app = useApp();
+  const library = useLibrary();
   // Its own listener: one read when the screen opens, then changes from any device.
-  const item = live(() => itemStream(app.store, props.id));
+  const item = live(() => library.item(props.id));
   const announcement = () => {
     const found = item();
     if (found === null) return GONE;
@@ -403,7 +407,13 @@ function CardStates(props: { itemId: string; archived: boolean }) {
         </Loading>
       }
     >
-      <Loading fallback={<CardStatesSkeleton />}>
+      <Loading
+        fallback={
+          <Show when={app.online()} fallback={<p class={styles.none}>Needs a connection.</p>}>
+            <CardStatesSkeleton />
+          </Show>
+        }
+      >
         <Show when={sorted().length > 0} fallback={<p class={styles.none}>No cards yet.</p>}>
           <dl class={styles.states}>
             <For each={sorted()} keyed={(card) => card.id}>

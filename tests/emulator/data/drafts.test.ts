@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore';
 import { describe, expect, it, vi } from 'vitest';
 import { claimDraft, completeDraft, failDraft } from '~/data/drafts';
-import { approveItem, captureItem } from '~/data/items';
+import { approveItem, captureMany } from '~/data/items';
 import { itemsRef } from '~/data/store';
 import type { Proposal, VocabContent } from '~/domain/content';
 import { LEASE_MS } from '~/domain/draft';
@@ -48,7 +48,8 @@ const proposal = {
   level: 'master',
 } satisfies Proposal;
 
-const capture = () => captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+/** A plain write, which the server may get after the claim is asked for. */
+const capture = async () => (await captureMany(store(), ['regard'], NOW))[0] as string;
 const draftOf = async (id: string) => (await storedItem(store(), id))?.draft;
 
 describe('draft storage', () => {

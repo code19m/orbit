@@ -18,9 +18,10 @@ import {
 import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
 import { ENGLISH } from '~/domain/topics';
-import { AppContext, type AppServices } from '~/features/context';
+import { AppContext, type AppServices, UnsavedError } from '~/features/context';
 import type { DevicePrefs, VoiceChoices } from '~/platform';
 import { NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { FakeEventSource } from '~/test/fake-events';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
@@ -73,7 +74,9 @@ interface Start {
   hold?: boolean;
   /** The settings arrive once this settles, as the first snapshot does. */
   loading?: Promise<void>;
-  signOut?: () => Promise<void>;
+  /** False while the settings are this device's copy. */
+  synced?: boolean;
+  signOut?: (anyway?: boolean) => Promise<void>;
   /** The voices saved on this device. */
   voices?: Partial<VoiceChoices>;
   /** The topics the learner added; English is always there. */
@@ -86,6 +89,7 @@ function setup(start: Start = {}) {
     ...start.settings,
   });
   const [online, setOnline] = createSignal(true);
+  const [synced, setSynced] = createSignal(start.synced ?? true);
   const [open, setOpen] = createSignal(true);
   const [added, setTopics] = createSignal<Topic[]>(start.topics ?? []);
   const topics = createMemo(() => [ENGLISH, ...added()]);
@@ -125,6 +129,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: 'kim@example.com', photoUrl: null }),
       store: {} as UserStore,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -135,6 +140,10 @@ function setup(start: Start = {}) {
       topics,
       inbox: () => [],
       practice: {} as AppServices['practice'],
+      synced,
+      whenSynced: () => true,
+      keeps: () => true,
+      save: async () => true,
       signOut,
     };
     return (
@@ -151,7 +160,17 @@ function setup(start: Start = {}) {
     setOpen(false);
     flush();
   };
-  return { writes, setSettings, setOnline, setTopics, leave, prefs, signOut, showTheme };
+  return {
+    writes,
+    setSettings,
+    setOnline,
+    setSynced,
+    setTopics,
+    leave,
+    prefs,
+    signOut,
+    showTheme,
+  };
 }
 
 const group = (name: string) => screen.getByRole('region', { name });
@@ -194,6 +213,43 @@ describe('Settings: loading', () => {
     expect(await screen.findByRole('region', { name: 'Translations' })).toBeTruthy();
     expect(screen.queryByText('Loading')).toBeNull();
     expect(radio('Dark').checked).toBe(true);
+  });
+
+  it('shows what this device kept at once, to change once the stored settings are in', async () => {
+    const { writes, setSettings, setSynced } = setup({
+      synced: false,
+      settings: { translationLanguages: ['ru'] },
+      topics: [{ id: 'list-travel', name: 'Travel' }],
+    });
+    expect(languageNames()).toEqual(['Russian']);
+    // A change made from the copy would store the rest of it too, such as an old language.
+    const remove = () =>
+      screen.getByRole('button', { name: 'Remove Russian' }) as HTMLButtonElement;
+    const controls = () => [
+      remove(),
+      radio('Dark'),
+      aboutMe(),
+      screen.getByRole('button', { name: 'Delete Travel' }) as HTMLButtonElement,
+    ];
+    expect(controls().map((control) => control.disabled)).toEqual([true, true, true, true]);
+
+    setSettings({ ...DEFAULT_SETTINGS, translationLanguages: ['ru', 'de'] });
+    setSynced(true);
+    flush();
+    expect(languageNames()).toEqual(['Russian', 'German']);
+    expect(controls().map((control) => control.disabled)).toEqual([false, false, false, false]);
+    await userEvent.click(remove());
+    expect(writes.map((write) => write.change)).toEqual([{ translationLanguages: ['de'] }]);
+  });
+
+  it('says what it waits for without a connection, when this device kept nothing', async () => {
+    const { setOnline, signOut } = setup({ loading: new Promise(() => {}) });
+    setOnline(false);
+
+    expect(await screen.findByText('This needs a connection.')).toBeTruthy();
+    expect(screen.queryByText('Loading')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenCalledOnce();
   });
 });
 
@@ -992,7 +1048,7 @@ describe('Settings: topics', () => {
     flush();
     const save = within(rename).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(reason(save)).toBe('No connection. Saving needs the internet.');
+    expect(reason(save)).toBe('Saving needs a connection.');
     await userEvent.keyboard('{Escape}');
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
@@ -1004,7 +1060,7 @@ describe('Settings: topics', () => {
     flush();
     const confirm = within(ask).getByRole('button', { name: 'Delete topic' }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
-    expect(reason(confirm)).toBe('No connection. Deleting needs the internet.');
+    expect(reason(confirm)).toBe('Deleting needs a connection.');
   });
 
   it('asks before deleting, shows how far it is, then moves focus to the next topic', async () => {
@@ -1113,9 +1169,9 @@ describe('Settings: offline', () => {
     // Said once on screen; each group repeats its reason for screen readers only.
     const shown = (text: string) =>
       screen.queryAllByText(text).filter((node) => !node.classList.contains('visually-hidden'));
-    expect(shown('No connection. Saving and exporting need the internet.')).toHaveLength(1);
-    expect(shown('No connection. Saving needs the internet.')).toEqual([]);
-    expect(shown('No connection. Exporting needs the internet.')).toEqual([]);
+    expect(shown('Saving and exporting need a connection.')).toHaveLength(1);
+    expect(shown('Saving needs a connection.')).toEqual([]);
+    expect(shown('Exporting needs a connection.')).toEqual([]);
     for (const title of [
       'Translations',
       'About me',
@@ -1125,14 +1181,10 @@ describe('Settings: offline', () => {
       'Appearance',
       'Topics',
     ]) {
-      expect(
-        within(group(title)).getByText('No connection. Saving needs the internet.'),
-      ).toBeTruthy();
+      expect(within(group(title)).getByText('Saving needs a connection.')).toBeTruthy();
     }
-    expect(
-      within(group('Your data')).getByText('No connection. Exporting needs the internet.'),
-    ).toBeTruthy();
-    expect(within(group('Account')).queryByText(/No connection/)).toBeNull();
+    expect(within(group('Your data')).getByText('Exporting needs a connection.')).toBeTruthy();
+    expect(within(group('Account')).queryByText(/needs a connection/)).toBeNull();
     expect(radio('Dark').disabled).toBe(true);
     expect(radio('UK').disabled).toBe(true);
     expect(aboutMe().disabled).toBe(true);
@@ -1228,5 +1280,47 @@ describe('Settings: your data and account', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Could not sign out. Try again in a moment.',
     );
+  });
+
+  it('asks before signing out loses changes that are not saved yet', async () => {
+    const { signOut } = setup({
+      signOut: (anyway) => (anyway ? Promise.resolve() : Promise.reject(new UnsavedError(3))),
+    });
+    const signOutButton = screen.getByRole('button', { name: 'Sign out' });
+    await userEvent.click(signOutButton);
+
+    const sheet = await screen.findByRole('dialog', { name: 'Sign out and lose 3 changes?' });
+    expect(
+      within(sheet).getByText('They are not saved yet. Orbit saves them when you are back online.'),
+    ).toBeTruthy();
+    // Nothing failed: the learner decides, starting on the choice that loses nothing.
+    expect(screen.queryByRole('alert')).toBeNull();
+    const cancel = within(sheet).getByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
+    await userEvent.click(cancel);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(signOut.mock.calls).toEqual([[false]]);
+
+    await userEvent.click(signOutButton);
+    const again = await screen.findByRole('dialog', { name: 'Sign out and lose 3 changes?' });
+    await userEvent.click(within(again).getByRole('button', { name: 'Sign out' }));
+    expect(signOut).toHaveBeenLastCalledWith(true);
+  });
+
+  it('closes the question and says so when signing out fails then', async () => {
+    setup({
+      signOut: (anyway) => Promise.reject(anyway ? new Error('broken') : new UnsavedError(1)),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    const sheet = await screen.findByRole('dialog', { name: 'Sign out and lose 1 change?' });
+    expect(
+      within(sheet).getByText('It is not saved yet. Orbit saves it when you are back online.'),
+    ).toBeTruthy();
+
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Sign out' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not sign out. Try again in a moment.',
+    );
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });

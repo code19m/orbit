@@ -9,7 +9,7 @@ import {
 } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Session, sessionStream, signIn } from './auth';
+import { type Account, type Session, sessionStream, signIn, validToken } from './auth';
 import type { Services } from './firebase';
 
 /**
@@ -59,10 +59,10 @@ function deferred<T>() {
 }
 
 /** Follows the session; returns what it reported so far. */
-function follow() {
+function follow(remembered?: Account) {
   const sessions: Session[] = [];
   const errors: unknown[] = [];
-  sessionStream(services)(
+  sessionStream(services, remembered)(
     (session) => sessions.push(session),
     (error) => errors.push(error),
   );
@@ -119,6 +119,86 @@ describe('sessionStream', () => {
 
     expect(sessions.map((session) => session.status)).toEqual(['signed-out', 'no-access']);
     expect(sessions[1]).toMatchObject({ account: { uid: 'bob' } });
+  });
+});
+
+describe('sessionStream on a device that remembers its account', () => {
+  const alice: Account = { uid: 'alice', name: 'Old name', email: null, photoUrl: null };
+  const renamed = { status: 'signed-in', account: { ...alice, name: 'alice' } };
+
+  it('is signed in at once, then follows the account', async () => {
+    fake.access.set('alice', found(true));
+    const { sessions, signInAs } = follow(alice);
+    expect(sessions).toEqual([{ status: 'signed-in', account: alice }]);
+
+    signInAs(user('alice'));
+    expect(sessions[1]).toEqual(renamed);
+    await settled();
+    expect(sessions).toHaveLength(2);
+  });
+
+  it.each([
+    ['cannot be read', 'unavailable'],
+    // App Check without a valid token gets this answer to everything.
+    ['is refused', 'permission-denied'],
+  ])('stays signed in when the allowlist %s', async (_, code) => {
+    fake.access.set('alice', failed(code));
+    const { sessions, errors, signInAs } = follow(alice);
+    signInAs(user('alice'));
+    await settled();
+    expect(sessions.at(-1)).toEqual(renamed);
+    expect(errors).toEqual([]);
+  });
+
+  it('loses access when the allowlist no longer has it', async () => {
+    fake.access.set('alice', found(false));
+    const { sessions, signInAs } = follow(alice);
+    signInAs(user('alice'));
+    await settled();
+    expect(sessions.at(-1)?.status).toBe('no-access');
+  });
+
+  it('is signed out when Firebase has no session, and then waits for the check again', async () => {
+    const slow = deferred<{ exists: () => boolean }>();
+    fake.access.set('alice', () => slow.promise);
+    const { sessions, signInAs } = follow(alice);
+    signInAs(null);
+    signInAs(user('alice'));
+    await settled();
+    expect(sessions.map((session) => session.status)).toEqual(['signed-in', 'signed-out']);
+
+    slow.resolve({ exists: () => true });
+    await settled();
+    expect(sessions.at(-1)).toEqual(renamed);
+  });
+
+  it('waits for the check of another account', async () => {
+    fake.access.set('bob', failed('unavailable'));
+    const { sessions, errors, signInAs } = follow(alice);
+    signInAs(user('bob'));
+    await settled();
+    expect(sessions).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+  });
+});
+
+describe('validToken', () => {
+  it('waits for the session, and fails when its token cannot be renewed', async () => {
+    const restored = deferred<void>();
+    const getIdToken = vi.fn(async () => 'token');
+    const auth = { authStateReady: () => restored.promise, currentUser: { getIdToken } };
+    const heard = vi.fn();
+    const token = validToken({ ...services, auth: auth as unknown as Auth }).then(heard);
+    await settled();
+    expect(getIdToken).not.toHaveBeenCalled();
+    restored.resolve();
+    await token;
+    expect(heard).toHaveBeenCalledOnce();
+
+    const offline = new FirebaseError(AuthErrorCodes.NETWORK_REQUEST_FAILED, 'Offline');
+    getIdToken.mockRejectedValue(offline);
+    const again = validToken({ ...services, auth: auth as unknown as Auth });
+    await expect(again).rejects.toBe(offline);
   });
 });
 

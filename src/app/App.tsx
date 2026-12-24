@@ -1,12 +1,15 @@
-import { createRouter, useLocation } from '@solidjs/router';
+import { createRouter } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { Errored, Loading, lazy, Show } from 'solid-js';
+import { Errored, Loading, lazy } from 'solid-js';
 import { readConfig } from '~/data/config';
-import { createDevicePrefs, createOnline } from '~/platform';
-import { Banner, Button, ToastRegion } from '~/ui';
+import { Failed } from '~/features/common';
+import { createConnection, createDevicePrefs } from '~/platform';
+import { ToastRegion } from '~/ui';
 import { Frame } from './Frame';
+import { Notices } from './Notices';
 import { routes } from './routes';
-import { PageSkeleton, StartFailed } from './states';
+import type { SignedInProps } from './SignedIn';
+import { PageSkeleton } from './states';
 import type { UpdateState } from './update';
 
 /** Development-only component gallery, opened with `?gallery`. Not part of production builds. */
@@ -27,32 +30,12 @@ export function App(props: { update?: UpdateState | undefined }) {
 }
 
 function Root(props: { update?: UpdateState | undefined; children?: JSX.Element }) {
-  const online = createOnline();
+  const connection = createConnection();
   const prefs = createDevicePrefs();
   const config = readConfig(import.meta.env);
-  const location = useLocation();
 
-  /** The notices under the header (screens.md §2). Never the update during practice. */
-  const banners = () => (
-    <>
-      <Show when={props.update?.ready() && location.pathname !== '/practice'}>
-        <Banner
-          icon="refresh"
-          action={
-            <Button size="small" variant="secondary" onClick={() => props.update?.apply()}>
-              Reload
-            </Button>
-          }
-        >
-          A new version of Orbit is ready.
-        </Banner>
-      </Show>
-      <Show when={!online()}>
-        <Banner icon="wifi-off">
-          No connection. Orbit will continue when you are back online.
-        </Banner>
-      </Show>
-    </>
+  const banners: SignedInProps['banners'] = (saves) => (
+    <Notices update={props.update} connection={connection} saves={saves} />
   );
 
   // The configuration is read once at build time; it never changes while the app runs.
@@ -70,7 +53,12 @@ function Root(props: { update?: UpdateState | undefined; children?: JSX.Element 
       <Errored
         fallback={(error, reset) => (
           <Frame banners={banners()}>
-            <StartFailed error={error()} onRetry={reset} />
+            <Failed
+              title="Orbit could not start."
+              error={error()}
+              online={connection.online()}
+              onRetry={reset}
+            />
           </Frame>
         )}
       >
@@ -81,7 +69,7 @@ function Root(props: { update?: UpdateState | undefined; children?: JSX.Element 
             </Frame>
           }
         >
-          <Gate config={ready} online={online} prefs={prefs} banners={banners}>
+          <Gate config={ready} connection={connection} prefs={prefs} banners={banners}>
             {props.children}
           </Gate>
         </Loading>

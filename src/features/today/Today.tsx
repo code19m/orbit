@@ -11,13 +11,14 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
-import { captureItem, removeItem } from '~/data/items';
+import { live, type Source } from '~/data/live';
+import type { Item } from '~/data/schemas';
 import { LIMITS } from '~/domain/model';
-import { topicFilters } from '~/domain/topics';
-import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
-import { useApp } from '~/features/context';
+import { topicFilters, topicIdsFor } from '~/domain/topics';
+import { letterOf, ownsKeys, saveCapture } from '~/features/common';
+import { type AppServices, useApp } from '~/features/context';
 import { draftView, InboxRow, WritingStatus } from '~/features/item-row';
-import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
+import { comingItems, countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
@@ -31,7 +32,6 @@ import {
   Skeleton,
   Stat,
   Stats,
-  showToast,
   Tag,
 } from '~/ui';
 import styles from './Today.module.css';
@@ -65,7 +65,7 @@ function PracticePanel() {
   // A topic deleted meanwhile filters nothing out.
   const topicId = createMemo(() => topics().find((topic) => topic.id === chosen())?.id);
 
-  const fresh = createFreshCards(app, topicId);
+  const fresh = createFreshCards(app, topicId, { atOnce: true });
   const order = createMemo(() =>
     orderCards({
       cards: [...app.practice.due(), ...fresh()],
@@ -76,18 +76,15 @@ function PracticePanel() {
     }),
   );
   const waiting = createMemo(() => countWaiting(order()));
+  // Read before they are needed, so that practice opens with a card at once.
+  createEffect(
+    () => (app.online() ? comingItems(order(), app.practice.due(), app.clock()) : []),
+    (itemIds) => void app.practice.items.prepare(itemIds),
+  );
   // Practice also shows cards that are not due yet, so it can start when the learner has any
-  // card. The lists hold only some of them: without one there, a single card is read to know.
-  const noneListed = createMemo(() => order().length === 0);
-  const startable = createMemo((): boolean | Promise<boolean> => {
-    if (!noneListed()) return true;
-    return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
-      // The card is left out when it is damaged, but others may follow it.
-      ({ cards, next }) => cards.length > 0 || next !== undefined,
-      // Not known, such as without a connection: practice can be tried, and says what is wrong.
-      () => true,
-    );
-  });
+  // card. The lists hold only some of them.
+  const listed = createMemo(() => order().length > 0);
+  const startable = live(() => (listed() ? LISTED : hasCards(app, topicId())));
   // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
   /** "7", or "50+" when the list of new cards is cut: more of them wait. */
@@ -160,6 +157,44 @@ function PracticePanel() {
   );
 }
 
+/** A card is on one of the lists, so there is nothing to look for. */
+const LISTED: Source<boolean> = (next) => {
+  next(true);
+  return () => {};
+};
+
+/**
+ * Whether the learner has a card to practise that no list on this device holds: a single card is
+ * read to know. Until that answers, an item kept from an earlier session says yes, though its
+ * cards may be archived since. Without an answer, practice may start: it says itself when it
+ * cannot go on.
+ */
+function hasCards(app: AppServices, topicId: string | undefined): Source<boolean> {
+  return (next) => {
+    let over = false;
+    const answer = (has: boolean) => {
+      if (!over) next(has);
+      over = true;
+    };
+    void app.practice.items.kept().then((items) => {
+      const kept = [...items.values()];
+      const has = topicId ? kept.some((item) => hasTopic(item, topicId)) : kept.length > 0;
+      if (has && !over) next(true);
+    });
+    cardsAhead(app.store, app.now(), { topicId, max: 1 }).then(
+      // The card is left out when it is damaged, but others may follow it.
+      ({ cards, next: more }) => answer(cards.length > 0 || more !== undefined),
+      () => answer(true),
+    );
+    return () => {
+      over = true;
+    };
+  };
+}
+
+const hasTopic = ({ kind, topicIds }: Item, topicId: string) =>
+  kind !== null && topicIdsFor(kind, topicIds).includes(topicId);
+
 /** The numbers and the button while they load, in their shape, so that nothing moves. */
 function StartSkeleton() {
   return (
@@ -200,42 +235,17 @@ function NoCards(props: { inTopic: boolean; newCardsOff: boolean }) {
 function CapturePanel() {
   const app = useApp();
   const [text, setText] = createSignal('');
-  const [saving, setSaving] = createSignal(false);
   const blank = () => text().trim() === '';
-  // Read by the handler: the signal shows a new value only after the next flush.
-  let inFlight = false;
-  let form: HTMLFormElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
 
-  const save = async (event?: SubmitEvent) => {
-    event?.preventDefault();
-    if (blank() || inFlight || !app.online()) return;
-    inFlight = true;
-    setSaving(true);
-    const saved = text();
-    try {
-      const id = await captureItem(app.store, { text: saved, source: 'text' }, app.now());
-      // Words typed or dictated while saving stay for the next capture.
-      if (text() === saved) setText('');
-      showToast({
-        message: 'Saved. The AI is drafting the card.',
-        action: {
-          label: 'Undo',
-          onAction: () => {
-            removeItem(app.store, id).catch(() => showToast({ message: UNDO_FAILED }));
-          },
-        },
-      });
-    } catch {
-      showToast({ message: SAVE_FAILED });
-    } finally {
-      inFlight = false;
-      setSaving(false);
-      // Save turns disabled once the field is empty, which drops its focus: the next capture
-      // starts in the field, not on the page, where S would start a session.
-      const active = document.activeElement;
-      if (active === null || active === document.body || form?.contains(active)) field?.focus();
-    }
+  const save = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (blank()) return;
+    saveCapture(app, { text: text(), source: 'text' });
+    setText('');
+    // Save turns disabled once the field is empty, which drops its focus: the next capture
+    // starts in the field, not on the page, where S would start a session.
+    field?.focus();
   };
 
   return (
@@ -244,7 +254,7 @@ function CapturePanel() {
       mark={<Hint about="Capture" text={CAPTURE_HINT} />}
       class={styles.capture}
     >
-      <form ref={form} class={styles.captureForm} onSubmit={save}>
+      <form class={styles.captureForm} onSubmit={save}>
         <VoiceTextField
           label="Add a word, phrase or question"
           hideLabel
@@ -256,15 +266,13 @@ function CapturePanel() {
           }}
           maxLength={LIMITS.itemText}
           enterKeyHint="done"
-          description={app.online() ? undefined : needsConnection('Saving')}
           class={styles.captureField}
         />
         <Button
           type="submit"
           variant="secondary"
           size="medium"
-          busy={saving()}
-          disabled={blank() || !app.online()}
+          disabled={blank()}
           class={styles.save}
         >
           Save
@@ -280,7 +288,9 @@ function InboxPanel() {
   const first = createMemo(() => app.inbox().slice(0, INBOX_ROWS));
   // Counted as the rows show them: a card that could not be read has failed.
   const ready = createMemo(
-    () => app.inbox().filter((item) => draftView(item, app.clock()).state === 'ready').length,
+    () =>
+      app.inbox().filter((item) => draftView(item, app.clock(), app.online()).state === 'ready')
+        .length,
   );
   return (
     <Show when={first().length > 0}>

@@ -2,6 +2,7 @@ import {
   type AI,
   AIError,
   AIErrorCode,
+  type Content,
   FinishReason,
   type GenerateContentResponse,
   GoogleAIBackend,
@@ -78,7 +79,7 @@ export function toAiError(error: unknown, signal?: AbortSignal): unknown {
         return new AiError('failed', { cause: error });
     }
   }
-  // The SDK's own timeout aborts the request.
+  // The request took too long (inTime).
   if (error instanceof Error && error.name === 'AbortError') {
     return new AiError('unavailable', { cause: error });
   }
@@ -89,6 +90,33 @@ const toPart = (part: RequestPart): Part =>
   'text' in part
     ? { type: 'text', text: part.text }
     : { type: 'inlineData', inlineData: part.inlineData };
+
+/**
+ * Runs a request until it answers, is cancelled or takes too long. The SDK can do that too, but
+ * only for the call to Gemini: before it, the request waits for an App Check token, which may
+ * never come, and that wait hears neither the SDK's time limit nor a cancel.
+ */
+async function inTime<T>(
+  request: (signal: AbortSignal) => Promise<T>,
+  cancel: AbortSignal | undefined,
+): Promise<T> {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const stopped = new Promise<never>((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason));
+  });
+  // Without a reason, so that both read as a plain AbortError.
+  const stop = () => controller.abort();
+  const timer = setTimeout(stop, TIMEOUT_MS);
+  if (cancel?.aborted) stop();
+  cancel?.addEventListener('abort', stop);
+  try {
+    return await Promise.race([request(signal), stopped]);
+  } finally {
+    clearTimeout(timer);
+    cancel?.removeEventListener('abort', stop);
+  }
+}
 
 /**
  * The real client: Gemini through Firebase AI Logic, on the default Firebase app that `data/`
@@ -105,20 +133,15 @@ export function createGeminiClient(model: string = AI_MODEL): AiClient {
         backend: new GoogleAIBackend(),
         useLimitedUseAppCheckTokens: true,
       });
-      const generative = getGenerativeModel(
-        ai,
-        {
-          model,
-          systemInstruction: system,
-          generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
-        },
-        { timeout: TIMEOUT_MS },
-      );
-      const result = await generative.generateContent(
-        { contents: [{ role: 'user', parts: parts.map(toPart) }] },
-        signal ? { signal } : undefined,
-      );
-      return result.response.text();
+      const generative = getGenerativeModel(ai, {
+        model,
+        systemInstruction: system,
+        generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
+      });
+      const contents: Content[] = [{ role: 'user', parts: parts.map(toPart) }];
+      const ask = (limit: AbortSignal) =>
+        generative.generateContent({ contents }, { signal: limit });
+      return (await inTime(ask, signal)).response.text();
     } catch (error) {
       throw toAiError(error, signal);
     }

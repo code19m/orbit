@@ -9,7 +9,6 @@ import {
   CaptureError,
   captureItem,
   captureMany,
-  captureOnce,
   captureRelated,
   changeLevel,
   DraftChangedError,
@@ -34,7 +33,7 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { ENGLISH, listedTopicId } from '~/domain/topics';
 import { QUESTION } from '~/test/content';
 import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedCards, storedItem, storeTopics, useStore } from './store';
+import { captureNew, nextValue, storedCards, storedItem, storeTopics, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -48,14 +47,14 @@ const approved = (level: 'recognize' | 'master' = 'master', topicIds: string[] =
 });
 
 async function capturedAndApproved(level: 'recognize' | 'master' = 'master') {
-  const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+  const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
   await approveItem(store(), id, approved(level), retention, schedulers, NOW);
   return id;
 }
 
 /** An approved study question with these topics, and its one card. */
 async function approvedQuestion(topicIds: string[] = []) {
-  const id = await captureItem(store(), { text: QUESTION.question, source: 'text' }, NOW);
+  const id = await captureNew(store(), { text: QUESTION.question, source: 'text' }, NOW);
   const approval = {
     ...approved('master', topicIds),
     approved: { kind: 'question' as const, content: QUESTION },
@@ -71,7 +70,7 @@ const topicsOf = async (id: string) => ({
 
 /** An Inbox item whose first draft attempt failed. */
 async function failedDraft() {
-  const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+  const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
   await claimDraft(store(), id, 'phone', () => NOW);
   await failDraft(store(), id, 'phone', 'quota', NOW);
   return id;
@@ -84,8 +83,8 @@ const straddling = (max: number) => `${'a'.repeat(max - 1)}🙂b`;
 
 describe('capture', () => {
   it('saves a capture to the Inbox as its own sibling group, oldest first', async () => {
-    const first = await captureItem(store(), { text: 'regardless', source: 'text' }, NOW);
-    const second = await captureItem(
+    const first = await captureNew(store(), { text: 'regardless', source: 'text' }, NOW);
+    const second = await captureNew(
       store(),
       { text: 'put off', source: 'share', context: { source: 'https://ex.com' } },
       later(1),
@@ -103,7 +102,7 @@ describe('capture', () => {
   });
 
   it('stores the kind chosen at capture in the same write, and drafting reads it', async () => {
-    const id = await captureItem(
+    const id = await captureNew(
       store(),
       { text: 'present perfect', source: 'text', kind: 'grammar' },
       NOW,
@@ -126,13 +125,13 @@ describe('capture', () => {
       source: 'share' as const,
       context: { source: 'https://ex.com' },
     };
-    await captureOnce(store(), id, shared, NOW);
+    await captureItem(store(), id, shared, NOW);
     await claimDraft(store(), id, 'phone', () => NOW);
 
     // The same share again, with the very same data: a plain set would pass the rules as an
     // update and start the draft over. Then other data under the same id.
-    await captureOnce(store(), id, shared, NOW);
-    await captureOnce(store(), id, { ...shared, text: 'something else' }, later(1));
+    await captureItem(store(), id, shared, NOW);
+    await captureItem(store(), id, { ...shared, text: 'something else' }, later(1));
 
     expect(await item(id)).toMatchObject({
       text: 'regardless',
@@ -203,7 +202,7 @@ describe('capture', () => {
   });
 
   it('undoes a capture, but never deletes an approved item', async () => {
-    const inbox = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    const inbox = await captureNew(store(), { text: 'x', source: 'text' }, NOW);
     await removeItem(store(), inbox);
     expect(await storedItem(store(), inbox)).toBeNull();
     const kept = await capturedAndApproved();
@@ -227,7 +226,7 @@ describe('Inbox changes', () => {
   });
 
   it('refuses to save an edit with empty text, with a reason the app can show', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     await expect(editCapture(store(), id, { text: ' \n ' }, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
@@ -279,7 +278,7 @@ describe('Inbox changes', () => {
     'says an item deleted on another device is not in the Inbox, asked to %s it',
     async (_, change) => {
       // Undo of the capture on the other device deleted it.
-      const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+      const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
       await removeItem(store(), id);
       await expect(change(id)).rejects.toThrow(NotInInboxError);
       expect(await storedItem(store(), id)).toBeNull();
@@ -311,7 +310,7 @@ describe('approval and level', () => {
   });
 
   it('gives a word and its cards English, whatever topics were chosen', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     await storeTopics(store(), [listedTopicId('work')]);
     const approval = approved('master', [listedTopicId('work')]);
     await approveItem(store(), id, approval, retention, schedulers, NOW);
@@ -338,7 +337,7 @@ describe('approval and level', () => {
   });
 
   it('approves content whose optional field the AI left blank', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     const content = { ...vocabContent(), register: ' ' } as VocabContent;
     await approveItem(
       store(),
@@ -375,7 +374,7 @@ describe('approval and level', () => {
   });
 
   it('refuses to approve a draft that was restarted after the learner saw it', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     const seen = (await item(id)).draft.revision;
     // Meanwhile the capture is edited on the other device, so the draft starts again.
     await editCapture(store(), id, { text: 'regardless' }, later(1));
@@ -453,7 +452,7 @@ describe('approval and level', () => {
   });
 
   it('sets no topics on an item that was never approved', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     await expect(
       setTopics(store(), id, [ENGLISH.id], retention, schedulers, later(1)),
     ).rejects.toThrow('not approved yet');
@@ -494,7 +493,7 @@ describe('approval and level', () => {
   });
 
   it('puts no content on an item that was never approved', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text', kind: 'vocab' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text', kind: 'vocab' }, NOW);
     const content = { kind: 'vocab' as const, content: vocabContent() as VocabContent };
     await expect(updateContent(store(), id, content, later(1))).rejects.toThrow('never approved');
     await discardItem(store(), id, later(2));
@@ -511,14 +510,14 @@ describe('split', () => {
   const PARTS = ['What is a serving engine?', 'What is batching?', 'What is a KV cache?'];
 
   it('replaces a question with one Inbox question per part, in its place and in order', async () => {
-    const older = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const older = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     const context = { sentence: 'From the talk.', source: 'https://ex.com/llm' };
-    const question = await captureItem(
+    const question = await captureNew(
       store(),
       { text: 'Explain LLM serving', source: 'voice', context, kind: 'question' },
       later(1),
     );
-    const newer = await captureItem(store(), { text: 'put off', source: 'text' }, later(2));
+    const newer = await captureNew(store(), { text: 'put off', source: 'text' }, later(2));
     // An Inbox item rarely has topics yet; when it does, its parts keep them.
     await env().withSecurityRulesDisabled(async (ctx) => {
       await updateDoc(doc(ctx.firestore(), `users/alice/items/${question}`), { topicIds: ['t1'] });
@@ -558,7 +557,7 @@ describe('split', () => {
   });
 
   it('keeps a part split again in the group of the parts it came from', async () => {
-    const question = await captureItem(
+    const question = await captureNew(
       store(),
       { text: 'Explain LLM serving', source: 'text' },
       NOW,
@@ -586,7 +585,7 @@ describe('split', () => {
   });
 
   it('refuses a draft restarted since the learner saw it, and an item no longer in the Inbox', async () => {
-    const id = await captureItem(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
     await redraft(store(), id, later(1));
     await expect(splitItem(store(), id, PARTS, 0, later(2))).rejects.toThrow(DraftChangedError);
     expect((await item(id)).text).toBe('Explain LLM serving');
@@ -597,7 +596,7 @@ describe('split', () => {
   });
 
   it('refuses an empty part, or more parts than a draft proposes, before writing anything', async () => {
-    const id = await captureItem(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'Explain LLM serving', source: 'text' }, NOW);
     await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
@@ -622,7 +621,7 @@ describe('archive and restore', () => {
   });
 
   it('returns a discarded Inbox item to the Inbox', async () => {
-    const id = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'x', source: 'text' }, NOW);
     await discardItem(store(), id, NOW);
     expect((await item(id)).status).toBe('archived');
     await restoreItem(store(), id, retention, schedulers, NOW);
@@ -630,7 +629,7 @@ describe('archive and restore', () => {
   });
 
   it('restores as the stored item says: approved since it was discarded', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
     await discardItem(store(), id, NOW);
     await restoreItem(store(), id, retention, schedulers, later(1));
     await approveItem(store(), id, approved('recognize'), retention, schedulers, later(2));
@@ -697,7 +696,7 @@ describe('reading stored items', () => {
   });
 
   it('reads stored timestamps as dates', async () => {
-    const id = await captureItem(store(), { text: 'x', source: 'text' }, NOW);
+    const id = await captureNew(store(), { text: 'x', source: 'text' }, NOW);
     expect((await item(id)).createdAt).toEqual(NOW);
   });
 });

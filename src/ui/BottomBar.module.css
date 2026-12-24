@@ -1,3 +1,18 @@
+/*
+ * The next actions stand where the last ones did: Approve on the next card, the grades after
+ * Show answer. So they take no click for a moment, or the second click of a double click would
+ * act on something nobody has seen. The bar itself takes it, not the page below.
+ */
+.bar > * {
+  animation: arrive var(--duration-double-click) step-end;
+}
+
+@keyframes arrive {
+  from {
+    pointer-events: none;
+  }
+}
+
 /* The bottom edge of the viewport, measured as the toasts see it (BottomBar.tsx). */
 .edge {
   position: fixed;

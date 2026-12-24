@@ -3,9 +3,9 @@ import { type Accessor, createSignal, getOwner, onCleanup } from 'solid-js';
 /** How often the clock moves on. Due cards are shown by the minute, not the second. */
 export const TICK_MS = 60_000;
 
-/** Local midnight at the end of `date`'s day: the horizon for cards due today. */
-export function endOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1);
+/** Local midnight at the end of `date`'s day, or of the day that many days later. */
+export function endOfDay(date: Date, daysLater = 0): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1 + daysLater);
 }
 
 /** The parts of `window` the clock uses. Tests pass a fake. */

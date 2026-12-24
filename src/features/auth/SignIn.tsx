@@ -125,7 +125,7 @@ export function SignIn(props: SignInProps) {
         Continue with Google
       </Button>
       <Show when={!props.online()}>
-        <p class={styles.note}>No connection. Signing in needs the internet.</p>
+        <p class={styles.note}>Signing in needs a connection.</p>
       </Show>
       <Show when={message()}>
         {(text) => (

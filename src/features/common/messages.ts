@@ -1,4 +1,5 @@
 import { AiError, type AiFailure } from '~/ai/client';
+import { cutText } from '~/domain/text';
 
 /** What the learner reads when an AI action fails (screens.md §11). */
 export const AI_MESSAGES: Readonly<Record<AiFailure, string>> = {
@@ -27,10 +28,20 @@ export const SAVE_FAILED = 'Could not save. Try again.';
 /** Undo of a capture failed; the item can still be discarded from the Inbox. */
 export const UNDO_FAILED = 'Could not undo. You can discard the item in the Inbox.';
 
+/** The most of an item's text a message repeats. */
+const QUOTE_LENGTH = 40;
+
+/** The learner's own text inside a message, cut when it is long. */
+export function quoted(text: string): string {
+  const line = text.trim().replace(/\s+/g, ' ');
+  const cut = cutText(line, QUOTE_LENGTH);
+  return cut === line ? `“${line}”` : `“${cut.trimEnd()}…”`;
+}
+
 /**
- * The hint on an action that writes or calls the AI while offline (ADR 0008), for example
- * "No connection. Saving needs the internet."
+ * The hint on an action that needs the server or the AI while there is no connection (ADR 0008),
+ * such as "Editing needs a connection." The banner says that there is none.
  */
 export function needsConnection(action: string): string {
-  return `No connection. ${action} needs the internet.`;
+  return `${action} needs a connection.`;
 }

@@ -12,9 +12,16 @@ import {
   useContext,
 } from 'solid-js';
 import { ITEMS_PER_CARD_QUERY, itemsCardsStream } from '~/data/cards';
-import { type LibraryPage, type LibraryStatus, libraryStream } from '~/data/items';
-import { live } from '~/data/live';
-import type { Card } from '~/data/schemas';
+import { type Copies, valuesOf } from '~/data/copies';
+import {
+  itemStream,
+  type LibraryPage,
+  type LibraryStatus,
+  libraryStream,
+  parseLibraryPage,
+} from '~/data/items';
+import { live, type Source, startingWith } from '~/data/live';
+import type { Card, Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { CardContent } from '~/domain/edit';
 import { useApp } from '~/features/context';
@@ -55,9 +62,14 @@ export interface LibrarySession {
   /**
    * The newest items of a status, followed live: a page, or every item while a search needs
    * them ({@link holdAll}). The listener opens on first use; reading it suspends until its first
-   * page arrives.
+   * page arrives. The first page of active items starts as this device last saw it.
    */
   page(status: LibraryStatus): LibraryPage;
+  /**
+   * One item, followed live; null when it is gone. It starts as the list has it, so an item
+   * opened from the list shows at once.
+   */
+  item(itemId: string): Source<Item | null>;
   /**
    * Follows twice as many items of a status, because `seen`, the page the list read, was not
    * enough. Only a full page of the length last asked for grows it: a shorter page, still on
@@ -136,6 +148,8 @@ interface CardGroup {
 /** The items of one status that the Library follows. */
 interface Listing {
   page: Accessor<LibraryPage>;
+  /** The item as the last page had it. */
+  known: (itemId: string) => Item | undefined;
   grow: (seen: LibraryPage) => void;
   holdAll: () => () => void;
   followsAll: Accessor<boolean>;
@@ -143,7 +157,7 @@ interface Listing {
   review: () => void;
 }
 
-export function createLibrarySession(store: UserStore): LibrarySession {
+export function createLibrarySession(store: UserStore, copies: Copies): LibrarySession {
   // The listeners belong to the signed-in app, not to a screen: they end at sign-out.
   const owner = getOwner();
   const pages = new Map<LibraryStatus, Listing>();
@@ -169,6 +183,23 @@ export function createLibrarySession(store: UserStore): LibrarySession {
         let timer: ReturnType<typeof setTimeout> | undefined;
         onCleanup(() => clearTimeout(timer));
 
+        // Plain: read when an item opens.
+        let last: LibraryPage | undefined;
+        const pageStream = (count: number | 'all'): Source<LibraryPage> => {
+          const server = libraryStream(store, status, count);
+          // Only the page the list opens with has a copy. Another length keeps the page before
+          // it on screen, which is newer than any copy.
+          const source =
+            status === 'active' && last === undefined
+              ? valuesOf(copies.follow('library', parseLibraryPage, server))
+              : server;
+          return (next, error) =>
+            source((page) => {
+              last = page;
+              next(page);
+            }, error);
+        };
+
         // A search typed in the moment between letting go and the page landing is not held: the
         // list still shows every item, so it finds its matches there, then the page lands short
         // and the search reads every item again, with a skeleton meanwhile. Holding it then would
@@ -193,7 +224,8 @@ export function createLibrarySession(store: UserStore): LibrarySession {
         return {
           // Deferred: another length holds nothing back. Until its page lands, the list keeps
           // the page it has, and a search typed meanwhile shows its matches there at once.
-          page: createDeferred(() => from(libraryStream(store, status, length()))),
+          page: createDeferred(() => from(pageStream(length()))),
+          known: (itemId) => last?.items.find((item) => item.id === itemId),
           grow: (seen) => {
             if (all || !seen.more || seen.read < asked) return;
             asked *= 2;
@@ -246,6 +278,14 @@ export function createLibrarySession(store: UserStore): LibrarySession {
 
   return {
     page: (status) => listing(status).page(),
+    item(itemId) {
+      const source = itemStream(store, itemId);
+      for (const each of pages.values()) {
+        const known = each.known(itemId);
+        if (known) return startingWith(known, source);
+      }
+      return source;
+    },
     grow: (status, seen) => listing(status).grow(seen),
     holdAll: (status) => listing(status).holdAll(),
     followsAll: (status) => listing(status).followsAll(),
@@ -313,7 +353,8 @@ const LibraryContext = createContext<LibrarySession>();
 
 /** Keeps the Library's lists for the signed-in session; the app puts it around the screens. */
 export function LibraryProvider(props: { children: JSX.Element }) {
-  const session = createLibrarySession(useApp().store);
+  const app = useApp();
+  const session = createLibrarySession(app.store, app.copies);
   return <LibraryContext value={session}>{props.children}</LibraryContext>;
 }
 

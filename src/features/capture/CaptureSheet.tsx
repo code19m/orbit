@@ -1,7 +1,6 @@
-import { createEffect, createSignal, Match, Show, Switch, untrack } from 'solid-js';
-import { captureItem, removeItem } from '~/data/items';
+import { createEffect, createSignal, Match, Switch, untrack } from 'solid-js';
 import { type ItemKind, LIMITS } from '~/domain/model';
-import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { saveCapture } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Button, Disclosure, SegmentedControl, type SegmentOption, Sheet, showToast } from '~/ui';
@@ -39,10 +38,6 @@ export function CaptureSheet(props: CaptureSheetProps) {
   const [source, setSource] = createSignal('');
   const [kind, setKind] = createSignal<KindChoice>('auto');
   const [withContext, setWithContext] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [failure, setFailure] = createSignal<string | null>(null);
-  // Read by the handler: the signal shows a new value only after the next flush.
-  let inFlight = false;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   let pasteField: HTMLInputElement | HTMLTextAreaElement | undefined;
 
@@ -62,8 +57,8 @@ export function CaptureSheet(props: CaptureSheetProps) {
     },
   );
 
-  // Each time it opens, the sheet starts without the last save's message, on one item, or on
-  // Paste many when only Paste many holds text (the lines a save left, say).
+  // Each time it opens, the sheet starts on one item, or on Paste many when only Paste many
+  // holds text (the lines a save left, say).
   createEffect(
     () => props.open,
     (open) => {
@@ -71,7 +66,6 @@ export function CaptureSheet(props: CaptureSheetProps) {
       // What the fields hold as it opens: typing later must not switch the mode.
       const pasteOnly = untrack(() => blank() && many.lines().length > 0);
       setMode(pasteOnly ? 'many' : 'one');
-      setFailure(null);
       many.clearNotice();
     },
   );
@@ -83,55 +77,27 @@ export function CaptureSheet(props: CaptureSheetProps) {
     },
   );
 
-  const save = async (event: SubmitEvent) => {
+  const save = (event: SubmitEvent) => {
     event.preventDefault();
-    if (blank() || inFlight || !app.online()) return;
-    inFlight = true;
-    setSaving(true);
-    setFailure(null);
-    const typed = { text: text(), sentence: sentence(), source: source(), kind: kind() };
-    try {
-      const id = await captureItem(
-        app.store,
-        {
-          text: typed.text,
-          source: 'text',
-          context: {
-            ...(typed.sentence.trim() && { sentence: typed.sentence.trim() }),
-            ...(typed.source.trim() && { source: typed.source.trim() }),
-          },
-          kind: typed.kind === 'auto' ? null : typed.kind,
-        },
-        app.now(),
-      );
-      // Words typed while saving stay for the next capture.
-      if (text() === typed.text) setText('');
-      if (sentence() === typed.sentence) setSentence('');
-      if (source() === typed.source) setSource('');
-      if (kind() === typed.kind) setKind('auto');
-      setWithContext(false);
-      close();
-      showToast({
-        message: 'Saved. The AI is drafting the card.',
-        action: {
-          label: 'Undo',
-          onAction: () => {
-            removeItem(app.store, id).catch(() => showToast({ message: UNDO_FAILED }));
-          },
-        },
-      });
-    } catch {
-      // The sheet stays as it was, and says so next to the text. Closed meanwhile, a toast
-      // says it instead.
-      if (props.open) setFailure(SAVE_FAILED);
-      else showToast({ message: SAVE_FAILED });
-    } finally {
-      inFlight = false;
-      setSaving(false);
-    }
+    if (blank()) return;
+    const context = {
+      ...(sentence().trim() && { sentence: sentence().trim() }),
+      ...(source().trim() && { source: source().trim() }),
+    };
+    const chosen = kind();
+    saveCapture(app, {
+      text: text(),
+      source: 'text',
+      context,
+      kind: chosen === 'auto' ? null : chosen,
+    });
+    setText('');
+    setSentence('');
+    setSource('');
+    setKind('auto');
+    setWithContext(false);
+    close();
   };
-
-  const description = () => (app.online() ? undefined : needsConnection('Saving'));
 
   return (
     <Sheet
@@ -145,14 +111,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
       footer={
         <Switch>
           <Match when={mode() === 'one'}>
-            <Button
-              type="submit"
-              form={FORM_ID}
-              block
-              shortcut="↵"
-              busy={saving()}
-              disabled={blank() || !app.online()}
-            >
+            <Button type="submit" form={FORM_ID} block shortcut="↵" disabled={blank()}>
               Save
             </Button>
           </Match>
@@ -175,7 +134,6 @@ export function CaptureSheet(props: CaptureSheetProps) {
               }}
               maxLength={LIMITS.itemText}
               enterKeyHint="done"
-              description={description()}
             />
             <Disclosure title="Add context" open={withContext()} onOpenChange={setWithContext}>
               <div class={styles.context}>
@@ -198,13 +156,6 @@ export function CaptureSheet(props: CaptureSheetProps) {
               </div>
             </Disclosure>
             <SegmentedControl label="Kind" options={KINDS} value={kind()} onChange={setKind} />
-            <Show when={failure()}>
-              {(message) => (
-                <p class={styles.failure} role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
             <Button
               variant="ghost"
               size="small"

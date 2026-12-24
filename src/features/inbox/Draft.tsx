@@ -125,7 +125,7 @@ export function DraftSection(props: DraftSectionProps) {
   // While the learner writes the card, the AI's state is not shown: their card is.
   const failed = () => {
     if (props.own) return undefined;
-    return props.view.state === 'failed' || props.view.state === 'waiting' ? props.view : undefined;
+    return 'title' in props.view ? props.view : undefined;
   };
   let kindChoice: HTMLDivElement | undefined;
   // The kind of the learner's card on which Done showed every message. Until then a field of
@@ -312,17 +312,19 @@ export function DraftSection(props: DraftSectionProps) {
                 <p class={styles.failedTitle}>{failure().title}</p>
                 <p class={styles.reason}>{failure().reason}</p>
                 <div class={styles.retry}>
-                  <Button
-                    size="medium"
-                    variant="secondary"
-                    icon="refresh"
-                    busy={props.retrying}
-                    disabled={!props.online}
-                    onClick={() => props.onRetry()}
-                  >
-                    Try again
-                  </Button>
-                  {/* Writing needs no connection; Approve says when it waits for one. */}
+                  <Show when={failure().state !== 'offline'}>
+                    <Button
+                      size="medium"
+                      variant="secondary"
+                      icon="refresh"
+                      busy={props.retrying}
+                      disabled={!props.online}
+                      onClick={() => props.onRetry()}
+                    >
+                      Try again
+                    </Button>
+                  </Show>
+                  {/* Writing needs no connection, and neither does Approve. */}
                   <Button
                     size="medium"
                     variant="secondary"
@@ -332,7 +334,7 @@ export function DraftSection(props: DraftSectionProps) {
                   >
                     Write it yourself
                   </Button>
-                  <Show when={!props.online}>
+                  <Show when={!props.online && failure().state !== 'offline'}>
                     <span class={styles.hint}>{needsConnection('Drafting')}</span>
                   </Show>
                 </div>

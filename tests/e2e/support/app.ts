@@ -90,11 +90,13 @@ export async function wholeLabel(button: Locator): Promise<boolean> {
   });
 }
 
-/** The banner shown while the browser reports no connection (screens.md §2). */
+/** The notice shown while there is no connection (screens.md §2). */
 export const noConnection = (page: Page): Locator =>
-  page.getByRole('status').filter({
-    hasText: 'No connection. Orbit will continue when you are back online.',
-  });
+  page.getByRole('status').filter({ hasText: /^No connection$/ });
+
+/** The notice's count of the changes that this device keeps until it can save them. */
+export const unsaved = (page: Page, count: string): Locator =>
+  page.getByText(`${count} to save`, { exact: true });
 
 /** One option of a segmented control, chosen as a learner does: by its label. */
 export async function choose(page: Page, group: string, option: string): Promise<void> {

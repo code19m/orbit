@@ -47,9 +47,3 @@
 .addButton {
   min-height: var(--size-control);
 }
-
-.skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-}

@@ -29,6 +29,7 @@ import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
+import { noCopies, noItems } from '~/test/device';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
@@ -193,6 +194,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -208,8 +210,13 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
+        items: noItems(),
         schedulers: () => schedulers,
       },
+      synced: () => true,
+      whenSynced: () => true,
+      keeps: () => true,
+      save: async () => true,
       signOut: async () => {},
     };
     return (
@@ -234,12 +241,16 @@ function setup(start: Start = {}) {
     setOnline(false);
     flush();
   };
+  const goOnline = () => {
+    setOnline(true);
+    flush();
+  };
   /** The topics listener reports the learner's topics. */
   const reportTopics = (list: Topic[]) => {
     setTopicsList(list);
     flush();
   };
-  return { history, goOffline, reportTopics, unmount: view.unmount };
+  return { history, goOffline, goOnline, reportTopics, unmount: view.unmount };
 }
 
 const list = () => screen.findByRole('list', { name: 'Library items' });
@@ -1030,6 +1041,113 @@ describe('Library list: Filters, and an empty Library', () => {
   });
 });
 
+describe('Library: without a connection', () => {
+  const NEEDS_CONNECTION = 'This needs a connection.';
+  const REST = 'The rest of the Library needs a connection.';
+  const loading = () => document.querySelector('[aria-busy="true"]');
+  const showMore = () => screen.queryByRole('button', { name: 'Show more' });
+
+  /** The connection drops: listeners opened from now on answer once it is back. */
+  function dropConnection({ goOffline, goOnline }: ReturnType<typeof setup>) {
+    const back = deferred();
+    db.ready = back.promise;
+    goOffline();
+    return () => {
+      goOnline();
+      back.settle();
+    };
+  }
+
+  it('shows the rows it has, and says that older ones need a connection', async () => {
+    const app = setup({ items: many(70) });
+    await list();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(60));
+    const reconnect = dropConnection(app);
+
+    expect(await rowTitles()).toHaveLength(60);
+    expect(showMore()).toBeNull();
+    expect(screen.getByText(REST)).toBeTruthy();
+
+    reconnect();
+    flush();
+    expect(screen.queryByText(REST)).toBeNull();
+    await userEvent.click(showMore() as HTMLElement);
+    await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(70));
+  });
+
+  it('searches what it has, and never says that nothing matches while it cannot know', async () => {
+    const app = setup({ items: many(40) });
+    await list();
+    const reconnect = dropConnection(app);
+
+    const field = await searchField();
+    await userEvent.type(field, 'w12');
+    expect(await rowTitles()).toEqual(['w12']);
+    expect(screen.getByText(REST)).toBeTruthy();
+    expect(loading()).toBeNull();
+
+    // The only match is older than the rows this device has.
+    await userEvent.clear(field);
+    await userEvent.type(field, 'w35');
+    expect(await findShown('Nothing matches on this device.')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe(`Nothing matches on this device. ${REST}`);
+    expect(screen.queryByText('Nothing matches.')).toBeNull();
+
+    reconnect();
+    await vi.waitFor(async () => expect(await rowTitles()).toEqual(['w35']));
+    expect(screen.queryByText(REST)).toBeNull();
+  });
+
+  it('says that a list or an item this device has not seen needs one', async () => {
+    const archived = approved('old', 0, { status: 'archived' });
+    const app = setup({ items: [approved('regard'), archived] });
+    await list();
+    const reconnect = dropConnection(app);
+
+    await chooseState('Archived');
+    expect(await screen.findByText(NEEDS_CONNECTION)).toBeTruthy();
+    app.history.set({ value: '/library/old' });
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(await screen.findByText(NEEDS_CONNECTION)).toBeTruthy();
+
+    reconnect();
+    expect(await screen.findByRole('heading', { name: 'old' })).toBeTruthy();
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+  });
+
+  it('shows an item from the list, and that its next reviews need one', async () => {
+    const cards = [cardOf('regard', 'recognize', 2)];
+    vi.mocked(itemsCardsStream).mockReturnValue(() => () => {});
+    const app = setup({ items: [approved('regard')], cards });
+    const row = await rowOf('regard');
+    dropConnection(app);
+
+    // Nothing in the row stands for when the item is due: no bar that never ends.
+    const values = () => Array.from(row.children[3]?.children ?? [], (part) => part.innerHTML);
+    expect(values()).toEqual(['Master', '']);
+    await userEvent.click(row);
+    expect(await screen.findByRole('heading', { name: 'regard' })).toBeTruthy();
+    const next = screen.getByRole('region', { name: 'Next review' });
+    expect(within(next).getByText('Needs a connection.')).toBeTruthy();
+  });
+
+  it('reads the Library again by itself when it failed and the connection is back', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(libraryStream).mockImplementationOnce(() => (_next, fail) => {
+      queueMicrotask(() => fail(new Error('unavailable')));
+      return () => {};
+    });
+    const { goOffline, goOnline } = setup({ items: [approved('regard')] });
+    goOffline();
+    expect(await screen.findByText(NEEDS_CONNECTION)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    goOnline();
+    expect(await rowTitles()).toEqual(['regard']);
+  });
+});
+
 describe('Library item: Archive and Restore toasts', () => {
   it('takes away the toast of the last Archive or Restore, whose Undo is stale', async () => {
     setup({ path: '/library/regard', items: [approved('regard')] });
@@ -1314,7 +1432,7 @@ describe('Library item', () => {
     expect(button('Archive').disabled).toBe(true);
     expect(button('Change topics').disabled).toBe(true);
     expect(radio('Recognize').disabled).toBe(true);
-    expect(screen.getByText('No connection. Changing this item needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Changing this item needs a connection.')).toBeTruthy();
   });
 
   it('says when stored content cannot be read, and offers Archive', async () => {
@@ -1668,16 +1786,14 @@ describe('Library item: Edit', () => {
     goOffline();
 
     expect(button('Save').disabled).toBe(true);
-    expect(description(button('Save'))).toBe('No connection. Saving needs the internet.');
+    expect(description(button('Save'))).toBe('Saving needs a connection.');
     pressKey('Enter', { ctrlKey: true }, exampleField());
     expect(vi.mocked(updateContent)).not.toHaveBeenCalled();
     expect(exampleField().value).toBe(EDITED);
 
     await user.click(button('Cancel'));
     expect(button('Edit card').disabled).toBe(true);
-    expect(description(button('Edit card'))).toBe(
-      'No connection. Changing this item needs the internet.',
-    );
+    expect(description(button('Edit card'))).toBe('Changing this item needs a connection.');
   });
 
   it('has the microphone in every field', async () => {

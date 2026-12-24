@@ -4,16 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type AiClient, AiError } from '~/ai/client';
+import type { Action } from '~/data/actions';
 import {
-  approveItem,
-  captureRelated,
   DraftChangedError,
-  discardItem,
   editCapture,
-  NotInInboxError,
   newItemId,
   redraft,
-  restoreItem,
   setKind,
   splitItem,
 } from '~/data/items';
@@ -29,6 +25,7 @@ import { STATUS_PAUSE_MS } from '~/features/item-row';
 import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
+import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Inbox } from './Inbox';
@@ -37,13 +34,9 @@ import { InboxItem } from './InboxItem';
 vi.mock('~/data/items', async (original) => ({
   // The real error classes: the screen tells them apart.
   ...(await original<typeof import('~/data/items')>()),
-  approveItem: vi.fn(),
-  captureRelated: vi.fn(),
-  discardItem: vi.fn(),
   editCapture: vi.fn(),
   newItemId: vi.fn(),
   redraft: vi.fn(),
-  restoreItem: vi.fn(),
   setKind: vi.fn(),
   splitItem: vi.fn(),
 }));
@@ -55,6 +48,14 @@ const STORE = {} as UserStore;
 /** The AI calls this screen makes; each test says what they return. */
 const AI = { ask: vi.fn<AiClient['ask']>(), refine: vi.fn<AiClient['refine']>() };
 const TOPICS: Topic[] = [ENGLISH, { id: 'list-work', name: 'Work' }];
+
+/** What the screens save in the background. */
+const save = vi.fn<AppServices['save']>();
+/** The actions of one kind saved so far. */
+function saved<K extends Action['kind']>(kind: K): Extract<Action, { kind: K }>[] {
+  const actions = save.mock.calls.map(([action]) => action);
+  return actions.filter((action) => action.kind === kind) as Extract<Action, { kind: K }>[];
+}
 
 const PROPOSAL: Proposal = { kind: 'vocab', content: VOCAB, level: 'master' };
 
@@ -100,11 +101,15 @@ interface Start {
   topics?: Topic[];
   /** The Inbox listener waits for this before its first snapshot. */
   loading?: Promise<void>;
+  online?: boolean;
+  /** False while the Inbox is this device's copy. */
+  synced?: boolean;
 }
 
 function setup(start: Start = {}) {
   const [inbox, setInbox] = createSignal<Item[]>(start.inbox ?? []);
-  const [online, setOnline] = createSignal(true);
+  const [online, setOnline] = createSignal(start.online ?? true);
+  const [synced, setSynced] = createSignal(start.synced ?? true);
   const history = memoryHistory(start.path ?? '/inbox');
   const Router = createRouter({
     history,
@@ -122,6 +127,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -136,10 +142,21 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
+        items: noItems(),
         schedulers: () => schedulers,
       },
+      synced,
+      whenSynced: () => true,
+      keeps: () => true,
       signOut: async () => {},
       showTheme: () => {},
+      save(action) {
+        // As in the app, an approved or discarded item leaves the Inbox at once.
+        if (action.kind === 'approve' || action.kind === 'discard') {
+          setInbox((items) => items.filter((each) => each.id !== action.itemId));
+        }
+        return save(action);
+      },
     };
     return (
       <AppContext value={app}>
@@ -151,6 +168,7 @@ function setup(start: Start = {}) {
   /** Sends a new Inbox snapshot, as the listener does. */
   const snapshot = (items: Item[]) => {
     setInbox(items);
+    setSynced(true);
     flush();
   };
   return { history, snapshot, setOnline };
@@ -200,23 +218,6 @@ const announced = () =>
     .map((region) => region.textContent ?? '')
     .filter((text) => text !== '');
 
-/**
- * Browsers move focus to the page when the focused control turns disabled (the focus fixup
- * rule); jsdom keeps it there. This does what the browser does, for the rest of the test.
- */
-function blurWhenDisabled() {
-  const observer = new MutationObserver(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.matches(':disabled')) active.blur();
-  });
-  observer.observe(document.body, {
-    attributes: true,
-    attributeFilter: ['disabled'],
-    subtree: true,
-  });
-  onTestFinished(() => observer.disconnect());
-}
-
 /** The message a field or a list's message says, as a screen reader hears it there. */
 function messageAt(element: Element | null): string | undefined {
   if (element?.hasAttribute('data-issue')) return element.textContent ?? undefined;
@@ -233,15 +234,12 @@ const backToInboxFocused = () =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(approveItem).mockResolvedValue();
-  vi.mocked(captureRelated).mockResolvedValue();
   let ids = 0;
   vi.mocked(newItemId).mockImplementation(() => `new-${++ids}`);
-  vi.mocked(discardItem).mockResolvedValue();
   vi.mocked(editCapture).mockResolvedValue();
   vi.mocked(redraft).mockResolvedValue();
-  vi.mocked(restoreItem).mockResolvedValue();
   vi.mocked(setKind).mockResolvedValue();
+  save.mockResolvedValue(true);
 });
 
 describe('Inbox list', () => {
@@ -346,7 +344,85 @@ describe('Inbox list', () => {
     expect((screen.getByRole('button', { name: 'Try again' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.getByText('No connection. Drafting needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Drafting needs a connection.')).toBeTruthy();
+  });
+});
+
+describe('Inbox: without a connection', () => {
+  const NEEDS_CONNECTION = 'This needs a connection.';
+  const EMPTY = 'Your Inbox is empty.';
+
+  it('says that drafts wait for a connection, and that they are written once it is back', async () => {
+    const { setOnline } = setup({
+      online: false,
+      inbox: [
+        item('a', { state: 'pending' }),
+        item('b', { state: 'failed', error: 'blocked', retryAt: minutes(1) }),
+        ready('c'),
+      ],
+    });
+    const list = await screen.findByRole('list', { name: 'Inbox items' });
+    const states = () =>
+      within(list)
+        .getAllByRole('link')
+        .map((row) => row.children[2]?.textContent);
+    expect(states()).toEqual([
+      'Waiting for a connection.',
+      'Waiting for a connection.',
+      'sinchkov · дотошный',
+    ]);
+
+    setOnline(true);
+    flush();
+    expect(states()).toEqual([
+      'Writing the card',
+      'The AI could not write this.',
+      'sinchkov · дотошный',
+    ]);
+  });
+
+  it('offers to write the card yourself while the draft waits, and nothing to try again', async () => {
+    const { setOnline } = setup({
+      online: false,
+      path: '/inbox/a',
+      inbox: [item('a', { state: 'pending' })],
+    });
+    expect(await screen.findByText('Waiting for a connection.')).toBeTruthy();
+    expect(screen.getByText('The AI writes the card when you are back online.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByText('Drafting needs a connection.')).toBeNull();
+    expect(
+      (screen.getByRole('button', { name: 'Write it yourself' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    setOnline(true);
+    expect(await screen.findByText('Writing the card')).toBeTruthy();
+  });
+
+  it('never says that an item is gone because its copy of the Inbox is old', async () => {
+    const { setOnline, snapshot } = setup({ synced: false, inbox: [], path: '/inbox/new' });
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(screen.queryByText('This item is no longer in the Inbox.')).toBeNull();
+
+    setOnline(false);
+    expect(await screen.findByText(NEEDS_CONNECTION)).toBeTruthy();
+    setOnline(true);
+    snapshot([ready('new')]);
+    expect(await approveButton()).toBeTruthy();
+    expect(screen.queryByText(NEEDS_CONNECTION)).toBeNull();
+  });
+
+  it('says that the Inbox is empty once that is sure, or when there is no way to ask', async () => {
+    const { setOnline, snapshot } = setup({ synced: false, inbox: [] });
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    expect(screen.queryByText(EMPTY)).toBeNull();
+
+    setOnline(false);
+    expect(await screen.findByText(EMPTY)).toBeTruthy();
+    setOnline(true);
+    expect(await screen.findByText('Loading')).toBeTruthy();
+    snapshot([]);
+    expect(screen.getByText(EMPTY)).toBeTruthy();
   });
 });
 
@@ -438,25 +514,31 @@ describe('Inbox item: reading', () => {
     await backToInboxFocused();
     // The shortcut went with it: the key is left to the page.
     expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(saved('approve')).toEqual([]);
   });
 
-  it('works offline for reading; approving and changes wait for a connection', async () => {
-    const { setOnline } = setup({ inbox: [ready('a')], path: '/inbox/a' });
+  it('approves and discards without a connection; changes to the draft wait for one', async () => {
+    const { history, setOnline } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
     await approveButton();
     setOnline(false);
     flush();
 
-    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
-    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('No connection. Approving needs the internet.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Edit' }) as HTMLButtonElement).disabled).toBe(true);
     const menu = await openMenu();
-    for (const action of within(menu).getAllByRole('menuitem')) {
-      expect(action.getAttribute('aria-disabled')).toBe('true');
-    }
-    pressKey('Enter', { ctrlKey: true });
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    const waiting = within(menu)
+      .getAllByRole('menuitem')
+      .filter((action) => action.getAttribute('aria-disabled') === 'true');
+    expect(waiting.map((action) => action.textContent)).toEqual([
+      'Change kind to Grammar',
+      'Change kind to Question',
+      'Draft again',
+    ]);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Discard' }));
+    expect(saved('discard')).toHaveLength(1);
+
+    expect(history.get()).toBe('/inbox/b');
+    await userEvent.click(await approveButton());
+    expect(saved('approve')).toHaveLength(1);
   });
 });
 
@@ -467,19 +549,22 @@ describe('Inbox item: approving', () => {
     await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
     await userEvent.click(await approveButton());
 
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
+    expect(saved('approve')).toEqual([
       {
-        approved: { kind: 'vocab', content: VOCAB },
-        level: 'recognize',
-        topicIds: [],
-        revision: 3,
+        kind: 'approve',
+        itemId: 'a',
+        siblingKey: 'a',
+        title: 'text of a',
+        approval: {
+          approved: { kind: 'vocab', content: VOCAB },
+          level: 'recognize',
+          topicIds: [],
+          revision: 3,
+        },
+        retention: DEFAULT_SETTINGS.retention,
+        related: [],
       },
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    ]);
   });
 
   it('approves a question with the topics chosen from the list', async () => {
@@ -492,85 +577,29 @@ describe('Inbox item: approving', () => {
     expect([pressed('Work'), pressed('English')]).toEqual(['false', 'true']);
     await userEvent.click(await approveButton());
 
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({ topicIds: [ENGLISH.id] }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    expect(saved('approve')).toMatchObject([{ approval: { topicIds: [ENGLISH.id] } }]);
   });
 
-  it('opens the next item after approving, then the list after the last one', async () => {
-    const { history, snapshot } = setup({
-      inbox: [ready('a'), ready('b'), ready('c')],
-      path: '/inbox/b',
-    });
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
-
-    await userEvent.click(await approveButton());
-    // The listener drops the item before the approval returns: this device handled it.
-    snapshot([ready('a'), ready('c')]);
-    expect(screen.queryByText('This item was handled on another device.')).toBeNull();
-    saving.settle();
-
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox/c'));
-    await userEvent.click(await approveButton());
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox/a'));
-    snapshot([ready('a')]);
-    await userEvent.click(await approveButton());
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox'));
-  });
-
-  it('opens the first item left when the one below went meanwhile; Back skips the approved one', async () => {
-    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b'), ready('c')] });
+  it('opens the next item at once, then the list after the last one', async () => {
+    const { history } = setup({ inbox: [ready('a'), ready('b'), ready('c')] });
     history.set({ value: '/inbox/b' });
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+    // The server has not answered yet: the screen does not wait for it.
+    save.mockReturnValue(new Promise(() => {}));
 
     await userEvent.click(await approveButton());
-    // Another device handled c, the item below, while this approval ran.
-    snapshot([ready('a')]);
-    saving.settle();
+    expect(history.get()).toBe('/inbox/c');
+    expect(screen.queryByText('This item was handled on another device.')).toBeNull();
 
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox/a'));
+    await userEvent.click(await approveButton());
+    expect(history.get()).toBe('/inbox/a');
+    // Back skips the approved items.
     history.back();
     expect(history.get()).toBe('/inbox');
-  });
 
-  it('leaves the learner on the screen they opened while the approval was saved', async () => {
-    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
-
+    history.set({ value: '/inbox/a' });
     await userEvent.click(await approveButton());
-    history.set({ value: '/inbox' });
-    await screen.findByRole('list', { name: 'Inbox items' });
-    snapshot([ready('b')]);
-    saving.settle();
-    // Time to go to the next item, if it did.
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
     expect(history.get()).toBe('/inbox');
-  });
-
-  it('leaves them there too while a discard is saved, with Undo', async () => {
-    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
-    const saving = deferred();
-    vi.mocked(discardItem).mockReturnValueOnce(saving.promise);
-
-    await openMenu();
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Discard' }));
-    history.set({ value: '/inbox' });
-    await screen.findByRole('list', { name: 'Inbox items' });
-    snapshot([ready('b')]);
-    saving.settle();
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    await vi.waitFor(() => expect(vi.mocked(restoreItem).mock.calls[0]?.[1]).toBe('a'));
-    expect(history.get()).toBe('/inbox');
+    expect(saved('approve').map((action) => action.itemId)).toEqual(['b', 'c', 'a']);
   });
 
   it('follows a new draft’s suggestions', async () => {
@@ -590,14 +619,9 @@ describe('Inbox item: approving', () => {
     expect([pressed('Work'), pressed('English')]).toEqual(['true', 'false']);
 
     await userEvent.click(await approveButton());
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({ level: 'recognize', topicIds: ['list-work'], revision: 4 }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    expect(saved('approve')).toMatchObject([
+      { approval: { level: 'recognize', topicIds: ['list-work'], revision: 4 } },
+    ]);
   });
 
   it('keeps focus on a topic when an Inbox update brings new objects', async () => {
@@ -623,79 +647,25 @@ describe('Inbox item: approving', () => {
     button.click();
     pressKey('Enter', { ctrlKey: true });
 
-    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1));
+    expect(saved('approve').map((action) => action.itemId)).toEqual(['a']);
   });
 
   it('approves with ⌘ or Ctrl+Enter, but not with Enter or from the menu', async () => {
-    const { snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
     await approveButton();
 
     pressKey('Enter');
     pressKey('Enter', { ctrlKey: true }, await openMenu());
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(saved('approve')).toEqual([]);
 
     await userEvent.keyboard('{Escape}');
     pressKey('Enter', { metaKey: true });
-    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1));
+    expect(saved('approve').map((action) => action.itemId)).toEqual(['a']);
 
     // The next item takes the shortcut too.
-    snapshot([ready('b')]);
-    await screen.findByRole('heading', { name: 'meticulous' });
+    flush();
     pressKey('Enter', { ctrlKey: true });
-    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(approveItem).mock.calls[1]?.[1]).toBe('b');
-  });
-
-  it('refuses a draft that changed meanwhile, then approves the new one it shows', async () => {
-    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
-    vi.mocked(approveItem).mockRejectedValueOnce(new DraftChangedError());
-
-    await userEvent.click(await approveButton());
-
-    expect(
-      await findShown('This item changed on another device. Check the new draft.'),
-    ).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'meticulous' })).toBeTruthy();
-
-    snapshot([item('a', { state: 'ready', revision: 4, proposal: questionAbout() })]);
-    expect(await screen.findByRole('heading', { name: QUESTION.question })).toBeTruthy();
-
-    await userEvent.click(await approveButton());
-    expect(vi.mocked(approveItem)).toHaveBeenLastCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({ approved: { kind: 'question', content: QUESTION }, revision: 4 }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
-  });
-
-  it('says the item was handled elsewhere when a write finds it gone', async () => {
-    setup({ inbox: [ready('a')], path: '/inbox/a' });
-    vi.mocked(approveItem).mockRejectedValueOnce(new NotInInboxError());
-
-    await userEvent.click(await approveButton());
-
-    expect(await findShown('This item was handled on another device.')).toBeTruthy();
-    expect(screen.queryByText('Could not save. Try again.')).toBeNull();
-    await backToInboxFocused();
-
-    // Nothing is left to approve, by any means: the shortcut went with the item.
-    expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve));
-    expect(vi.mocked(approveItem)).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the screen and says why when saving fails', async () => {
-    const { history } = setup({ inbox: [ready('a')], path: '/inbox/a' });
-    vi.mocked(approveItem).mockRejectedValueOnce(new Error('offline'));
-
-    await userEvent.click(await approveButton());
-
-    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(history.get()).toBe('/inbox/a');
-    expect(((await approveButton()) as HTMLButtonElement).disabled).toBe(false);
+    expect(saved('approve').map((action) => action.itemId)).toEqual(['a', 'b']);
   });
 });
 
@@ -726,7 +696,7 @@ describe('Inbox item: changes', () => {
         NOW,
       ),
     );
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(saved('approve')).toEqual([]);
     // Focus returns to Edit, where the form was.
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit' })),
@@ -828,32 +798,20 @@ describe('Inbox item: changes', () => {
   it('discards from the menu, opens the next item, and Undo restores the item', async () => {
     const { history } = setup({ inbox: [ready('a'), ready('b')] });
     history.set({ value: '/inbox/a' });
-    vi.mocked(restoreItem).mockRejectedValueOnce(new Error('offline'));
 
     const menu = await openMenu();
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Discard' }));
 
-    expect(vi.mocked(discardItem)).toHaveBeenCalledWith(STORE, 'a', NOW);
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
+    expect(saved('discard')).toEqual([{ kind: 'discard', itemId: 'a', title: 'text of a' }]);
+    expect(history.get()).toBe('/inbox/b');
     expect(await screen.findByText('Item discarded.')).toBeTruthy();
     // Back does not lead to the discarded item.
     history.back();
     expect(history.get()).toBe('/inbox');
 
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-    await vi.waitFor(() =>
-      expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
-        STORE,
-        'a',
-        DEFAULT_SETTINGS.retention,
-        schedulers,
-        NOW,
-      ),
-    );
-    // This restore failed: the item can still be restored from the Library.
-    expect(
-      await screen.findByText('Could not undo. You can restore the item in the Library.'),
-    ).toBeTruthy();
+    const { retention } = DEFAULT_SETTINGS;
+    expect(saved('restore')).toEqual([{ kind: 'restore', itemId: 'a', retention }]);
   });
 });
 
@@ -883,18 +841,13 @@ describe('Inbox item: editing the card', () => {
     expect(screen.getByText('Your changes are saved when you approve.')).toBeTruthy();
 
     await user.click(await approveButton());
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({
-        // Tidied: the space typed after the term is not kept.
-        approved: { kind: 'vocab', content: { ...VOCAB, examples: [example] } },
-        revision: 3,
-      }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    const [{ approval } = {}] = saved('approve');
+    // Tidied: the space typed after the term is not kept.
+    expect(approval?.approved).toEqual({
+      kind: 'vocab',
+      content: { ...VOCAB, examples: [example] },
+    });
+    expect(approval?.revision).toBe(3);
   });
 
   it('blocks Approve while the card needs a change, and says what to fix', async () => {
@@ -908,7 +861,7 @@ describe('Inbox item: editing the card', () => {
     expect(approve.disabled).toBe(true);
     expect(screen.getByText('Fix the card first. Write the word or phrase.')).toBeTruthy();
     expect(pressKey('Enter', { ctrlKey: true })).toBe(true);
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(saved('approve')).toEqual([]);
 
     // Done keeps the fields open and goes to the field to fix.
     await user.click(screen.getByRole('button', { name: 'Done' }));
@@ -917,7 +870,7 @@ describe('Inbox item: editing the card', () => {
     await user.type(termField(), 'meticulous');
     expect(approve.disabled).toBe(false);
     pressKey('Enter', { ctrlKey: true }, termField());
-    await vi.waitFor(() => expect(vi.mocked(approveItem)).toHaveBeenCalled());
+    expect(saved('approve')).toHaveLength(1);
   });
 
   it.each<{ name: string; content: Proposal['content'] }>([
@@ -959,59 +912,6 @@ describe('Inbox item: editing the card', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
     expect(hint).toBe(`Fix the card first. ${messageAt(document.activeElement)}`);
-  });
-
-  it('puts focus back in the field after ⌘/Ctrl+Enter, when approving fails', async () => {
-    blurWhenDisabled();
-    setup({ inbox: [ready('a')], path: '/inbox/a' });
-    const user = userEvent.setup();
-    const saving = deferred();
-    const savingAgain = deferred();
-    vi.mocked(approveItem)
-      .mockReturnValueOnce(saving.promise)
-      .mockReturnValueOnce(savingAgain.promise);
-    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
-    const example = screen.getByRole('textbox', { name: 'Example 1' }) as HTMLInputElement;
-    await user.type(example, ' Always.');
-
-    pressKey('Enter', { ctrlKey: true }, example);
-    // The fields wait while the card is saved, which takes focus from the one in use.
-    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
-    saving.fail(new Error('offline'));
-
-    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(document.activeElement).toBe(example);
-
-    // Focus that the learner moved elsewhere meanwhile, such as to the draft's heading, stays.
-    pressKey('Enter', { ctrlKey: true }, example);
-    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
-    const heading = screen.getByRole('heading', { name: 'Draft' });
-    heading.focus();
-    savingAgain.fail(new Error('offline'));
-    await vi.waitFor(() => expect(example.disabled).toBe(false));
-    expect(document.activeElement).toBe(heading);
-  });
-
-  it('takes focus to the notice when a new draft closes the field the learner approved from', async () => {
-    blurWhenDisabled();
-    const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
-    const user = userEvent.setup();
-    vi.mocked(approveItem).mockReturnValueOnce(deferred().promise);
-    await user.click(await screen.findByRole('button', { name: 'Edit card' }));
-    const example = screen.getByRole('textbox', { name: 'Example 1' });
-    await user.type(example, ' Always.');
-    pressKey('Enter', { ctrlKey: true }, example);
-    // Turned off while the card is saved, the field sends focus to the page: still its focus.
-    await vi.waitFor(() => expect(document.activeElement).toBe(document.body));
-
-    const next: Proposal = { ...PROPOSAL, content: { ...VOCAB, term: 'regard' } };
-    snapshot([item('a', { state: 'ready', revision: 4, proposal: next })]);
-
-    await vi.waitFor(() =>
-      expect(document.activeElement?.textContent).toBe(
-        'This item changed on another device. Check the new draft.',
-      ),
-    );
   });
 
   it('keeps Done waiting while the AI changes the card', async () => {
@@ -1157,19 +1057,13 @@ describe('Inbox item: writing the card yourself', () => {
     expect(pressed('Work')).toBe('false');
     await user.click(approve);
 
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({
-        approved: { kind: 'question', content: written },
-        level: 'recognize',
-        topicIds: [],
-        revision: 2,
-      }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    const [{ approval } = {}] = saved('approve');
+    expect(approval).toEqual({
+      approved: { kind: 'question', content: written },
+      level: 'recognize',
+      topicIds: [],
+      revision: 2,
+    });
   });
 
   it('hides the actions that would drop the learner’s card; Cancel goes back to the draft', async () => {
@@ -1271,14 +1165,9 @@ describe('Inbox item: writing the card yourself', () => {
     expect(screen.queryByText(QUESTION.keyPoints[1] as string)).toBeNull();
     expect(announced()).toEqual(['The AI has written a card too.']);
     await user.click(await approveButton());
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({ approved: { kind: 'question', content: written }, revision: 3 }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+    const [{ approval } = {}] = saved('approve');
+    expect(approval?.approved).toEqual({ kind: 'question', content: written });
+    expect(approval?.revision).toBe(3);
   });
 
   it('approves the AI’s card, with its level and topics, when the learner chose it', async () => {
@@ -1292,19 +1181,14 @@ describe('Inbox item: writing the card yourself', () => {
     await user.click(await screen.findByRole('button', { name: "Use the AI's card" }));
 
     await user.click(await approveButton());
-    expect(vi.mocked(approveItem)).toHaveBeenCalledWith(
-      STORE,
-      'a',
-      expect.objectContaining({
+    expect(saved('approve').map((action) => action.approval)).toEqual([
+      {
         approved: { kind: 'question', content: QUESTION },
         level: 'master',
         topicIds: ['list-work'],
         revision: 3,
-      }),
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-    );
+      },
+    ]);
   });
 
   it('goes back from the kind to the waiting draft with Cancel', async () => {
@@ -1406,7 +1290,7 @@ describe('Inbox item: Ask the AI', () => {
       { kind: 'vocab', content: VOCAB, question: 'Why?' },
       { signal: expect.any(AbortSignal) },
     );
-    expect(vi.mocked(approveItem)).not.toHaveBeenCalled();
+    expect(saved('approve')).toEqual([]);
     expect(await findShown('It describes care with details.')).toBeTruthy();
     expect((composer() as HTMLTextAreaElement).value).toBe('');
     expect(within(thread()).getByText('Why?')).toBeTruthy();
@@ -1418,7 +1302,7 @@ describe('Inbox item: Ask the AI', () => {
     expect(screen.getByRole('heading', { name: 'Notes' })).toBeTruthy();
 
     await user.click(await approveButton());
-    expect(vi.mocked(approveItem).mock.calls[0]?.[2].approved).toEqual({
+    expect(saved('approve')[0]?.approval.approved).toEqual({
       kind: 'vocab',
       content: { ...VOCAB, notes: 'It describes care with details.' },
     });
@@ -1496,25 +1380,6 @@ describe('Inbox item: Ask the AI', () => {
     expect(AI.ask).toHaveBeenCalledTimes(3);
   });
 
-  it('starts nothing while the card is approved: the composer and Try again wait', async () => {
-    setup({ inbox: [ready('a')], path: '/inbox/a' });
-    const user = userEvent.setup();
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
-    AI.refine.mockRejectedValueOnce(new AiError('quota'));
-
-    await user.type(await screen.findByRole('textbox', { name: /Ask about this card/ }), 'More');
-    await user.click(screen.getByRole('button', { name: 'Change the card' }));
-    const retry = await within(thread()).findByRole('button', { name: 'Try again' });
-    await user.click(await approveButton());
-
-    expect((composer() as HTMLTextAreaElement).disabled).toBe(true);
-    expect((retry as HTMLButtonElement).disabled).toBe(true);
-    saving.fail(new Error('offline'));
-    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect((retry as HTMLButtonElement).disabled).toBe(false);
-  });
-
   it('changes the card as tidied for approval, and closes its fields to show the marks', async () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
     const user = userEvent.setup();
@@ -1565,7 +1430,7 @@ describe('Inbox item: Ask the AI', () => {
     expect(await findShown(CHANGED_CARD)).toBeTruthy();
     await user.click(add);
     await user.click(await approveButton());
-    expect(vi.mocked(approveItem).mock.calls[0]?.[2].approved.content).toMatchObject({
+    expect(saved('approve')[0]?.approval.approved.content).toMatchObject({
       examples: ['A new one.'],
       notes: 'Because.',
     });
@@ -1774,7 +1639,7 @@ describe('Inbox item: Ask the AI', () => {
     setOnline(false);
     flush();
     expect(ask.disabled).toBe(true);
-    expect(screen.getByText('No connection. Asking the AI needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Asking the AI needs a connection.')).toBeTruthy();
     pressKey('Enter', { ctrlKey: true }, composer());
     expect(AI.ask).not.toHaveBeenCalled();
   });
@@ -1786,11 +1651,9 @@ describe('Inbox item: word family', () => {
   const learnToo = (term: string) =>
     screen.getByRole('button', { name: `Learn this too: ${term}` });
 
-  it('captures the marked members as Inbox items once the card is approved', async () => {
+  it('adds the marked members to the Inbox with the approval', async () => {
     const { history } = setup({ inbox: [ready('a', {}, FAMILY), ready('b')], path: '/inbox/a' });
     const user = userEvent.setup();
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
 
     await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulousness' }));
     expect(learnToo('meticulousness').getAttribute('aria-pressed')).toBe('true');
@@ -1803,42 +1666,14 @@ describe('Inbox item: word family', () => {
     ).toBeTruthy();
 
     await user.click(await approveButton());
-    // Not before the card is approved, and the marks wait meanwhile.
-    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
-    expect((learnToo('meticulously') as HTMLButtonElement).disabled).toBe(true);
-    saving.settle();
-
-    await vi.waitFor(() => expect(history.get()).toBe('/inbox/b'));
-    expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
-      STORE,
-      expect.objectContaining({ id: 'a', siblingKey: 'a' }),
-      [{ id: 'new-1', term: 'meticulousness' }],
-      NOW,
-    );
-    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
-  });
-
-  it('captures them too when the learner leaves while the approval is saved', async () => {
-    const { history } = setup({ inbox: [ready('a', {}, FAMILY), ready('b')], path: '/inbox/a' });
-    const saving = deferred();
-    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Learn this too: meticulously' }),
-    );
-
-    await userEvent.click(await approveButton());
-    history.set({ value: '/inbox' });
-    await screen.findByRole('list', { name: 'Inbox items' });
-    saving.settle();
-
-    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
-    expect(vi.mocked(captureRelated).mock.calls[0]?.[2]).toEqual([
-      { id: 'new-1', term: 'meticulously' },
+    expect(history.get()).toBe('/inbox/b');
+    expect(saved('approve')).toMatchObject([
+      { itemId: 'a', siblingKey: 'a', related: [{ id: 'new-1', term: 'meticulousness' }] },
     ]);
-    expect(history.get()).toBe('/inbox');
+    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
   });
 
-  it('leaves out a member the learner removed, and captures nothing when approving fails', async () => {
+  it('leaves out a member the learner removed', async () => {
     setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
@@ -1848,42 +1683,9 @@ describe('Inbox item: word family', () => {
     await user.click(screen.getByRole('button', { name: 'Remove Related word 1' }));
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
-    vi.mocked(approveItem).mockRejectedValueOnce(new Error('offline'));
     await user.click(await approveButton());
-    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(vi.mocked(captureRelated)).not.toHaveBeenCalled();
-
-    await user.click(await approveButton());
-    await vi.waitFor(() =>
-      expect(vi.mocked(captureRelated)).toHaveBeenCalledWith(
-        STORE,
-        expect.anything(),
-        [{ id: expect.any(String), term: 'meticulousness' }],
-        NOW,
-      ),
-    );
-  });
-
-  it('says when the members could not be added; Try again adds them under the same ids', async () => {
-    setup({ inbox: [ready('a', {}, FAMILY)], path: '/inbox/a' });
-    const user = userEvent.setup();
-    vi.mocked(captureRelated).mockRejectedValueOnce(new Error('unavailable'));
-
-    await user.click(await screen.findByRole('button', { name: 'Learn this too: meticulously' }));
-    await user.click(learnToo('meticulousness'));
-    await user.click(await approveButton());
-
-    expect(await screen.findByText('Could not add the related words to your Inbox.')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Added 2 related words to your Inbox.')).toBeTruthy();
-
-    // The first try may have been saved with its answer lost: the same ids save nothing twice.
-    const calls = vi.mocked(captureRelated).mock.calls.map((call) => call[2]);
-    const related = [
-      { id: 'new-1', term: 'meticulously' },
-      { id: 'new-2', term: 'meticulousness' },
-    ];
-    expect(calls).toEqual([related, related]);
+    expect(saved('approve')).toMatchObject([{ related: [{ term: 'meticulousness' }] }]);
+    expect(saved('approve')[0]?.related).toHaveLength(1);
   });
 
   it('keeps focus on Learn this too when an Inbox update brings new objects', async () => {
@@ -1994,7 +1796,7 @@ describe('Inbox item: split', () => {
     expect((screen.getByRole('button', { name: 'Split' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
-    expect(screen.getByText('No connection. Splitting needs the internet.')).toBeTruthy();
+    expect(screen.getByText('Splitting needs a connection.')).toBeTruthy();
   });
 
   it('waits while the capture is being edited, or the AI changes the card', async () => {

@@ -57,9 +57,9 @@ export function AboutMe(props: { saver: Saver }) {
   // Words that could not be saved while offline are saved when the connection returns. A save
   // reads the state as it is now, as it does from the timer; only the connection starts it here.
   createEffect(
-    () => app.online(),
-    (online) => {
-      if (online) untrack(() => void save());
+    () => props.saver.open(),
+    (open) => {
+      if (open) untrack(() => void save());
     },
   );
   // Leaving the screen saves what is not stored yet: words typed just before, or words whose
@@ -82,7 +82,7 @@ export function AboutMe(props: { saver: Saver }) {
         multiline
         rows={3}
         maxLength={LIMITS.aboutMe}
-        disabled={!app.online()}
+        disabled={!props.saver.open()}
         ref={(node) => node.addEventListener('blur', () => void save())}
       />
     </Section>

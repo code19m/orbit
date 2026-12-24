@@ -13,6 +13,47 @@ import { readDoc } from './convert';
  */
 export type Source<T> = (next: (value: T) => void, error: (error: unknown) => void) => () => void;
 
+/** How long a listener that the server stopped waits before it starts again; the last one repeats. */
+const RESTART_MS = [2_000, 10_000, 60_000];
+
+/**
+ * `source`, started again by itself when it fails after its first value. Firestore reconnects
+ * alone, but a listener the server refuses, for example while App Check has no valid token, ends
+ * for good. What it brought before stays on screen meanwhile. A failure before the first value
+ * is passed on, unless something else is `shown` in its place.
+ */
+export function lasting<T>(source: Source<T>, shown = () => false): Source<T> {
+  return (next, error) => {
+    let started = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stop = () => {};
+    const start = () => {
+      stop = source(
+        (value) => {
+          started = true;
+          failures = 0;
+          next(value);
+        },
+        (failure) => {
+          if (!started && !shown()) {
+            error(failure);
+            return;
+          }
+          console.error('Orbit:', failure);
+          timer = setTimeout(start, RESTART_MS[Math.min(failures, RESTART_MS.length - 1)]);
+          failures += 1;
+        },
+      );
+    };
+    start();
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  };
+}
+
 /**
  * Follows a query; each snapshot becomes a value through `read`.
  *
@@ -23,11 +64,11 @@ export type Source<T> = (next: (value: T) => void, error: (error: unknown) => vo
  * new value always means new data. The draft worker relies on that.
  *
  * A listener started without a connection therefore sends nothing until the connection
- * returns. That is intended: Orbit is online only (ADR 0008), and an empty or partial list
- * from the cache would look like real data.
+ * returns. That is intended: an empty or partial list from the cache would look like real data.
+ * What this device saw last is shown from its own copies instead (copies.ts).
  */
 export function snapshotStream<T>(query: Query, read: (snapshot: QuerySnapshot) => T): Source<T> {
-  return (next, error) => {
+  return lasting((next, error) => {
     let synced = false;
     return onSnapshot(
       query,
@@ -43,6 +84,14 @@ export function snapshotStream<T>(query: Query, read: (snapshot: QuerySnapshot) 
       },
       error,
     );
+  });
+}
+
+/** `source`, starting with a value that is known already. */
+export function startingWith<T>(first: T, source: Source<T>): Source<T> {
+  return (next, error) => {
+    next(first);
+    return source(next, error);
   };
 }
 
@@ -70,8 +119,8 @@ export function queryStream<T>(
 
 /**
  * A Solid value that follows a source. Until the first value arrives, reading it suspends the
- * nearest `<Loading>`; a failure goes to the nearest `<Errored>`. When `source` reads signals,
- * the subscription is replaced each time they change.
+ * nearest `<Loading>`; a failure goes to the nearest `<Errored>`, whose `reset` subscribes again.
+ * When `source` reads signals, the subscription is replaced each time they change.
  */
 export function live<T>(source: () => Source<T>): Accessor<T> {
   return createMemo(() => from(source()));

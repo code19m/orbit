@@ -28,7 +28,7 @@ export interface InboxRowProps {
 export function InboxRow(props: InboxRowProps) {
   const app = useApp();
   const textId = createUniqueId();
-  const view = createMemo(() => draftView(props.item, app.clock()));
+  const view = createMemo(() => draftView(props.item, app.clock(), app.online()));
   const failed = () => {
     const current = view();
     return current.state === 'failed' ? current : undefined;
@@ -77,7 +77,7 @@ function StateTile(props: { item: Item; view: DraftView }) {
       <Match when={writing()}>
         <Tile icon="sparkle" busy />
       </Match>
-      <Match when={props.view.state === 'waiting'}>
+      <Match when={props.view.state === 'waiting' || props.view.state === 'offline'}>
         <Tile icon="clock" />
       </Match>
       <Match when={props.view.state === 'failed'}>
@@ -102,10 +102,7 @@ function Status(props: { view: DraftView }) {
         <ShimmerText live={false}>Writing the card</ShimmerText>
       </Match>
       {/* In the item screen's words. A failed row adds the reason and Try again below. */}
-      <Match when={props.view.state === 'waiting' ? props.view : undefined}>
-        {(view) => <>{view().title}</>}
-      </Match>
-      <Match when={props.view.state === 'failed' ? props.view : undefined}>
+      <Match when={'title' in props.view ? props.view : undefined}>
         {(view) => <>{view().title}</>}
       </Match>
     </Switch>

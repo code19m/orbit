@@ -1,63 +1,46 @@
 import { useLocation, useNavigate } from '@solidjs/router';
-import { createEffect, createMemo, createSignal, Match, onCleanup, Show, Switch } from 'solid-js';
-import { captureOnce, newItemId, removeItem } from '~/data/items';
+import { createEffect, createMemo, Match, Show, Switch } from 'solid-js';
+import { newItemId } from '~/data/items';
 import { fromShare, type SharedCapture } from '~/domain/capture';
-import { needsConnection, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { savedHere } from '~/features/common';
 import { useApp } from '~/features/context';
 import { isAndroid, isDirectAppLaunch } from '~/platform';
-import { Button, ButtonLink, type IconName, Surface, showToast, Tile } from '~/ui';
+import { Button, ButtonLink, type IconName, Surface, Tile } from '~/ui';
 import styles from './ShareTarget.module.css';
 
 /** The query the manifest's share_target sends (vite.config.ts). */
 const SHARE_PARAMS = ['title', 'text', 'url'] as const;
 
-/** What was shared, with the account and the id of the item it becomes. */
-interface Pending {
-  uid: string;
-  id: string;
-  text: string;
-  source?: string;
-}
-
 /**
  * Where the share is, kept in its history entry with the account it belongs to. On arrival the
- * share leaves the address, with an item id made on this device, before anything is written:
- * for `saving` when it looks like an Android share (see {@link ShareTarget}), and for `review`
- * otherwise, which waits for Save (architecture.md §6). A later visit to the entry
- * (a reload, Back) reads it from there: `saving` saves under the same id, which writes nothing
- * when the item exists, and the others only show where it is.
+ * share leaves the address, with an item id made on this device: it is saved at once when it
+ * looks like an Android share (see {@link ShareTarget}), and otherwise waits for Save (`review`,
+ * architecture.md §6). A later visit to the entry (a reload, Back) reads it from there, so
+ * nothing is saved twice.
  */
 type Outcome =
-  | ({ status: 'review' } & Pending)
-  | ({ status: 'saving' } & Pending)
+  | ({ status: 'review'; uid: string; id: string } & SharedCapture)
   | { status: 'saved'; uid: string; id: string; text: string }
   | { status: 'undone'; uid: string };
 
-type Saving = Extract<Outcome, { status: 'saving' }>;
-
-/** What the page shows: the result, what waits for Save, or where the save is. */
-type View =
-  | Extract<Outcome, { status: 'review' | 'saved' | 'undone' }>
-  | { status: 'empty' | 'offline' | 'failed' | 'saving' };
+/** What the page shows: the result, or what waits for Save. */
+type View = Outcome | { status: 'arriving' | 'empty' };
 
 const TITLES: Readonly<Record<View['status'], string>> = {
+  // Lasts until the share is in its history entry, less than a frame.
+  arriving: '',
   review: 'Save this to your Inbox?',
   saved: 'Saved to your Inbox.',
   undone: 'Removed from your Inbox.',
   empty: 'There was nothing to save in what you shared.',
-  offline: needsConnection('Saving'),
-  failed: SAVE_FAILED,
-  saving: 'Saving to your Inbox.',
 };
 
 const ICONS: Readonly<Record<View['status'], IconName>> = {
+  arriving: 'inbox',
   review: 'inbox',
   saved: 'check',
   undone: 'undo',
   empty: 'alert',
-  offline: 'wifi-off',
-  failed: 'alert',
-  saving: 'inbox',
 };
 
 const isText = (value: unknown): value is string => typeof value === 'string';
@@ -73,7 +56,7 @@ function readOutcome(state: unknown, uid: string): Outcome | null {
   if (status === 'undone') return { status, uid };
   if (!isText(id) || !isText(text)) return null;
   if (status === 'saved') return { status, uid, id, text };
-  if (status !== 'saving' && status !== 'review') return null;
+  if (status !== 'review') return null;
   if (isText(source)) return { status, uid, id, text, source };
   return source === undefined ? { status, uid, id, text } : null;
 }
@@ -85,7 +68,6 @@ function readOutcome(state: unknown, uid: string): Outcome | null {
  * with no referrer, as a share opens it; everywhere else it waits for Save. On a laptop, Chrome
  * opens links in the installed app, so a link there would look like a share. On Android, a link
  * tapped in another app can still open the installed app and save at once (architecture.md §6).
- * Offline, the page waits and saves when the connection returns.
  */
 export function ShareTarget() {
   const app = useApp();
@@ -94,17 +76,10 @@ export function ShareTarget() {
   const uid = app.store.uid;
   // How the page was opened; it stays so while the page is open.
   const direct = isAndroid() && isDirectAppLaunch();
-  const [failed, setFailed] = createSignal(false);
-  const [undoing, setUndoing] = createSignal(false);
-  // The item this view is saving; read by the effect, not shown.
-  let started: string | null = null;
-  let undoInFlight = false;
-  let gone = false;
   // The line that says where the share is. Set by its ref before any button can be pressed.
   let title: HTMLParagraphElement | undefined;
-  onCleanup(() => {
-    gone = true;
-  });
+  // Read by the handler: the history entry changes only after the next flush.
+  let savedId: string | undefined;
 
   const outcome = createMemo(() => readOutcome(location.state, uid));
   const shared = createMemo((): SharedCapture | null => {
@@ -120,91 +95,44 @@ export function ShareTarget() {
   const show = (next: Outcome) =>
     navigate('/capture', { replace: true, scroll: false, state: { share: next } });
 
-  /**
-   * Save, Try again and Undo take their own button away. Focus then goes to the line that says
-   * how it went, unless the learner moved it since `from` had it.
-   */
-  const focusTitle = (from: Element | null = document.activeElement) => {
-    const active = document.activeElement;
-    if (active === from || active === document.body) title?.focus();
+  const save = (id: string, { text, source }: SharedCapture) => {
+    if (id === savedId) return;
+    savedId = id;
+    const context = source ? { source } : undefined;
+    void app.save({ kind: 'capture', itemId: id, capture: { text, source: 'share', context } });
+    show({ status: 'saved', uid, id, text });
   };
 
-  // Arrival: the share moves from the address into its history entry, with its item id.
+  // Arrival: the share leaves the address, saved or waiting for Save.
   createEffect(
     () => (outcome() ? null : shared()),
     (capture) => {
       if (capture === null) return;
-      const { text, source } = capture;
       const id = newItemId(app.store);
-      const pending: Pending = source ? { uid, id, text, source } : { uid, id, text };
-      show(direct ? { status: 'saving', ...pending } : { status: 'review', ...pending });
+      if (direct) save(id, capture);
+      else show({ status: 'review', uid, id, ...capture });
     },
   );
 
-  // Save, on a share that waits for it. Pressed twice, it saves under the same id.
+  // Save and Undo take their own button away: focus goes to the line that says how it went.
   const confirm = () => {
     const current = outcome();
     if (current?.status !== 'review') return;
-    show({ ...current, status: 'saving' });
-    focusTitle();
+    save(current.id, current);
+    title?.focus();
   };
-
-  const save = ({ id, text, source }: Saving) => {
-    started = id;
-    const context = source ? { source } : undefined;
-    captureOnce(app.store, id, { text, source: 'share', context }, app.now()).then(
-      () => {
-        // Left meanwhile: the entry still says saving, and Back finds the item and writes nothing.
-        if (!gone) show({ status: 'saved', uid, id, text });
-      },
-      () => {
-        started = null;
-        // Left meanwhile: the toast tells them, and Back tries again under the same id.
-        if (gone) showToast({ message: SAVE_FAILED });
-        else setFailed(true);
-      },
-    );
-  };
-
-  createEffect(
-    () => {
-      const current = outcome();
-      return {
-        saving: current?.status === 'saving' ? current : null,
-        ready: app.online() && !failed(),
-      };
-    },
-    ({ saving, ready }) => {
-      if (saving !== null && ready && started !== saving.id) save(saving);
-    },
-  );
-
-  const undo = async (id: string) => {
-    if (undoInFlight || !app.online()) return;
-    undoInFlight = true;
-    setUndoing(true);
-    const from = document.activeElement;
-    try {
-      await removeItem(app.store, id);
-      if (gone) return;
-      show({ status: 'undone', uid });
-      focusTitle(from);
-    } catch {
-      showToast({ message: UNDO_FAILED });
-    } finally {
-      undoInFlight = false;
-      setUndoing(false);
-    }
+  const undo = (itemId: string) => {
+    void app.save({ kind: 'uncapture', itemId });
+    show({ status: 'undone', uid });
+    title?.focus();
   };
 
   const view = createMemo((): View => {
-    const done = outcome();
-    if (done?.status === 'saved' || done?.status === 'undone' || done?.status === 'review') {
-      return done;
-    }
-    if (done === null && shared() === null) return { status: 'empty' };
-    if (!app.online()) return { status: 'offline' };
-    return failed() ? { status: 'failed' } : { status: 'saving' };
+    const kept = outcome();
+    if (kept !== null) return kept;
+    const capture = shared();
+    if (capture === null) return { status: 'empty' };
+    return direct ? { status: 'arriving' } : { status: 'review', uid, id: '', ...capture };
   });
   const savedItem = () => {
     const current = view();
@@ -218,15 +146,10 @@ export function ShareTarget() {
   return (
     <Surface as="section" class={styles.page}>
       {/* One live region for every state, so each change is announced. */}
-      <div
-        class={styles.status}
-        role="status"
-        aria-busy={view().status === 'saving' ? 'true' : undefined}
-      >
+      <div class={styles.status} role="status">
         <Tile
           icon={ICONS[view().status]}
           tone={view().status === 'saved' ? 'accent' : 'quiet'}
-          busy={view().status === 'saving'}
           class={styles.tile}
         />
         <p
@@ -236,7 +159,7 @@ export function ShareTarget() {
           class={styles.title}
           tabindex={-1}
         >
-          {TITLES[view().status]}
+          {savedItem() && !app.online() ? savedHere(app) : TITLES[view().status]}
         </p>
         <Show when={savedItem()}>{(saved) => <p class={styles.text}>{saved().text}</p>}</Show>
         <Show when={review()}>
@@ -252,9 +175,6 @@ export function ShareTarget() {
             </>
           )}
         </Show>
-        <Show when={view().status === 'offline'}>
-          <p class={styles.detail}>Orbit saves it when you are back online.</p>
-        </Show>
       </div>
 
       <Switch>
@@ -264,46 +184,18 @@ export function ShareTarget() {
               <ButtonLink href="/inbox" icon="inbox">
                 Open Inbox
               </ButtonLink>
-              <Button
-                variant="secondary"
-                icon="undo"
-                busy={undoing()}
-                disabled={!app.online()}
-                onClick={() => undo(saved().id)}
-              >
+              <Button variant="secondary" icon="undo" onClick={() => undo(saved().id)}>
                 Undo
               </Button>
-              <Show when={!app.online()}>
-                <p class={styles.hint}>{needsConnection('Undo')}</p>
-              </Show>
             </div>
           )}
         </Match>
         <Match when={review()}>
           <div class={styles.actions}>
-            <Button disabled={!app.online()} onClick={confirm}>
-              Save
-            </Button>
+            <Button onClick={confirm}>Save</Button>
             <ButtonLink href="/" variant="secondary" icon="home">
               Go to Today
             </ButtonLink>
-            <Show when={!app.online()}>
-              <p class={styles.hint}>{needsConnection('Saving')}</p>
-            </Show>
-          </div>
-        </Match>
-        <Match when={view().status === 'failed'}>
-          <div class={styles.actions}>
-            <Button
-              variant="secondary"
-              icon="refresh"
-              onClick={() => {
-                setFailed(false);
-                focusTitle();
-              }}
-            >
-              Try again
-            </Button>
           </div>
         </Match>
         <Match when={view().status === 'undone' || view().status === 'empty'}>

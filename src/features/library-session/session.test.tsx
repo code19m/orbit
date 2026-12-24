@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createRoot, createSignal, flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { itemsCardsStream } from '~/data/cards';
-import { type LibraryPage, libraryStream } from '~/data/items';
+import type { Copies } from '~/data/copies';
+import { itemStream, type LibraryPage, libraryStream } from '~/data/items';
 import type { Item } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import { filtersKey, readFilters } from './filters';
@@ -16,6 +17,7 @@ import {
 vi.mock('~/data/items', async (original) => ({
   ...(await original<typeof import('~/data/items')>()),
   libraryStream: vi.fn(),
+  itemStream: vi.fn(),
 }));
 vi.mock('~/data/cards', async (original) => ({
   ...(await original<typeof import('~/data/cards')>()),
@@ -24,6 +26,15 @@ vi.mock('~/data/cards', async (original) => ({
 
 const STORE = {} as UserStore;
 const silent = () => () => {};
+
+/** The page this device saw last, if any; the server's follows it. */
+let copy: LibraryPage | undefined;
+const copies: Copies = {
+  follow: (_name, _parse, source) => (next, error) => {
+    if (copy !== undefined) next({ value: copy as never, live: false });
+    return source((value) => next({ value, live: true }), error);
+  },
+};
 
 /** Reads a value that may not have arrived yet, which suspends; only the listener counts. */
 function touch(read: () => unknown) {
@@ -48,11 +59,12 @@ let session: LibrarySession;
 let dispose = () => {};
 
 beforeEach(() => {
+  copy = undefined;
   vi.mocked(libraryStream).mockImplementation(() => silent);
   vi.mocked(itemsCardsStream).mockImplementation(() => silent);
   createRoot((done) => {
     dispose = done;
-    session = createLibrarySession(STORE);
+    session = createLibrarySession(STORE, copies);
   });
 });
 
@@ -248,5 +260,39 @@ describe('Library session', () => {
     expect(vi.getTimerCount()).toBe(1);
     dispose();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('opens with the page this device saw last, and only that page has a copy', () => {
+    copy = pageOf(2, false);
+    expect(session.page('active')).toEqual(copy);
+
+    touch(() => session.page('archived'));
+    expect(() => session.page('archived')).toThrow();
+  });
+
+  it('opens an item as the list shows it, then follows it', async () => {
+    followPages();
+    await settle();
+    const seen: (Item | null)[] = [];
+    let send: (item: Item | null) => void = () => {};
+    vi.mocked(itemStream).mockImplementation(() => (next) => {
+      send = next;
+      return () => {};
+    });
+
+    session.item('i0')(
+      (item) => seen.push(item),
+      () => {},
+    );
+    expect(seen).toEqual([{ id: 'i0' }]);
+    send(null);
+    expect(seen).toEqual([{ id: 'i0' }, null]);
+  });
+
+  it('waits for an item that no list has', () => {
+    vi.mocked(itemStream).mockImplementation(() => silent);
+    const next = vi.fn();
+    session.item('i0')(next, () => {});
+    expect(next).not.toHaveBeenCalled();
   });
 });

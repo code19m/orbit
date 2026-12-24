@@ -12,6 +12,7 @@ import { AppContext, type AppServices } from '~/features/context';
 import { Today } from '~/features/today';
 import type { DevicePrefs } from '~/platform';
 import { card, NOW } from '~/test/cards';
+import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { Shortcuts } from './Shortcuts';
 
@@ -44,6 +45,7 @@ async function setup() {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: {} as UserStore,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online: () => true,
@@ -55,8 +57,13 @@ async function setup() {
       practice: {
         due: () => [card('a')],
         fresh: () => [],
+        items: noItems(),
         schedulers: createMemo(async () => schedulers),
       },
+      synced: () => true,
+      whenSynced: () => true,
+      keeps: () => true,
+      save: async () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

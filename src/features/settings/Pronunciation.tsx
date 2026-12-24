@@ -78,7 +78,7 @@ export function Pronunciation(props: { saver: Saver }) {
           options={ACCENT_OPTIONS}
           value={props.saver.shown.accent}
           onChange={(accent) => void props.saver.save('pronunciation', { accent })}
-          disabled={!app.online()}
+          disabled={!props.saver.open()}
         />
         <Show
           when={supported}
@@ -140,7 +140,7 @@ export function Pronunciation(props: { saver: Saver }) {
             step={0.1}
             formatOptions={PERCENT}
             onChange={(speechRate) => void props.saver.save('pronunciation', { speechRate })}
-            disabled={!app.online()}
+            disabled={!props.saver.open()}
           />
         </Show>
       </Fields>

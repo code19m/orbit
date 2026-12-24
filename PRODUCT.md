@@ -48,7 +48,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Hands busy or typing slow: tap the microphone in any text field and speak.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
 - **Practice moments.** A few free minutes, or an hour. One tap starts, optionally for one topic, and the learner stops at any card. The most urgent cards come first, so a short session is never wasted.
-- **Connectivity.** The learner studies where internet is available. Orbit assumes a connection and does not work offline.
+- **Connectivity.** The learner studies where internet is available, on a phone whose connection comes and goes. Capturing, checking drafts that are ready and practising never wait for it. The rest needs a connection.
 
 ## Capabilities and Constraints
 

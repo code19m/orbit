@@ -12,12 +12,8 @@ import {
   untrack,
 } from 'solid-js';
 import { isUnavailable } from '~/data/errors';
-import {
-  CardUnavailableError,
-  newReviewId,
-  ReviewedElsewhereError,
-  recordReview,
-} from '~/data/reviews';
+import { newReviewId } from '~/data/reviews';
+import type { Card } from '~/data/schemas';
 import { retentionFor } from '~/domain/cards';
 import { type Exercise, Rating } from '~/domain/model';
 import { requeue } from '~/domain/session';
@@ -49,11 +45,12 @@ const BATCH = 10;
 const REFILL_BELOW = 5;
 
 /**
- * Waits, in milliseconds, before each new try of a start when the connection returns. The
- * browser says it is online a moment before Firestore has reconnected, and until then a read
- * from the server fails at once.
+ * How long the learner waits for the server's next card before the cards this device keeps take
+ * its place. A lost connection can take much longer to notice.
  */
-const RECONNECT_DELAYS = [1000, 2000, 4000, 8000];
+const PATIENCE_MS = 3000;
+/** How long the lists this device keeps may take to load. It may keep none. */
+const LOAD_MS = 2000;
 
 /** Layers above the screen; Escape there closes them. */
 const LAYERS = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
@@ -62,18 +59,20 @@ const NOT_STARTED = 'Could not start the session.';
 /** The queue ran out, and the next cards could not be read. */
 const NOT_CONTINUED = 'Could not load the next card.';
 const NO_CARDS = 'No cards to practise.';
-/** The card's stored schedule moved on after the session read it (learning-model.md §6). */
-const REVIEWED_ELSEWHERE = 'This card was practised on another device, so it is skipped here.';
-/** The stored card is gone or damaged. */
-const CARD_UNAVAILABLE = 'This card could not be read, so it is skipped.';
+/** Without a connection, at the start and later. */
+const NONE_KEPT = 'No cards on this device.';
+const NO_MORE_KEPT = 'No more cards on this device.';
 
 type Phase = 'loading' | 'failed' | 'empty' | 'running' | 'summary';
+
+const pause = (ms: number) => new Promise<undefined>((done) => setTimeout(done, ms));
 
 /**
  * Practice (screens.md §7): shows one card after another until the learner stops, or until
  * every card was shown, then the summary. The address carries the topic (`?topic=`). Which
  * card comes next is the deck's part (deck.ts); this screen keeps the queue filled, stores the
- * grades and shows where the session is.
+ * grades and shows where the session is. Without a connection it goes on with the cards this
+ * device keeps, and takes the server's again when the connection is back (ADR 0020).
  */
 export function Practice() {
   const app = useApp();
@@ -89,7 +88,6 @@ export function Practice() {
   // Cards left up to the last one that was due when the session started.
   const [dueAhead, setDueAhead] = createSignal(0);
   const [grades, setGrades] = createSignal<readonly Graded[]>([]);
-  const [saving, setSaving] = createSignal<Rating | null>(null);
   const [elapsed, setElapsed] = createSignal(0);
   // The live region starts empty, so that what it says later is announced.
   const [announcing, setAnnouncing] = createSignal(false);
@@ -104,23 +102,37 @@ export function Practice() {
       now: app.now,
       inputs: () =>
         resolve(() => ({
+          // The cards to practise now, not this device's copy of an earlier list.
+          synced: app.whenSynced(),
           due: app.practice.due(),
           fresh: fresh(),
           newCards: app.settings().session.newCards,
           schedulers: app.practice.schedulers(),
         })),
+      // The app-wide new cards: a topic's own come from the server.
+      known: () =>
+        Promise.race([
+          resolve(() => ({
+            due: app.practice.due(),
+            fresh: app.practice.fresh(),
+            newCards: app.settings().session.newCards,
+            schedulers: app.practice.schedulers(),
+          })),
+          pause(LOAD_MS),
+        ]),
+      items: app.practice.items,
     }),
     /** The card on the screen, then those that come next. */
     queue: [] as readonly Turn[],
+    /** Cards this device kept, until the server says what became of them. */
+    unchecked: new Set<Turn>(),
     /** When the first card was shown; undefined before that. */
     startedAt: undefined as number | undefined,
-    /** A grade is being saved; another waits until it is done. */
-    saving: false,
+    /** A grade is being worked out; another waits until it is done. */
+    grading: false,
     /** The session has ended: after Stop, or when no card is left. */
     stopped: false,
   };
-  // One review id per showing of a card, so saving a grade again never logs it twice.
-  const reviewIds = new WeakMap<Turn, string>();
   // The start that runs now. A newer start aborts it, and so do Stop and leaving the screen.
   let run = new AbortController();
   // The run whose queue is being refilled now; one refill runs at a time.
@@ -136,17 +148,26 @@ export function Practice() {
   const report = (error: unknown) => {
     if (!isUnavailable(error)) console.error('Orbit:', error);
   };
-  /** Waits before a new try. Once `signal` aborts, it never goes on. */
-  const pause = (ms: number, signal: AbortSignal) =>
-    new Promise<void>((done) => {
-      const timer = setTimeout(done, ms);
-      signal.addEventListener('abort', () => clearTimeout(timer));
-    });
+  const online = () => untrack(app.online);
 
+  /** The queue as it is now. */
   const show = (turns: readonly Turn[]) => {
     session.queue = turns;
     setQueue(turns);
     setDueAhead(session.deck.dueAhead(turns.map((turn) => turn.card)));
+  };
+
+  /** Adds cards behind those in the queue; the first ones start the session. */
+  const add = (turns: readonly Turn[]) => {
+    const joined = session.deck.take(turns);
+    if (joined.length === 0) return;
+    show([...session.queue, ...joined]);
+    session.startedAt ??= app.now().getTime();
+    setPhase('running');
+  };
+  const addUnchecked = (turns: readonly Turn[]) => {
+    for (const turn of turns) session.unchecked.add(turn);
+    add(turns);
   };
 
   /** Ends the session, once, and shows the summary. Cards not graded stay due. */
@@ -167,25 +188,41 @@ export function Practice() {
     refilling = signal;
     try {
       while (session.queue.length < REFILL_BELOW) {
-        const turns = await session.deck.next(BATCH, session.queue.at(-1)?.card, signal);
-        if (turns.length === 0) break;
-        session.deck.take(turns);
-        show([...session.queue, ...turns]);
-        session.startedAt ??= app.now().getTime();
-        setPhase('running');
+        const previous = session.queue.at(-1)?.card;
+        if (online()) {
+          const turns = await session.deck.next(BATCH, previous, signal);
+          if (turns.length === 0) break;
+          add(turns);
+        } else {
+          const turns = await session.deck.kept(BATCH, previous);
+          signal.throwIfAborted();
+          if (turns.length === 0) break;
+          addUnchecked(turns);
+        }
       }
       if (session.queue.length > 0) return;
-      if (session.startedAt === undefined) setPhase('empty');
+      if (!online()) setPhase('failed');
+      else if (session.startedAt === undefined) setPhase('empty');
       else finish();
     } finally {
       if (refilling === signal) refilling = undefined;
     }
   };
 
+  /** Shows cards this device keeps, when the server's are too late or cannot be read. */
+  const goOnAlone = async (signal: AbortSignal) => {
+    const turns = await session.deck.kept(BATCH, undefined);
+    if (signal.aborted || session.queue.length > 0) return;
+    addUnchecked(turns);
+    void check(signal);
+  };
+
   /** A refill failed. With cards left in the queue, the next card tries again. */
-  const failed = (error: unknown) => {
+  const failed = async (error: unknown, signal: AbortSignal) => {
+    if (signal.aborted) return;
     report(error);
-    if (session.queue.length === 0) setPhase('failed');
+    if (session.queue.length === 0 && isUnavailable(error)) await goOnAlone(signal);
+    if (!signal.aborted && session.queue.length === 0) setPhase('failed');
   };
 
   /** Shows the next card, and prepares more while the learner practises. */
@@ -193,36 +230,62 @@ export function Practice() {
     show(next);
     const { signal } = run;
     if (refilling === signal) return;
-    refill(signal).catch((error: unknown) => {
-      if (!signal.aborted) failed(error);
-    });
+    refill(signal).catch((error: unknown) => failed(error, signal));
+  };
+
+  /** Once the server answers, the cards in the queue that this device kept are as it has them. */
+  const check = async (signal: AbortSignal) => {
+    const turns = session.queue.filter((turn) => session.unchecked.has(turn));
+    if (turns.length === 0) return;
+    try {
+      const checked = await session.deck.check(turns);
+      if (signal.aborted) return;
+      const queue = session.queue.flatMap((turn, index) => {
+        const now = checked.get(turn);
+        if (now === undefined) return turn;
+        session.unchecked.delete(turn);
+        // Graded meanwhile: whether the grade counts is for the server to say.
+        if (index === 0 && session.grading) return turn;
+        if (now === null) session.deck.skip(turn.card);
+        return now ?? [];
+      });
+      if (queue.length === session.queue.length) {
+        if (queue.some((turn, index) => turn !== session.queue[index])) show(queue);
+        return;
+      }
+      if (queue.length === 0 && untrack(done) === 0) {
+        // Nothing was practised yet, so the session still has to start.
+        session.startedAt = undefined;
+        setPhase('loading');
+      }
+      moveOn(queue);
+    } catch (error) {
+      if (!signal.aborted) report(error);
+    }
   };
 
   /**
-   * Starts the session, or goes on with it after a failed read: shows the loading state, then
-   * the first card. When a try fails, it tries again after each of the `retries` delays, then
-   * says so.
+   * Starts the session, or goes on with it, from the server or without a connection: shows the
+   * loading state while there is no card, then the first one. With a connection it opens with a
+   * card this device keeps, and the other cards come behind it.
    */
-  const start = async (retries: readonly number[] = []) => {
+  const start = async () => {
     // A start queued just before the learner left: its lists would never settle.
-    if (gone) return;
+    if (gone || session.stopped) return;
     run.abort();
     run = new AbortController();
     const { signal } = run;
-    setPhase('loading');
-    for (let tries = 0; ; tries += 1) {
-      try {
-        await refill(signal);
-        return;
-      } catch (error) {
-        if (signal.aborted) return;
-        const delay = retries[tries];
-        if (delay === undefined || session.queue.length > 0) {
-          failed(error);
-          return;
-        }
-        await pause(delay, signal);
+    if (session.queue.length === 0) setPhase('loading');
+    try {
+      if (online()) {
+        const first = session.startedAt === undefined ? await session.deck.first() : undefined;
+        signal.throwIfAborted();
+        if (first) addUnchecked([first]);
+        void check(signal);
       }
+      await refill(signal);
+    } catch (error) {
+      await failed(error, signal);
     }
   };
 
@@ -234,68 +297,73 @@ export function Practice() {
     });
   });
 
-  const grade = async (rating: Rating, exercise: Exercise, elapsedMs: number) => {
-    const turn = session.queue[0];
-    if (session.saving || turn === undefined || !app.online()) return;
-    session.saving = true;
-    setSaving(rating);
-    const reviewId = reviewIds.get(turn) ?? newReviewId(app.store);
-    reviewIds.set(turn, reviewId);
+  /**
+   * Grades the card on screen and shows the next one at once. The session goes on with the new
+   * schedule worked out here, while the grade is saved in the background (ADR 0020).
+   */
+  const grade = async (turn: Turn, rating: Rating, exercise: Exercise, elapsedMs: number) => {
+    if (session.grading || turn !== session.queue[0]) return;
+    session.grading = true;
     try {
+      const { card } = turn;
+      const at = app.now();
       // The learner's memory target for the item's level now, whatever target the card's last
       // review used: a changed target applies from each card's next review (learning-model.md
       // §4). The level is the one the session read with the card's item.
-      const target = retentionFor(turn.level, app.settings().retention);
-      const scheduler = await app.practice.schedulers().get(target);
+      const retention = retentionFor(turn.level, app.settings().retention);
+      const scheduler = await app.practice.schedulers().get(retention);
+      const { schedule } = scheduler.review(card.fsrs, card.id, rating, at);
+      const title = titleOf(turn);
       const review = {
-        reviewId,
-        card: turn.card,
+        reviewId: newReviewId(app.store),
+        card,
         rating,
         exercise,
         elapsedMs,
         sessionId: session.id,
         device: session.device,
       };
-      // The stored grade: a grade saved before, whose answer was lost, keeps its first rating.
-      const stored = await recordReview(app.store, review, scheduler, app.now());
-      const graded = { cardId: turn.card.id, title: titleOf(turn), rating: stored.rating };
+      const graded: Graded = { cardId: card.id, title, rating };
       setGrades((list) => [...list, graded]);
+      void app.save({ kind: 'grade', title, review, retention, schedule }, at).then((saved) => {
+        if (!saved) takeBack(graded, card);
+      });
       // A forgotten card comes back after at least three others. Any other card in its learning
       // steps comes back by itself, when the next step is due (learning-model.md §7).
-      const forgot = stored.rating === Rating.Forgot;
-      const back = again(turn, stored.schedule);
+      const forgot = rating === Rating.Forgot;
+      const back = again(turn, schedule);
       session.deck.graded(back.card, forgot);
-      // Stopped while the grade was saved: the summary counts it, and nothing moves on.
       if (session.stopped) return;
       setDone((count) => count + 1);
       const rest = session.queue.slice(1);
       moveOn(forgot ? requeue(rest, back) : rest);
     } catch (error) {
-      const skipped = skipMessage(error);
-      if (skipped !== undefined) {
-        // Not graded here and not counted: the other device's review stands, or the card
-        // cannot be graded at all. The data layer already reported a damaged card.
-        showToast({ message: skipped });
-        session.deck.skip(turn.card);
-        if (!session.stopped) moveOn(session.queue.slice(1));
-      } else {
-        // The card stays on screen to grade again; after Stop it stays due.
-        report(error);
-        showToast({ message: SAVE_FAILED });
-      }
+      // No schedule could be worked out, so nothing was saved and the card stays.
+      report(error);
+      showToast({ message: SAVE_FAILED });
     } finally {
-      session.saving = false;
-      setSaving(null);
+      session.grading = false;
     }
   };
 
-  // Offline, the lists wait for the server, so the start would wait without end. Say so at
-  // once; the start goes on by itself when the connection returns.
-  const view = (): Phase => (phase() === 'loading' && !app.online() ? 'failed' : phase());
+  /**
+   * A grade was refused, as when another device graded the card first. It does not count here,
+   * and the card does not come back in this session.
+   */
+  const takeBack = (graded: Graded, card: Card) => {
+    setGrades((list) => list.filter((each) => each !== graded));
+    session.deck.skip(card);
+    const [current, ...later] = session.queue;
+    const kept = later.filter((turn) => turn.card.id !== card.id);
+    if (current && kept.length < later.length) show([current, ...kept]);
+  };
+
+  /** No card is on the screen, but one is on its way. */
+  const waiting = () => phase() === 'loading' || (phase() === 'running' && queue().length === 0);
   // The way out is Stop, which shows the summary, while a card is on screen or one was graded.
   // Before that it leads back to Today.
   const canStop = () =>
-    view() === 'running' || (grades().length > 0 && (view() === 'loading' || view() === 'failed'));
+    phase() === 'running' || (grades().length > 0 && (waiting() || phase() === 'failed'));
 
   // Escape stops at once, also while typing an answer (screens.md §1); not in a layer above.
   const onEscape = (event: KeyboardEvent) => {
@@ -310,30 +378,31 @@ export function Practice() {
     return () => document.removeEventListener('keydown', onEscape);
   });
 
-  // Back online, a read of cards that waited or failed starts again, with a few more tries
-  // while Firestore reconnects. With cards left in the queue, the next card reads more.
-  const waiting = () =>
-    phase() === 'loading' ||
-    phase() === 'failed' ||
-    (phase() === 'running' && queue().length === 0);
+  // The next cards come from the server, or from this device while there is no connection.
+  createEffect(app.online, (_, before) => {
+    if (before === undefined || untrack(phase) === 'empty') return;
+    queueMicrotask(() => void start());
+  });
   createEffect(
-    () => ({ online: app.online(), waiting: waiting() }),
-    (now, before) => {
-      if (now.online && now.waiting && before?.online === false) {
-        queueMicrotask(() => void start(RECONNECT_DELAYS));
-      }
+    () => waiting() && app.online(),
+    (patient) => {
+      if (!patient) return;
+      const timer = setTimeout(() => void goOnAlone(run.signal), PATIENCE_MS);
+      return () => clearTimeout(timer);
     },
   );
 
-  const failure = () => (grades().length > 0 ? NOT_CONTINUED : NOT_STARTED);
+  const failure = () => {
+    const started = grades().length > 0;
+    if (!app.online()) return started ? NO_MORE_KEPT : NONE_KEPT;
+    return started ? NOT_CONTINUED : NOT_STARTED;
+  };
   // Said once, outside the busy region; focus stays where it was.
   const status = () => {
     if (!announcing()) return '';
-    if (view() === 'loading') return 'Loading';
-    if (view() === 'running') return queue().length === 0 ? 'Loading' : '';
-    if (view() === 'failed') return failure();
-    if (view() === 'empty') return NO_CARDS;
-    return '';
+    if (waiting()) return 'Loading';
+    if (phase() === 'failed') return failure();
+    return phase() === 'empty' ? NO_CARDS : '';
   };
 
   return (
@@ -343,7 +412,7 @@ export function Practice() {
         {status()}
       </p>
       <Switch>
-        <Match when={view() === 'loading'}>
+        <Match when={phase() === 'loading'}>
           <TopBar>
             <WayOut canStop={canStop()} onStop={finish} />
             <div class={styles.route}>
@@ -352,23 +421,32 @@ export function Practice() {
           </TopBar>
           <CardSkeleton />
         </Match>
-        <Match when={view() === 'failed'}>
+        <Match when={phase() === 'failed'}>
           <TopBar>
             <WayOut canStop={canStop()} onStop={finish} />
           </TopBar>
-          <EmptyState
-            icon="alert"
-            title={failure()}
-            action={
-              <Button variant="secondary" icon="refresh" onClick={() => void start()}>
-                Try again
-              </Button>
+          <Show
+            when={app.online()}
+            fallback={
+              <EmptyState icon="wifi-off" title={failure()}>
+                Practice goes on when you are back online.
+              </EmptyState>
             }
           >
-            Check your connection and try again.
-          </EmptyState>
+            <EmptyState
+              icon="alert"
+              title={failure()}
+              action={
+                <Button variant="secondary" icon="refresh" onClick={() => void start()}>
+                  Try again
+                </Button>
+              }
+            >
+              Check your connection and try again.
+            </EmptyState>
+          </Show>
         </Match>
-        <Match when={view() === 'empty'}>
+        <Match when={phase() === 'empty'}>
           <EmptyState
             icon="library"
             title={NO_CARDS}
@@ -381,7 +459,7 @@ export function Practice() {
             Cards you approve in the Inbox appear here.
           </EmptyState>
         </Match>
-        <Match when={view() === 'running'}>
+        <Match when={phase() === 'running'}>
           <TopBar>
             <WayOut canStop={canStop()} onStop={finish} />
             <div class={styles.route}>
@@ -401,23 +479,16 @@ export function Practice() {
               only while the next cards are read. */}
           <Show when={queue()[0]} keyed fallback={<CardSkeleton />}>
             {(turn: Turn) => (
-              <Step turn={turn} online={app.online()} saving={saving()} onGrade={grade} />
+              <Step turn={turn} onGrade={(...answer) => void grade(turn, ...answer)} />
             )}
           </Show>
         </Match>
-        <Match when={view() === 'summary'}>
+        <Match when={phase() === 'summary'}>
           <Summary outcome={outcomeOf(grades())} elapsedMs={elapsed()} />
         </Match>
       </Switch>
     </div>
   );
-}
-
-/** The notice for a card that is skipped instead of graded, or undefined to grade it again. */
-function skipMessage(error: unknown): string | undefined {
-  if (error instanceof ReviewedElsewhereError) return REVIEWED_ELSEWHERE;
-  if (error instanceof CardUnavailableError) return CARD_UNAVAILABLE;
-  return undefined;
 }
 
 /** The bar above the card: the way out and the route line. */

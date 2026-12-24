@@ -20,7 +20,7 @@ import { type Card, type Item, itemContent } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
 import { topicFilters } from '~/domain/topics';
 import { LEVEL_LABELS } from '~/features/card';
-import { ownsKeys } from '~/features/common';
+import { Failed, ownsKeys, Waiting } from '~/features/common';
 import { useApp } from '~/features/context';
 import { Gloss, KIND_LABELS, KindTile } from '~/features/item-row';
 import {
@@ -54,11 +54,12 @@ import {
   Surface,
 } from '~/ui';
 import styles from './Library.module.css';
-import { LoadFailed } from './LoadFailed';
 
 const NOTHING_MATCHES = 'Nothing matches.';
+const NOTHING_HERE = 'Nothing matches on this device.';
 const EMPTY = 'Your Library is empty.';
 const NO_ACTIVE = 'No active items.';
+const REST = 'The rest of the Library needs a connection.';
 const DISCARDED = 'Discarded from the Inbox';
 const UNREADABLE = 'Could not be read';
 
@@ -268,11 +269,23 @@ export function Library() {
       <div class={styles.list}>
         <Errored
           fallback={(error, reset) => (
-            <LoadFailed title="Could not load the Library." error={error()} onRetry={reset} />
+            <Failed
+              title="Could not load the Library."
+              error={error()}
+              online={app.online()}
+              onRetry={reset}
+            />
           )}
         >
           {/* A new state is another list: its skeleton shows, not the other state's rows. */}
-          <Loading fallback={<ListSkeleton />} on={state()}>
+          <Loading
+            fallback={
+              <Waiting>
+                <ListSkeleton />
+              </Waiting>
+            }
+            on={state()}
+          >
             <Results filters={filters()} onClear={clear} onShowArchived={showArchived} />
           </Loading>
         </Errored>
@@ -429,7 +442,10 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
       : null,
   );
   createEffect(whole, (status) => (status ? library.holdAll(status) : undefined));
-  const more = () => matches().length > shown() || page().more;
+  /** Older items are on their way. Without a connection none come, and the list says so. */
+  const loading = () => short() && app.online();
+  /** More rows can show: some that this device has, or older items from the server. */
+  const more = () => matches().length > shown() || (page().more && app.online());
 
   // Each row says when its item is next due; archived items have nothing due.
   const cards = createMemo(() =>
@@ -442,9 +458,9 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
   // with it: the learner may have moved on meanwhile.
   let moving: { row: number; from: Element } | null = null;
   createEffect(
-    () => ({ count: visible().length, loading: short() }),
-    ({ count, loading }) => {
-      if (moving === null || (count <= moving.row && loading)) return;
+    () => ({ count: visible().length, waiting: loading() }),
+    ({ count, waiting }) => {
+      if (moving === null || (count <= moving.row && waiting)) return;
       const { row, from } = moving;
       moving = null;
       const focused = document.activeElement;
@@ -475,6 +491,9 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
             {NOTHING_MATCHES}
           </Show>
         </Show>
+        <Show when={visible().length === 0 && short() && !loading()}>
+          {NOTHING_HERE} {REST}
+        </Show>
       </p>
       <Switch>
         <Match when={visible().length === 0 && !short()}>
@@ -497,8 +516,13 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
             </div>
           </Show>
         </Match>
+        <Match when={visible().length === 0 && !loading()}>
+          <EmptyState icon="wifi-off" title={NOTHING_HERE}>
+            {REST}
+          </EmptyState>
+        </Match>
         <Match when={true}>
-          <div class={styles.results} aria-busy={short() ? 'true' : undefined}>
+          <div class={styles.results} aria-busy={loading() ? 'true' : undefined}>
             <Surface padding="none">
               <Show when={visible().length > 0}>
                 <Rows
@@ -513,20 +537,25 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
                   </For>
                 </Rows>
               </Show>
-              <Show when={short()}>
+              <Show when={loading()}>
                 <RowsSkeleton count={3} />
               </Show>
             </Surface>
-            <Show when={more() && visible().length > 0}>
-              <Button
-                variant="secondary"
-                block
-                busy={short()}
-                onClick={(event) => showMore(event.currentTarget)}
-              >
-                Show more
-              </Button>
-            </Show>
+            <Switch>
+              <Match when={visible().length > 0 && more()}>
+                <Button
+                  variant="secondary"
+                  block
+                  busy={loading()}
+                  onClick={(event) => showMore(event.currentTarget)}
+                >
+                  Show more
+                </Button>
+              </Match>
+              <Match when={page().more && !app.online()}>
+                <p class={styles.rest}>{REST}</p>
+              </Match>
+            </Switch>
           </div>
         </Match>
       </Switch>
@@ -535,6 +564,7 @@ function Results(props: { filters: Filters; onClear: () => void; onShowArchived:
 }
 
 function Row(props: { item: Item; cards: (itemId: string) => Card[]; now: Date }) {
+  const app = useApp();
   const kind = createMemo(() => kindOf(props.item));
   const content = createMemo(() => itemContent(props.item));
   return (
@@ -558,7 +588,14 @@ function Row(props: { item: Item; cards: (itemId: string) => Card[]; now: Date }
           </Show>
           <Show when={props.item.status === 'active'}>
             <RowValue>
-              <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
+              {/* Without a connection the cards do not come: nothing in place of a guess. */}
+              <Loading
+                fallback={
+                  <Show when={app.online()}>
+                    <Skeleton width="var(--width-phrase)" />
+                  </Show>
+                }
+              >
                 <Due cards={props.cards(props.item.id)} now={props.now} />
               </Loading>
             </RowValue>

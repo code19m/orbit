@@ -1,33 +1,32 @@
 import { screen, waitFor, within } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { PartialSaveError } from '~/data/batch';
-import { captureItem, captureMany, removeItem } from '~/data/items';
+import { captureMany } from '~/data/items';
 import type { UserStore } from '~/data/store';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { clearToasts, ToastRegion } from '~/ui';
 import { CaptureSheet } from './CaptureSheet';
 
-vi.mock('~/data/items', () => ({
-  captureItem: vi.fn(),
-  captureMany: vi.fn(),
-  removeItem: vi.fn(),
-}));
+vi.mock('~/data/items', () => ({ captureMany: vi.fn(), newItemId: () => 'item-1' }));
 
-function setup() {
+function setup({ keeps = true } = {}) {
   const [online, setOnline] = createSignal(true);
   const [open, setOpen] = createSignal(false);
   const store = { uid: 'u1' } as UserStore;
+  const save = vi.fn<AppServices['save']>(async () => true);
   renderTest(() => {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -37,8 +36,12 @@ function setup() {
       topics: () => [],
       inbox: () => [],
       practice: {} as AppServices['practice'],
+      synced: () => true,
+      whenSynced: () => true,
+      keeps: () => keeps,
       signOut: async () => {},
       showTheme: () => {},
+      save,
     };
     return (
       <AppContext value={app}>
@@ -50,7 +53,7 @@ function setup() {
       </AppContext>
     );
   });
-  return { store, setOnline };
+  return { store, save, setOnline };
 }
 
 const opener = () => screen.getByRole('button', { name: 'Open capture' });
@@ -66,26 +69,22 @@ async function openSheet(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(document.activeElement).toBe(field('Text')));
 }
 
-beforeEach(() => {
-  vi.mocked(captureItem).mockResolvedValue('item-1');
-  vi.mocked(removeItem).mockResolvedValue();
-});
 afterEach(() => clearToasts());
 
 describe('CaptureSheet: one item', () => {
   it('opens with focus in the text, Enter saves, and focus returns to the opener', async () => {
-    const { store } = setup();
+    const { save } = setup();
     const user = userEvent.setup();
     await openSheet(user);
 
     await user.type(field('Text'), 'take for granted{Enter}');
 
-    expect(vi.mocked(captureItem)).toHaveBeenCalledWith(
-      store,
-      { text: 'take for granted', source: 'text', context: {}, kind: null },
-      NOW,
-    );
-    expect(await screen.findByText('Saved. The AI is drafting the card.')).toBeTruthy();
+    expect(save).toHaveBeenCalledWith({
+      kind: 'capture',
+      itemId: 'item-1',
+      capture: { text: 'take for granted', source: 'text', context: {}, kind: null },
+    });
+    expect(screen.getByText('Saved. The AI is drafting the card.')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(document.activeElement).toBe(opener());
 
@@ -95,7 +94,7 @@ describe('CaptureSheet: one item', () => {
   });
 
   it('stores the context and the chosen kind with the capture', async () => {
-    setup();
+    const { save } = setup();
     const user = userEvent.setup();
     await openSheet(user);
 
@@ -106,16 +105,16 @@ describe('CaptureSheet: one item', () => {
     await user.click(within(dialog()).getByRole('radio', { name: 'Grammar' }));
     await user.click(saveButton());
 
-    expect(vi.mocked(captureItem)).toHaveBeenCalledWith(
-      expect.anything(),
-      {
+    expect(save).toHaveBeenCalledWith({
+      kind: 'capture',
+      itemId: 'item-1',
+      capture: {
         text: 'present perfect',
         source: 'text',
         context: { sentence: 'I have lived here since 2020.', source: 'Grammar in Use' },
         kind: 'grammar',
       },
-      NOW,
-    );
+    });
 
     // The next capture is back to the defaults.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -125,57 +124,18 @@ describe('CaptureSheet: one item', () => {
   });
 
   it('Undo removes the saved item', async () => {
-    setup();
+    const { save } = setup();
     const user = userEvent.setup();
     await openSheet(user);
     await user.type(field('Text'), 'regardless{Enter}');
 
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
 
-    expect(vi.mocked(removeItem)).toHaveBeenCalledWith(expect.anything(), 'item-1');
-  });
-
-  it('keeps everything on a failed save and says so in the sheet', async () => {
-    vi.mocked(captureItem).mockRejectedValueOnce(new Error('unavailable'));
-    setup();
-    const user = userEvent.setup();
-    await openSheet(user);
-
-    await user.type(field('Text'), 'regardless{Enter}');
-
-    expect((await within(dialog()).findByRole('alert')).textContent).toBe(
-      'Could not save. Try again.',
-    );
-    expect((field('Text') as HTMLInputElement).value).toBe('regardless');
-
-    await user.click(saveButton());
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(2);
-  });
-
-  it('saves once when Save is pressed again while saving', async () => {
-    let finish = (_id: string) => {};
-    vi.mocked(captureItem).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    setup();
-    const user = userEvent.setup();
-    await openSheet(user);
-
-    await user.type(field('Text'), 'regardless{Enter}');
-    // The busy button ignores presses; the form can still be submitted from the keyboard.
-    await user.type(field('Text'), '{Enter}');
-    finish('item-1');
-
-    await screen.findByText('Saved. The AI is drafting the card.');
-    expect(vi.mocked(captureItem)).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith({ kind: 'uncapture', itemId: 'item-1' });
   });
 
   it('keeps what was typed when the sheet is closed without saving', async () => {
-    setup();
+    const { save } = setup();
     const user = userEvent.setup();
     await openSheet(user);
     await user.type(field('Text'), 'put off');
@@ -186,11 +146,15 @@ describe('CaptureSheet: one item', () => {
 
     await openSheet(user);
     expect((field('Text') as HTMLInputElement).value).toBe('put off');
-    expect(vi.mocked(captureItem)).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
-  it('says why saving waits while offline', async () => {
-    const { setOnline } = setup();
+  it.each([
+    [true, 'Saved on this device.'],
+    // A private window, or a full disk: the item is lost with the tab.
+    [false, 'Not saved yet. Keep Orbit open until you are back online.'],
+  ])('saves without a connection, and says where: %s', async (keeps, message) => {
+    const { save, setOnline } = setup({ keeps });
     const user = userEvent.setup();
     await openSheet(user);
     await user.type(field('Text'), 'regardless');
@@ -198,10 +162,9 @@ describe('CaptureSheet: one item', () => {
     setOnline(false);
     flush();
 
-    expect(within(dialog()).getByText('No connection. Saving needs the internet.')).toBeTruthy();
-    expect(saveButton().disabled).toBe(true);
-    await user.type(field('Text'), '{Enter}');
-    expect(vi.mocked(captureItem)).not.toHaveBeenCalled();
+    await user.click(saveButton());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(message)).toBeTruthy();
   });
 });
 

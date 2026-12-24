@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { choose, goTo, noConnection, openInboxItem, quickCapture } from './support/app';
+import { choose, goTo, noConnection, openInboxItem, quickCapture, unsaved } from './support/app';
 import { expect, expectAccessible, test } from './support/fixtures';
 
 /** A group of Settings, by its title. */
@@ -96,9 +96,8 @@ test('without a connection, changes wait and say why; signing out still works', 
 
   await expect(noConnection(page)).toBeVisible();
   // Said once; each group's own reason is for screen readers only (Settings.test.tsx).
-  await expect(
-    page.getByText('No connection. Saving and exporting need the internet.'),
-  ).toBeVisible();
+  const waiting = page.getByText('Saving and exporting need a connection.');
+  await expect(waiting).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Russian' })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'About me' })).toBeDisabled();
   await expect(page.getByRole('radio', { name: '20', exact: true })).toBeDisabled();
@@ -109,12 +108,35 @@ test('without a connection, changes wait and say why; signing out still works', 
   await context.setOffline(false);
 
   await expect(noConnection(page)).toBeHidden();
-  await expect(page.getByText(/^No connection\./)).toHaveCount(0);
+  await expect(waiting).toBeHidden();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeEnabled();
 
   await context.setOffline(true);
   await page.getByRole('button', { name: 'Sign out' }).click();
 
   await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
-  await expect(page.getByText('No connection. Signing in needs the internet.')).toBeVisible();
+  await expect(page.getByText('Signing in needs a connection.')).toBeVisible();
+});
+
+test('signing out asks first when it would lose what is not saved', async ({ page, context }) => {
+  await goTo(page, 'Today');
+  await context.setOffline(true);
+  await quickCapture(page, 'serendipity');
+  await expect(unsaved(page, '1 change')).toBeVisible();
+  await goTo(page, 'Settings');
+
+  await page.getByRole('button', { name: 'Sign out' }).click();
+
+  const question = page.getByRole('dialog', { name: 'Sign out and lose 1 change?' });
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectAccessible(page);
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toBeHidden();
+
+  await context.setOffline(false);
+
+  // Nothing was lost, and nothing keeps the learner once it is saved.
+  await expect(noConnection(page)).toBeHidden();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
 });

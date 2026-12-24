@@ -2,6 +2,7 @@ import { doc, increment, runTransaction } from 'firebase/firestore';
 import type { Exercise, Rating } from '~/domain/model';
 import type { Schedule, Scheduler } from '~/domain/scheduler';
 import { readDoc } from './convert';
+import { RefusedError } from './errors';
 import { type Card, type Device, parseCard, parseReview } from './schemas';
 import { cardRef, reviewsRef, type UserStore } from './store';
 
@@ -25,7 +26,7 @@ export interface ReviewInput {
  * The card was graded somewhere else, usually on another device, after the session read it.
  * Its stored schedule stays as it is: a schedule from the older copy would undo that review.
  */
-export class ReviewedElsewhereError extends Error {
+export class ReviewedElsewhereError extends RefusedError {
   constructor() {
     super('This card was practised on another device.');
     this.name = 'ReviewedElsewhereError';
@@ -33,7 +34,7 @@ export class ReviewedElsewhereError extends Error {
 }
 
 /** The stored card is gone (deleted on another device) or damaged, so it cannot be graded. */
-export class CardUnavailableError extends Error {
+export class CardUnavailableError extends RefusedError {
   constructor(path: string) {
     super(`The card is missing or damaged and cannot be graded: ${path}`);
     this.name = 'CardUnavailableError';

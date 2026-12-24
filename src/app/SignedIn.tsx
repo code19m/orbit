@@ -1,4 +1,4 @@
-import { useLocation } from '@solidjs/router';
+import { useLocation, useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { type Accessor, createMemo, createSignal, Errored, Loading, onCleanup } from 'solid-js';
 import type { AiClient } from '~/ai/client';
@@ -8,15 +8,17 @@ import type { Account } from '~/data/auth';
 import type { Services } from '~/data/firebase';
 import type { Settings } from '~/domain/settings';
 import { CaptureSheet } from '~/features/capture';
+import { Failed, Waiting } from '~/features/common';
 import { AppContext } from '~/features/context';
 import { LibraryProvider } from '~/features/library-session';
 import { Shortcuts } from '~/features/shortcuts';
-import type { DevicePrefs } from '~/platform';
+import type { Connection, DevicePrefs } from '~/platform';
 import { clearToasts } from '~/ui';
 import { startDrafting } from './drafting';
 import { Frame } from './Frame';
+import type { Saves } from './saves';
 import { createAppServices } from './services';
-import { PageSkeleton, ScreenFailed } from './states';
+import { PageSkeleton } from './states';
 import { followTheme } from './theme';
 import { startTopicCleanUp } from './topic-clean-up';
 
@@ -35,23 +37,26 @@ export interface SignedInProps {
   /** Fixed for this app: another account gets a new one. */
   uid: string;
   account: Accessor<Account>;
-  online: Accessor<boolean>;
+  connection: Connection;
   prefs: DevicePrefs;
-  banners: () => JSX.Element;
+  banners: (saves?: Pick<Saves, 'unsaved' | 'failing'>) => JSX.Element;
   children?: JSX.Element;
 }
 
 /** The app for one signed-in account: shared services, the draft worker and the frame. */
 export default function SignedIn(props: SignedInProps) {
   const [shownTheme, setShownTheme] = createSignal<Settings['theme']>();
+  const navigate = useNavigate();
   const app = createAppServices({
     firebase: props.firebase,
     uid: props.uid,
     account: props.account,
-    online: props.online,
+    connection: props.connection,
     prefs: props.prefs,
     ai: createAi(),
     showTheme: (theme) => setShownTheme(theme),
+    openInbox: (itemId) =>
+      navigate(itemId === undefined ? '/inbox' : `/inbox/${encodeURIComponent(itemId)}`),
   });
   startDrafting(app);
   startTopicCleanUp(app);
@@ -73,13 +78,29 @@ export default function SignedIn(props: SignedInProps) {
         account={props.account()}
         inboxCount={readyCount}
         onCapture={capture}
-        banners={props.banners()}
+        banners={props.banners(app.saves)}
       >
         {/* The Library's listeners stay open while signed in (architecture.md §3, reads). */}
         <LibraryProvider>
-          <Errored fallback={(error, reset) => <ScreenFailed error={error()} onRetry={reset} />}>
+          <Errored
+            fallback={(error, reset) => (
+              <Failed
+                title="Could not open this screen."
+                error={error()}
+                online={app.online()}
+                onRetry={reset}
+              />
+            )}
+          >
             {/* A new screen shows its skeleton while it loads; updates keep the screen. */}
-            <Loading fallback={<PageSkeleton />} on={location.pathname}>
+            <Loading
+              fallback={
+                <Waiting>
+                  <PageSkeleton />
+                </Waiting>
+              }
+              on={location.pathname}
+            >
               {props.children}
             </Loading>
           </Errored>

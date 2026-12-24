@@ -17,7 +17,7 @@ import {
 } from '~/data/cards';
 import { isUnavailable } from '~/data/errors';
 import { exportData } from '~/data/export';
-import { approveItem, captureItem, readItems } from '~/data/items';
+import { approveItem, readItems } from '~/data/items';
 import {
   CardUnavailableError,
   newReviewId,
@@ -32,7 +32,7 @@ import type { VocabContent } from '~/domain/content';
 import { Rating } from '~/domain/model';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { activeItem, NOW, schedule, card as storedCard, vocabContent } from '../fixtures';
-import { nextValue, storedCards, storedReviews, useStore } from './store';
+import { captureNew, nextValue, storedCards, storedReviews, useStore } from './store';
 
 const { env, store, schedulers, seed } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -49,7 +49,7 @@ async function pages(first: CardsPage): Promise<string[][]> {
 }
 
 async function approvedCard(): Promise<Card> {
-  const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+  const id = await captureNew(store(), { text: 'regard', source: 'text' }, NOW);
   const approval = {
     approved: { kind: 'vocab' as const, content: vocabContent() as VocabContent },
     level: 'recognize' as const,

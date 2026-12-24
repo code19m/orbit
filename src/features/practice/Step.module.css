@@ -218,15 +218,9 @@
   gap: var(--space-3);
 }
 
-.hint {
-  color: var(--color-ink-2);
-  font-size: var(--text-meta);
-  text-align: center;
-}
-
 /*
  * Focus Not Obscured (WCAG 2.4.11, technique C43): a control scrolled into view for focus
- * stops clear of the bar: its hairline, padding and one button, plus a line with a hint.
+ * stops clear of the bar: its hairline, padding and one button.
  */
 :global(html):has(.bar) {
   scroll-padding-block-end: calc(
@@ -235,18 +229,5 @@
     var(--space-3) *
     2 +
     var(--size-button)
-  );
-}
-
-:global(html):has(.bar .hint) {
-  scroll-padding-block-end: calc(
-    var(--safe-bottom) +
-    var(--border-width) +
-    var(--space-3) *
-    2 +
-    var(--size-button) +
-    var(--space-2) +
-    var(--text-meta) *
-    var(--leading-body)
   );
 }

@@ -553,6 +553,23 @@ describe('Inbox item: approving', () => {
     expect(history.get()).toBe('/inbox');
   });
 
+  it('leaves them there too while a discard is saved, with Undo', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    const saving = deferred();
+    vi.mocked(discardItem).mockReturnValueOnce(saving.promise);
+
+    await openMenu();
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Discard' }));
+    history.set({ value: '/inbox' });
+    await screen.findByRole('list', { name: 'Inbox items' });
+    snapshot([ready('b')]);
+    saving.settle();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await vi.waitFor(() => expect(vi.mocked(restoreItem).mock.calls[0]?.[1]).toBe('a'));
+    expect(history.get()).toBe('/inbox');
+  });
+
   it('follows a new draft’s suggestions', async () => {
     const { snapshot } = setup({ inbox: [ready('a', {}, questionAbout())], path: '/inbox/a' });
     await userEvent.click(await screen.findByRole('radio', { name: 'Master' }));
@@ -1793,6 +1810,26 @@ describe('Inbox item: word family', () => {
       NOW,
     );
     expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+  });
+
+  it('captures them too when the learner leaves while the approval is saved', async () => {
+    const { history } = setup({ inbox: [ready('a', {}, FAMILY), ready('b')], path: '/inbox/a' });
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Learn this too: meticulously' }),
+    );
+
+    await userEvent.click(await approveButton());
+    history.set({ value: '/inbox' });
+    await screen.findByRole('list', { name: 'Inbox items' });
+    saving.settle();
+
+    expect(await screen.findByText('Added 1 related word to your Inbox.')).toBeTruthy();
+    expect(vi.mocked(captureRelated).mock.calls[0]?.[2]).toEqual([
+      { id: 'new-1', term: 'meticulously' },
+    ]);
+    expect(history.get()).toBe('/inbox');
   });
 
   it('leaves out a member the learner removed, and captures nothing when approving fails', async () => {

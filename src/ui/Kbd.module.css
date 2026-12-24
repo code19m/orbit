@@ -18,6 +18,6 @@
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
     line-height: 1;
-    opacity: 0.6;
+    opacity: var(--opacity-key);
   }
 }

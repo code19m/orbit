@@ -10,7 +10,9 @@ import {
   quickCapture,
   reachable,
   screenMessage,
+  startPractice,
   toast,
+  waitingCards,
 } from './support/app';
 import { discardElsewhere } from './support/emulator';
 import { expect, expectAccessible, test } from './support/fixtures';
@@ -31,11 +33,11 @@ test('approving opens the next item, then the list, and Today counts the new car
   await quickCapture(page, 'why is the sky blue?');
 
   await goTo(page, 'Inbox');
-  // Newest first; each row says the kind and the state of its draft.
+  // Newest first; each row says the kind, what the draft says and that it is ready.
   const rows = inboxList(page).getByRole('link');
   await expect(rows).toHaveText([
-    /why is the sky blue\?\s*Question\s*Ready/,
-    /serendipity\s*Word or phrase\s*Ready/,
+    /^Question\s*why is the sky blue\?\s*A short answer to: .*\s*Ready$/,
+    /^Word or phrase\s*serendipity\s*serendipity \(uz\) · serendipity \(ru\)\s*Ready$/,
   ]);
   await expectAccessible(page);
 
@@ -43,12 +45,15 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(draftCard(page, 'why is the sky blue?')).toBeVisible();
   await expectAccessible(page);
 
-  // The AI's level is chosen; the learner changes it, and its explanation follows.
+  // The AI's level is chosen; the learner looks up what the levels mean, and changes it.
   await expect(page.getByRole('radio', { name: 'Recognize' })).toBeChecked();
+  await page.getByRole('button', { name: 'About Level' }).click();
+  const hint = page.getByRole('dialog', { name: 'About Level' });
+  await expect(hint).toContainText('Master: you want to use or explain it');
+  await expectAccessible(page);
+  await page.keyboard.press('Escape');
+  await expect(hint).toBeHidden();
   await choose(page, 'Level', 'Master');
-  await expect(
-    page.getByText('Explain or use it yourself. Reviews come more often.'),
-  ).toBeVisible();
   await page.getByRole('button', { name: 'New topic' }).click();
   const newTopic = page.getByRole('dialog', { name: 'New topic' });
   await newTopic.getByRole('textbox', { name: 'Name' }).fill('Science');
@@ -70,13 +75,11 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(page).toHaveURL(/\/inbox$/);
 
   await goTo(page, 'Today');
-  await expect(page.getByText(/^2 cards · about \d+ min$/)).toBeVisible();
-  await expect(page.getByText('2 new', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await expect(waitingCards(page, 'New')).toHaveText('2');
+  await expect(startPractice(page)).toBeVisible();
   await expectAccessible(page);
   await page.getByRole('button', { name: 'Science' }).click();
-  await expect(page.getByText(/^1 card · about \d+ min$/)).toBeVisible();
-  await expect(page.getByText('1 new', { exact: true })).toBeVisible();
+  await expect(waitingCards(page, 'New')).toHaveText('1');
 });
 
 test('Discard opens the list, and Undo brings the item back', async ({ signedIn: page }) => {

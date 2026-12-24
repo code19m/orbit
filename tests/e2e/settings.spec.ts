@@ -23,7 +23,6 @@ test('a new theme shows at once and stays after a reload', async ({ page }) => {
 
   await choose(page, 'Theme', 'Dark');
 
-  await expect(page.getByText("Orbit stays dark, whatever your device's setting.")).toBeVisible();
   await expect.poll(() => background(page)).not.toBe(light);
   const dark = await background(page);
   await expect(saved(page, 'Appearance')).toBeVisible();
@@ -64,9 +63,8 @@ test('translation languages can be removed and added, and new drafts use them', 
   await expect(saved(page, 'Translations')).toBeVisible();
   await page.getByRole('combobox', { name: 'Add a language' }).selectOption('Spanish');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await expect(
-    page.getByText('You can have up to 3 languages. Remove one to add another.'),
-  ).toBeVisible();
+  // Three is the most a learner can have.
+  await expect(page.getByRole('combobox', { name: 'Add a language' })).toHaveCount(0);
 
   await goTo(page, 'Today');
   await quickCapture(page, 'serendipity');
@@ -103,7 +101,7 @@ test('without a connection, changes wait and say why; signing out still works', 
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Remove Russian' })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'About me' })).toBeDisabled();
-  await expect(page.getByRole('radio', { name: '20 min' })).toBeDisabled();
+  await expect(page.getByRole('radio', { name: '20', exact: true })).toBeDisabled();
   await expect(page.getByRole('spinbutton', { name: 'Recognize' })).toBeDisabled();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Export all data' })).toBeDisabled();

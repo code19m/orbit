@@ -51,6 +51,7 @@
     0 1px 2px light-dark(rgb(15 28 43 / 0.06), rgb(0 0 0 / 0.2)),
     0 2px 8px light-dark(rgb(15 28 43 / 0.04), rgb(0 0 0 / 0.14));
   --shadow-raised:
+    0 0 0 1px light-dark(transparent, rgb(255 255 255 / 0.1)),
     0 4px 12px light-dark(rgb(15 28 43 / 0.1), rgb(0 0 0 / 0.3)),
     0 12px 32px light-dark(rgb(15 28 43 / 0.12), rgb(0 0 0 / 0.35));
 
@@ -174,6 +175,7 @@
   --blur-small: 2px;
   --blur-medium: 3px;
   --opacity-disabled: 0.45;
+  --opacity-key: 0.7; /* a key hint beside a label: quieter, and still 4.5:1 */
   --brightness-hover: 1.15;
   --brightness-soft-hover: 0.97;
 

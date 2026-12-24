@@ -315,7 +315,7 @@ export default function Gallery() {
           <Surface>
             <Fields>
               <SegmentedControl
-                label="Speech accent"
+                label="Voice"
                 options={[
                   { value: 'us', label: 'US' },
                   { value: 'uk', label: 'UK' },

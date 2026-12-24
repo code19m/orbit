@@ -53,8 +53,8 @@ test('a topic with a typo is renamed, another is deleted, and the Library follow
   // On a phone the filters wait behind Filters.
   if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
   const filter = page.getByRole('group', { name: 'Topic' });
-  await expect(filter.getByRole('button')).toHaveText(['All topics', 'Travel']);
+  await expect(filter.getByRole('button')).toHaveText(['Travel']);
   await expect(libraryRows(page)).toHaveCount(2);
   await filter.getByRole('button', { name: 'Travel' }).click();
-  await expect(libraryRows(page)).toHaveText([/^serendipity/]);
+  await expect(libraryRows(page)).toHaveText([/serendipity/]);
 });

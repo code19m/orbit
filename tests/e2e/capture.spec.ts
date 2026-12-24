@@ -32,7 +32,7 @@ test.describe('the capture sheet', () => {
     await expect(toast(page, 'Saved. The AI is drafting the card.')).toBeVisible();
 
     await goTo(page, 'Inbox');
-    await expect(inboxRow(page, 'the colour of the sky Question')).toBeVisible();
+    await expect(inboxRow(page, 'Question the colour of the sky')).toBeVisible();
     await inboxRow(page, 'the colour of the sky').click();
     const captured = page.getByRole('region', { name: 'Captured' });
     await expect(captured.getByText('“She asked about the colour.”')).toBeVisible();

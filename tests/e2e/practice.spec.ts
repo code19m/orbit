@@ -4,6 +4,7 @@ import {
   draftCard,
   emptyInbox,
   exercise,
+  expectCounted,
   goTo,
   inboxRow,
   noConnection,
@@ -73,10 +74,10 @@ test('a captured word, rule and question are approved, then practised to the sum
 
   await expect(summary(page)).toBeFocused();
   // A card that came back counts once, by its first grade.
-  await expect(page.getByText('3 cards. You remembered 2.')).toBeVisible();
-  await expect(
-    page.getByRole('region', { name: 'Forgot this time' }).getByRole('listitem'),
-  ).toHaveText(['why is the sky blue?']);
+  await expectCounted(page, { cards: 3, remembered: 2 });
+  await expect(page.getByRole('region', { name: 'Forgot' }).getByRole('listitem')).toHaveText([
+    'why is the sky blue?',
+  ]);
   await expectAccessible(page);
   await page.getByRole('link', { name: 'Done' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
@@ -109,7 +110,7 @@ test.describe('with approved questions', () => {
     else await page.keyboard.press('Escape');
 
     await expect(summary(page)).toBeVisible();
-    await expect(page.getByText('1 card. You remembered 1.')).toBeVisible();
+    await expectCounted(page, { cards: 1, remembered: 1 });
     await page.getByRole('link', { name: 'Done' }).click();
     await expect(waitingCards(page, 'New')).toHaveText('2');
   });
@@ -178,7 +179,8 @@ test.describe('with approved questions', () => {
     await expect(page.getByRole('article').getByText('how do tides work?')).toBeVisible();
     await answer(page, 'Remembered');
 
-    await expect(page.getByText('2 cards. You remembered 2.')).toBeVisible();
+    await expect(summary(page)).toBeVisible();
+    await expectCounted(page, { cards: 2, remembered: 2 });
   });
 
   test.describe('on the narrowest phone', () => {

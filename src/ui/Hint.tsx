@@ -4,7 +4,7 @@ import styles from './Hint.module.css';
 import { Icon } from './Icon';
 
 export interface HintProps {
-  /** What it explains, as the button's name: "About session length". */
+  /** What it explains, as the button's name: "About Accent". */
   label: string;
   /** One or two short sentences. */
   text: string;
@@ -28,7 +28,9 @@ export function Hint(props: HintProps) {
           <Icon name="info" size="small" />
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content class={styles.bubble} aria-label={props.label}>
+          {/* An open sheet hides what is outside it from screen readers, but not this layer: the
+              bubble of a hint inside the sheet is out there too. */}
+          <Popover.Content data-kb-top-layer="" class={styles.bubble} aria-label={props.label}>
             {props.text}
           </Popover.Content>
         </Popover.Portal>

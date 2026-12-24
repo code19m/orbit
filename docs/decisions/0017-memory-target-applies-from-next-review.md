@@ -1,6 +1,6 @@
 # 0017. Apply a changed memory target from each card's next review
 
-- Status: Accepted
+- Status: Accepted. Amended by [0018](0018-practice-without-a-length.md)
 - Date: 2026-12-05
 
 ## Context

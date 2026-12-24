@@ -365,9 +365,9 @@ The rules let a signed-in account read only its own `access` document, and no on
 
 ## 9. Check the AI once
 
-Do this once after your first deploy. The draft for an item with no kind and three translation languages has the largest answer shape that Orbit asks Gemini for. Gemini may refuse a shape it finds too complex, and only a real request shows this ([architecture.md §5](architecture.md#5-ai)).
+Do this once after your first deploy. The draft for an item with no kind, with three translation languages and a list of topics, has the largest answer shape that Orbit asks Gemini for. Gemini may refuse a shape it finds too complex, and only a real request shows this ([architecture.md §5](architecture.md#5-ai)).
 
-1. In Orbit, open **Settings** > **Translations**, and add a third language. (Uzbek and Russian are there by default.)
+1. In Orbit, open **Settings** > **Translations**, and add a third language. (Uzbek and Russian are there by default.) Then, under **Topics**, add a few topics for your study questions, for example `Physics`.
 2. Open **Capture** (the Capture button, or ⌘K / Ctrl+K on a laptop). Type a word, for example `take off`. Leave **Kind** on **Let the AI decide**, and save.
 3. Open the **Inbox**. The item shows "Writing the card", then **Ready**.
 4. Open the item. The card shows translations in all three languages.
@@ -376,7 +376,7 @@ If the item shows "The AI is busy." (or another message with a clock), the first
 
 If the item then shows "The AI could not write this card." with "The AI could not answer. Try again later.", and **Try again** fails the same way, first check [steps 5 to 7](#5-the-ai). If they are correct, find Gemini's own reason: open the browser's developer tools, then the **Network** tab, click **Try again** in Orbit, and click the failed request whose name contains `generateContent`. Copy its **Response** and report it in a [GitHub issue](https://github.com/code19m/orbit/issues). (Orbit does not write the reason to the console.)
 
-Afterwards you can remove the third language and discard the test item.
+Afterwards you can remove the third language and the topics, and discard the test item.
 
 ## 10. Check the headers and the content security policy
 
@@ -457,6 +457,8 @@ pnpm exec firebase deploy --only firestore,hosting
 ```
 
 Deploy `firestore` and `hosting` together, so the rules always match the app. Orbit then shows "A new version of Orbit is ready." when you next open it or come back to it, and within an hour if it stays open. Click **Reload**. Orbit never shows this during a practice session.
+
+**Once, with the update that brings one list of topics** ([ADR 0019](decisions/0019-topics-from-one-list.md)): when a person opens the new version, Orbit moves their words to the topic *English* and deletes their other topics. This cannot be undone. To keep a copy, [export your data](#export-your-data) before you reload.
 
 After each update, compare `.env.example` with your `.env.local`. If an update needs a new value, the deploy stops and names it ([step 8](#build-and-deploy)). A new index takes a few minutes to build after the deploy.
 

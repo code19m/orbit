@@ -7,6 +7,7 @@ import {
   onSettled,
   Show,
   Switch,
+  untrack,
 } from 'solid-js';
 import {
   type AnswerMatch,
@@ -20,7 +21,7 @@ import { GAP, type Gap, type PracticePrompt, type SentenceCheck } from '~/domain
 import { fallbackExercise, rotate } from '~/domain/exercise';
 import { type Exercise, Rating } from '~/domain/model';
 import { CardView } from '~/features/card';
-import { needsConnection, ownsKeys } from '~/features/common';
+import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { BottomBar, Button, ShimmerText, Surface } from '~/ui';
@@ -55,7 +56,10 @@ const CHECK_VERDICTS: Readonly<Record<SentenceCheck['verdict'], string>> = {
   wrong: 'Not correct.',
 };
 
-/** The sentence check failed: the card falls back to fill the gap (learning-model.md §8). */
+/**
+ * The sentence check failed, or the connection is gone: the card falls back to fill the gap
+ * (learning-model.md §8).
+ */
 const CHECK_FAILED = 'Could not check your sentence. Fill the gap instead.';
 
 /** Controls that act on Space and Enter themselves. */
@@ -71,10 +75,7 @@ type Stage =
 
 export interface StepProps {
   turn: Turn;
-  online: boolean;
-  /** The grade being saved, while its write runs. */
-  saving: Rating | null;
-  /** Saves the grade; the session moves on when the write succeeds. */
+  /** Grades the card; the session moves on. */
   onGrade: (rating: Rating, exercise: Exercise, elapsedMs: number) => void;
 }
 
@@ -97,6 +98,8 @@ export function Step(props: StepProps) {
   const [text, setText] = createSignal('');
   // The sentence check failed: the card is practised as fill the gap instead.
   const [fellBack, setFellBack] = createSignal(false);
+  // A sentence can only be checked with a connection. Without one, the gap is asked at once.
+  const checkable = untrack(() => app.online());
   // Read by the handlers: the signals show a new value only after the next flush.
   let checking: AbortController | null = null;
   let heading: HTMLHeadingElement | undefined;
@@ -105,8 +108,11 @@ export function Step(props: StepProps) {
   // nothing: the card and its state are gone.
   onCleanup(() => checking?.abort());
 
-  const exercise = (): Exercise =>
-    fellBack() ? fallbackExercise(props.turn.exercise) : props.turn.exercise;
+  const exercise = (): Exercise => {
+    const planned = props.turn.exercise;
+    const instead = fellBack() || (planned === 'use-it' && !checkable);
+    return instead ? fallbackExercise(planned) : planned;
+  };
   const selfGraded = () => SELF_GRADED.has(exercise());
   const vocab = () => (props.turn.kind === 'vocab' ? props.turn.content : undefined);
   const grammar = () => (props.turn.kind === 'grammar' ? props.turn.content : undefined);
@@ -131,7 +137,7 @@ export function Step(props: StepProps) {
   const blank = () => text().trim() === '';
 
   const grade = (rating: Rating) => {
-    if (!answered() || props.saving !== null || !props.online) return;
+    if (!answered()) return;
     props.onGrade(rating, exercise(), app.now().getTime() - shownAt);
   };
 
@@ -142,7 +148,11 @@ export function Step(props: StepProps) {
   const checkSentence = async (sentence: string) => {
     const content = vocab();
     const sense = meaning();
-    if (!content || !sense || checking || !app.online()) return;
+    if (!content || !sense || checking) return;
+    if (!app.online()) {
+      fillGapInstead();
+      return;
+    }
     const controller = new AbortController();
     checking = controller;
     setStage({ name: 'checking' });
@@ -153,12 +163,15 @@ export function Step(props: StepProps) {
       );
       setStage({ name: 'judged', check, sentence });
     } catch {
-      setText('');
-      setFellBack(true);
-      setStage({ name: 'asking' });
+      fillGapInstead();
     } finally {
       checking = null;
     }
+  };
+  const fillGapInstead = () => {
+    setText('');
+    setFellBack(true);
+    setStage({ name: 'asking' });
   };
 
   /** Check (Enter): grade a typed answer. Continue (Enter again): save that grade. */
@@ -232,12 +245,6 @@ export function Step(props: StepProps) {
       if (name === 'asking' || active === null || active === document.body) target?.focus();
     },
   );
-
-  const hint = () => {
-    if (props.online) return undefined;
-    if (answered()) return needsConnection('Saving');
-    return exercise() === 'use-it' ? needsConnection('Checking') : undefined;
-  };
 
   /** What screen readers hear when the answer or the result appears. */
   const announcement = () => {
@@ -376,8 +383,6 @@ export function Step(props: StepProps) {
               <Button
                 variant="secondary"
                 aria-keyshortcuts="1"
-                busy={props.saving === Rating.Forgot}
-                disabled={!props.online || props.saving === Rating.Remembered}
                 onClick={() => grade(Rating.Forgot)}
               >
                 Forgot
@@ -385,8 +390,6 @@ export function Step(props: StepProps) {
               <Button
                 variant="secondary"
                 aria-keyshortcuts="2"
-                busy={props.saving === Rating.Remembered}
-                disabled={!props.online || props.saving === Rating.Forgot}
                 onClick={() => grade(Rating.Remembered)}
               >
                 Remembered
@@ -395,13 +398,7 @@ export function Step(props: StepProps) {
           </Match>
           <Match when={earned()}>
             {(rating) => (
-              <Button
-                block
-                aria-keyshortcuts="Enter"
-                busy={props.saving !== null}
-                disabled={!props.online}
-                onClick={() => grade(rating())}
-              >
+              <Button block aria-keyshortcuts="Enter" onClick={() => grade(rating())}>
                 Continue
               </Button>
             )}
@@ -411,14 +408,13 @@ export function Step(props: StepProps) {
               block
               aria-keyshortcuts="Enter"
               busy={stage().name === 'checking'}
-              disabled={blank() || (exercise() === 'use-it' && !props.online)}
+              disabled={blank()}
               onClick={submit}
             >
               Check
             </Button>
           </Match>
         </Switch>
-        <Show when={hint()}>{(message) => <p class={styles.hint}>{message()}</p>}</Show>
       </BottomBar>
     </div>
   );

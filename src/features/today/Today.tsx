@@ -11,10 +11,9 @@ import {
   Switch,
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
-import { captureItem, removeItem } from '~/data/items';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
-import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
+import { letterOf, ownsKeys, saveCapture } from '~/features/common';
 import { useApp } from '~/features/context';
 import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
@@ -27,7 +26,6 @@ import {
   ShimmerText,
   Skeleton,
   Surface,
-  showToast,
 } from '~/ui';
 import styles from './Today.module.css';
 
@@ -172,42 +170,17 @@ function NoCards(props: { inTopic: boolean; newCardsOff: boolean }) {
 function QuickCapture() {
   const app = useApp();
   const [text, setText] = createSignal('');
-  const [saving, setSaving] = createSignal(false);
   const blank = () => text().trim() === '';
-  // Read by the handler: the signal shows a new value only after the next flush.
-  let inFlight = false;
-  let form: HTMLFormElement | undefined;
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
 
-  const save = async (event?: SubmitEvent) => {
-    event?.preventDefault();
-    if (blank() || inFlight || !app.online()) return;
-    inFlight = true;
-    setSaving(true);
-    const saved = text();
-    try {
-      const id = await captureItem(app.store, { text: saved, source: 'text' }, app.now());
-      // Words typed or dictated while saving stay for the next capture.
-      if (text() === saved) setText('');
-      showToast({
-        message: 'Saved. The AI is drafting the card.',
-        action: {
-          label: 'Undo',
-          onAction: () => {
-            removeItem(app.store, id).catch(() => showToast({ message: UNDO_FAILED }));
-          },
-        },
-      });
-    } catch {
-      showToast({ message: SAVE_FAILED });
-    } finally {
-      inFlight = false;
-      setSaving(false);
-      // Save turns disabled once the field is empty, which drops its focus: the next capture
-      // starts in the field, not on the page, where S would start a session.
-      const active = document.activeElement;
-      if (active === null || active === document.body || form?.contains(active)) field?.focus();
-    }
+  const save = (event: SubmitEvent) => {
+    event.preventDefault();
+    if (blank()) return;
+    saveCapture(app, { text: text(), source: 'text' });
+    setText('');
+    // Save turns disabled once the field is empty, which drops its focus: the next capture
+    // starts in the field, not on the page, where S would start a session.
+    field?.focus();
   };
 
   return (
@@ -215,7 +188,7 @@ function QuickCapture() {
       <h2 id="quick-capture" class={styles.heading}>
         Capture
       </h2>
-      <form ref={form} class={styles.captureForm} onSubmit={save}>
+      <form class={styles.captureForm} onSubmit={save}>
         <VoiceTextField
           label="Add a word, phrase or question"
           hideLabel
@@ -227,19 +200,14 @@ function QuickCapture() {
           }}
           maxLength={LIMITS.itemText}
           enterKeyHint="done"
-          description={
-            app.online()
-              ? 'The AI drafts a card for you. Check it in the Inbox when you have time.'
-              : needsConnection('Saving')
-          }
+          description="The AI drafts a card for you. Check it in the Inbox when you have time."
           class={styles.captureField}
         />
         <Button
           type="submit"
           variant="secondary"
           size="medium"
-          busy={saving()}
-          disabled={blank() || !app.online()}
+          disabled={blank()}
           class={styles.save}
         >
           Save

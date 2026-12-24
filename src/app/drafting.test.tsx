@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import type { AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { startDrafting } from './drafting';
 
 // A refused claim: the worker waits and drafts nothing, which is all this test needs.
@@ -46,6 +47,7 @@ describe('startDrafting', () => {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -56,6 +58,7 @@ describe('startDrafting', () => {
       inbox: () => [ITEM],
       practice: {} as AppServices['practice'],
       synced: () => true,
+      save: async () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

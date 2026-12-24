@@ -1,5 +1,5 @@
 import type { DeviceStore } from '~/platform';
-import type { Source } from './live';
+import { lasting, type Source } from './live';
 
 /**
  * What this device last saw of the learner's data (ADR 0018). Firebase needs several round
@@ -75,7 +75,8 @@ export function createCopies(device: DeviceStore, uid: string, now: () => Date):
       };
       void read();
 
-      const stop = source((value) => {
+      // With a copy on screen, a listener that fails starts again behind it.
+      const stop = lasting(source, () => copy !== undefined)((value) => {
         const shown = !live && copy !== undefined ? keepSame(copy, value) : value;
         live = true;
         next({ value: shown, live: true });
@@ -89,6 +90,11 @@ export function createCopies(device: DeviceStore, uid: string, now: () => Date):
       };
     },
   };
+}
+
+/** The values alone, for what may show a copy like the real thing. */
+export function valuesOf<T>(source: Source<Seen<T>>): Source<T> {
+  return (next, error) => source((seen) => next(seen.value), error);
 }
 
 /** Plain data that is the same, dates included. */

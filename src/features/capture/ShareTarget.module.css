@@ -43,12 +43,6 @@
   gap: var(--space-3);
 }
 
-.hint {
-  flex-basis: 100%;
-  color: var(--color-ink-2);
-  font-size: var(--text-meta);
-}
-
 /* Where the shared text came from, saved with it. */
 .source {
   color: var(--color-ink-2);

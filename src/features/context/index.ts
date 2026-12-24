@@ -1,6 +1,8 @@
 import { type Accessor, createContext, useContext } from 'solid-js';
 import type { AiClient } from '~/ai/client';
+import type { Action } from '~/data/actions';
 import type { Account } from '~/data/auth';
+import type { Copies } from '~/data/copies';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
@@ -19,6 +21,8 @@ export interface AppServices {
   /** The signed-in Google account; its name and photo can change. */
   account: Accessor<Account>;
   store: UserStore;
+  /** What this device last saw of the learner's data (ADR 0018). */
+  copies: Copies;
   /** The device clock. */
   now: () => Date;
   /** The time, updated every minute, for what changes as time passes (due cards). */
@@ -34,6 +38,12 @@ export interface AppServices {
    * saving; `undefined` shows the stored theme again. The app applies one theme at a time.
    */
   showTheme: (theme: Settings['theme'] | undefined) => void;
+  /**
+   * Saves what the learner did in the background, also without a connection (ADR 0018): the
+   * lists below show it at once, so the screen moves on without waiting. Resolves to false when
+   * the server refused it, which a toast has explained by then. `at` is now unless given.
+   */
+  save: (action: Action, at?: Date) => Promise<boolean>;
   /** Topics by name. */
   topics: Accessor<Topic[]>;
   /** Inbox items, newest first. */
@@ -45,7 +55,19 @@ export interface AppServices {
    * So read this first where that matters: to act on a list, or to say that it is empty.
    */
   synced: Accessor<true>;
+  /**
+   * Signs out, which removes what this device keeps. Rejects with {@link UnsavedError} when the
+   * learner's last changes cannot be saved first.
+   */
   signOut: () => Promise<void>;
+}
+
+/** Signing out would lose changes that wait for a connection. */
+export class UnsavedError extends Error {
+  constructor() {
+    super('Some changes are not saved yet.');
+    this.name = 'UnsavedError';
+  }
 }
 
 /** What practice chooses its cards from (learning-model.md §7). */

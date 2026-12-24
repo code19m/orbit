@@ -1,4 +1,4 @@
-import { useLocation } from '@solidjs/router';
+import { useLocation, useNavigate } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
 import { type Accessor, createMemo, createSignal, Errored, Loading, onCleanup } from 'solid-js';
 import type { AiClient } from '~/ai/client';
@@ -43,6 +43,7 @@ export interface SignedInProps {
 /** The app for one signed-in account: shared services, the draft worker and the frame. */
 export default function SignedIn(props: SignedInProps) {
   const [shownTheme, setShownTheme] = createSignal<Settings['theme']>();
+  const navigate = useNavigate();
   const app = createAppServices({
     firebase: props.firebase,
     uid: props.uid,
@@ -51,6 +52,7 @@ export default function SignedIn(props: SignedInProps) {
     prefs: props.prefs,
     ai: createAi(),
     showTheme: (theme) => setShownTheme(theme),
+    openItem: (itemId) => navigate(`/inbox/${encodeURIComponent(itemId)}`),
   });
   startDrafting(app);
   // A toast's Undo writes to this account: it must not outlive the sign-out.

@@ -18,6 +18,7 @@ import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/setti
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs, VoiceChoices } from '~/platform';
 import { NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { FakeEventSource } from '~/test/fake-events';
 import { renderTest } from '~/test/render';
 import { dismissToast, ToastRegion } from '~/ui';
@@ -118,6 +119,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: 'kim@example.com', photoUrl: null }),
       store: {} as UserStore,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -129,6 +131,7 @@ function setup(start: Start = {}) {
       inbox: () => [],
       practice: {} as AppServices['practice'],
       synced: () => true,
+      save: async () => true,
       signOut,
     };
     return (

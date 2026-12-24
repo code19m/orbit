@@ -1,13 +1,16 @@
 /**
- * Values kept on this device between visits, in IndexedDB. They are only ever copies of data
- * that lives elsewhere, so nothing here fails: when storage is blocked, full or damaged, a read
- * finds nothing and a write is dropped.
+ * Values kept on this device between visits, in IndexedDB. Orbit works without them, only less
+ * well, so nothing here fails: when storage is blocked, full or damaged, a read finds nothing
+ * and a write is dropped.
  */
 export interface DeviceStore {
   /** The value written last, or undefined. */
   read(key: string): Promise<unknown>;
+  /** The values whose keys start with `prefix`, in the order of their keys. */
+  list(prefix: string): Promise<unknown[]>;
   /** Keeps a value: plain data, dates included. */
   write(key: string, value: unknown): Promise<void>;
+  remove(key: string): Promise<void>;
   /** Removes every value. */
   clear(): Promise<void>;
 }
@@ -74,8 +77,16 @@ export function createDeviceStore(
 
   return {
     read: (key) => attempt('readonly', (table) => table.get(key)),
+    async list(prefix) {
+      const range = [prefix, `${prefix}\uffff`] as const;
+      const found = await attempt('readonly', (table) => table.getAll(IDBKeyRange.bound(...range)));
+      return (found as unknown[] | undefined) ?? [];
+    },
     async write(key, value) {
       await attempt('readwrite', (table) => table.put(value, key));
+    },
+    async remove(key) {
+      await attempt('readwrite', (table) => table.delete(key));
     },
     async clear() {
       await attempt('readwrite', (table) => table.clear());

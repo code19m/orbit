@@ -5,7 +5,6 @@ import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
 import { cardsAhead, newCardsStream } from '~/data/cards';
-import { captureItem, removeItem } from '~/data/items';
 import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import { LEASE_MS, MAX_ATTEMPTS, NEW_DRAFT } from '~/domain/draft';
@@ -14,6 +13,7 @@ import { DEFAULT_SETTINGS, type Settings } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
+import { noCopies } from '~/test/device';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
@@ -24,7 +24,7 @@ vi.mock('~/data/cards', () => ({
   // A small page, so a test can fill it.
   NEW_CARDS_LIMIT: 3,
 }));
-vi.mock('~/data/items', () => ({ captureItem: vi.fn(), removeItem: vi.fn() }));
+vi.mock('~/data/items', () => ({ newItemId: () => 'item-1' }));
 
 const schedulers = createSchedulers();
 beforeAll(() => schedulers.ready());
@@ -48,6 +48,7 @@ function setup(start: Start = {}) {
   const [settings, setSettings] = createSignal(start.settings ?? DEFAULT_SETTINGS);
   const [inbox, setInbox] = createSignal<Item[]>([]);
   const [online, setOnline] = createSignal(true);
+  const save = vi.fn<AppServices['save']>(async () => true);
   const history = memoryHistory('/');
   const Router = createRouter({
     history,
@@ -64,6 +65,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: {} as UserStore,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -71,6 +73,7 @@ function setup(start: Start = {}) {
       ai: {} as AiClient,
       settings,
       showTheme: () => {},
+      save,
       topics: () => start.topics ?? [],
       inbox,
       practice: { due, fresh, schedulers: loaded },
@@ -84,7 +87,7 @@ function setup(start: Start = {}) {
       </AppContext>
     );
   });
-  return { history, setSettings, setInbox, setOnline };
+  return { history, save, setSettings, setInbox, setOnline };
 }
 
 const FIELD = { name: 'Add a word, phrase or question' };
@@ -225,53 +228,40 @@ describe('Today: the session card', () => {
 });
 
 describe('Today: quick capture', () => {
-  it('saves, keeps focus in the field, and Undo removes the item', async () => {
-    vi.mocked(captureItem).mockResolvedValue('item-1');
-    vi.mocked(removeItem).mockResolvedValue();
-    setup();
+  const capture = { text: 'take for granted', source: 'text' };
+
+  it('saves at once, keeps focus in the field, and Undo removes the item', async () => {
+    const { save } = setup();
     const user = userEvent.setup();
 
     await user.type(await findField(), 'take for granted');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(await screen.findByText('Saved. The AI is drafting the card.')).toBeTruthy();
-    expect(vi.mocked(captureItem)).toHaveBeenCalledWith(
-      expect.anything(),
-      { text: 'take for granted', source: 'text' },
-      NOW,
-    );
-    await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+    expect(save).toHaveBeenCalledWith({ kind: 'capture', itemId: 'item-1', capture });
+    expect(screen.getByText('Saved. The AI is drafting the card.')).toBeTruthy();
+    expect(document.activeElement).toBe(field());
     expect((field() as HTMLInputElement).value).toBe('');
 
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    expect(vi.mocked(removeItem)).toHaveBeenCalledWith(expect.anything(), 'item-1');
+    expect(save).toHaveBeenLastCalledWith({ kind: 'uncapture', itemId: 'item-1' });
   });
 
-  it('keeps words typed while the save was on its way', async () => {
-    let finish = (_id: string) => {};
-    vi.mocked(captureItem).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    setup();
+  it('saves without a connection, and says where', async () => {
+    const { save, setOnline } = setup();
     const user = userEvent.setup();
-
-    await user.type(await findField(), 'first{Enter}');
-    await user.type(field(), ' second');
-    finish('item-1');
-
-    await screen.findByText('Saved. The AI is drafting the card.');
-    expect((field() as HTMLInputElement).value).toBe('first second');
-  });
-
-  it('says why saving waits while offline', async () => {
-    const { setOnline } = setup();
     setOnline(false);
     flush();
 
-    expect(await screen.findByText('No connection. Saving needs the internet.')).toBeTruthy();
+    await user.type(await findField(), 'take for granted{Enter}');
+    expect(save).toHaveBeenCalledWith({ kind: 'capture', itemId: 'item-1', capture });
+    expect(screen.getByText('Saved on this device until you are back online.')).toBeTruthy();
+  });
+
+  it('saves nothing from an empty field', async () => {
+    const { save } = setup();
+    const user = userEvent.setup();
+    await user.type(await findField(), '  {Enter}');
+    expect(save).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

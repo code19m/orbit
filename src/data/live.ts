@@ -20,9 +20,9 @@ const RESTART_MS = [2_000, 10_000, 60_000];
  * `source`, started again by itself when it fails after its first value. Firestore reconnects
  * alone, but a listener the server refuses, for example while App Check has no valid token, ends
  * for good. What it brought before stays on screen meanwhile. A failure before the first value
- * is passed on: there is nothing to show instead.
+ * is passed on, unless something else is `shown` in its place.
  */
-export function lasting<T>(source: Source<T>): Source<T> {
+export function lasting<T>(source: Source<T>, shown = () => false): Source<T> {
   return (next, error) => {
     let started = false;
     let failures = 0;
@@ -36,7 +36,7 @@ export function lasting<T>(source: Source<T>): Source<T> {
           next(value);
         },
         (failure) => {
-          if (!started) {
+          if (!started && !shown()) {
             error(failure);
             return;
           }
@@ -85,6 +85,14 @@ export function snapshotStream<T>(query: Query, read: (snapshot: QuerySnapshot) 
       error,
     );
   });
+}
+
+/** `source`, starting with a value that is known already. */
+export function startingWith<T>(first: T, source: Source<T>): Source<T> {
+  return (next, error) => {
+    next(first);
+    return source(next, error);
+  };
 }
 
 /** The documents that pass `parse`; a damaged one is left out and reported (convert.ts). */

@@ -28,6 +28,7 @@ import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-
 import type { DevicePrefs } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
+import { noCopies } from '~/test/device';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
@@ -189,6 +190,7 @@ function setup(start: Start = {}) {
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
+      copies: noCopies(),
       now: () => NOW,
       clock: () => NOW,
       online,
@@ -207,6 +209,7 @@ function setup(start: Start = {}) {
         schedulers: () => schedulers,
       },
       synced: () => true,
+      save: async () => true,
       signOut: async () => {},
     };
     return (

@@ -13,14 +13,7 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import {
-  archiveItem,
-  changeLevel,
-  discardItem,
-  itemStream,
-  restoreItem,
-  setTopics,
-} from '~/data/items';
+import { archiveItem, changeLevel, discardItem, restoreItem, setTopics } from '~/data/items';
 import { live } from '~/data/live';
 import { type Item, itemContent, type KindContent } from '~/data/schemas';
 import type { Proposal } from '~/domain/content';
@@ -99,9 +92,9 @@ function draftContent(proposal: Proposal): KindContent {
 }
 
 function ItemScreen(props: { id: string }) {
-  const app = useApp();
+  const library = useLibrary();
   // Its own listener: one read when the screen opens, then changes from any device.
-  const item = live(() => itemStream(app.store, props.id));
+  const item = live(() => library.item(props.id));
   const announcement = () => {
     const found = item();
     if (found === null) return GONE;

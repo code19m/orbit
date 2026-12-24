@@ -7,6 +7,7 @@ import {
   orderBy,
   query,
   runTransaction,
+  setDoc,
   type Transaction,
   where,
 } from 'firebase/firestore';
@@ -21,6 +22,7 @@ import type { Settings } from '~/domain/settings';
 import { cutText } from '~/domain/text';
 import { WRITES_PER_BATCH, writeInBatches } from './batch';
 import { readDoc } from './convert';
+import { listOf } from './copies';
 import { parseDocs, queryStream, type Source, snapshotStream } from './live';
 import { type Item, itemContent, type KindContent, parseItem, type Topic } from './schemas';
 import { cardId, cardRef, itemRef, itemsRef, type UserStore } from './store';
@@ -85,6 +87,19 @@ export function libraryStream(
     return { items: parseDocs(docs, parseItem), read: docs.length, more: snapshot.size > count };
   });
 }
+
+/**
+ * A page as this device stored it (copies.ts), or null when it cannot be shown. An empty page is
+ * not shown either: that a Library is empty is for the server to say.
+ */
+export function parseLibraryPage(stored: unknown): LibraryPage | null {
+  const page = v.safeParse(StoredPage, stored);
+  if (!page.success) return null;
+  const items = listOf(parseItem)(page.output.items);
+  return items === null || items.length === 0 ? null : { ...page.output, items };
+}
+
+const StoredPage = v.object({ items: v.array(v.unknown()), read: v.number(), more: v.boolean() });
 
 /**
  * One item, followed live; null when it does not exist, was deleted or is damaged. Followed as
@@ -219,13 +234,28 @@ function newItem(
 }
 
 /**
- * Saves a capture to the Inbox; the draft worker picks it up. A kind chosen at capture is
- * stored in the same write, so the first draft is already written for it. Returns the new
- * item's id. Throws {@link CaptureError} for empty or too long text.
+ * Saves a capture to the Inbox, under a new id; the draft worker picks it up. A kind chosen at
+ * capture is stored in the same write, so the first draft is already written for it. Listeners
+ * on this device show the item at once. Throws {@link CaptureError} for empty or too long text.
  */
-export async function captureItem(store: UserStore, capture: Capture, now: Date): Promise<string> {
-  const [id] = await captureAll(store, [capture], now);
-  return id as string;
+export async function captureItem(
+  store: UserStore,
+  capture: Capture,
+  now: Date,
+  itemId = newItemId(store),
+): Promise<string> {
+  await setDoc(itemRef(store, itemId), newItem(capture, { id: itemId, parentId: null }, now));
+  return itemId;
+}
+
+/** A capture as the Inbox shows it before the server has it; null when it cannot be saved. */
+export function capturedItem(itemId: string, capture: Capture, now: Date): Item | null {
+  return parseItem(itemId, newItem(capture, { id: itemId, parentId: null }, now));
+}
+
+/** Related terms as the Inbox shows them before the server has them ({@link captureRelated}). */
+export function relatedItems(parent: Parent, related: readonly Related[], now: Date): Item[] {
+  return related.flatMap(({ id, term }) => parseItem(id, relatedItem(parent, id, term, now)) ?? []);
 }
 
 /** A new item id, made on this device, for {@link captureOnce}. */
@@ -289,6 +319,14 @@ export interface Related {
   term: string;
 }
 
+/** The item that related terms came from. */
+type Parent = Pick<Item, 'id' | 'siblingKey'>;
+
+function relatedItem(parent: Parent, id: string, term: string, now: Date) {
+  const group = { parentId: parent.id, siblingKey: parent.siblingKey };
+  return newItem({ text: term, source: 'text' }, { id, ...group }, now);
+}
+
 /**
  * "Learn this too": captures related terms as their own items. They are siblings of the
  * parent, so a session never shows a word next to the word it came from. All are saved in one
@@ -298,16 +336,15 @@ export interface Related {
  */
 export async function captureRelated(
   store: UserStore,
-  parent: Pick<Item, 'id' | 'siblingKey'>,
+  parent: Parent,
   related: readonly Related[],
   now: Date,
 ): Promise<void> {
   // A word's family has at most 12 members; one transaction stays within the rules' limit.
   if (related.length > WRITES_PER_BATCH) throw new Error('Too many related terms at once.');
-  const group = { parentId: parent.id, siblingKey: parent.siblingKey };
   const items = related.map(({ id, term }) => ({
     ref: itemRef(store, id),
-    data: newItem({ text: term, source: 'text' }, { id, ...group }, now),
+    data: relatedItem(parent, id, term, now),
   }));
   await runTransaction(store.db, async (tx) => {
     const stored = await Promise.all(items.map((item) => tx.get(item.ref)));

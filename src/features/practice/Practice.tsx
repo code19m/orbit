@@ -12,12 +12,8 @@ import {
   untrack,
 } from 'solid-js';
 import { isUnavailable } from '~/data/errors';
-import {
-  CardUnavailableError,
-  newReviewId,
-  ReviewedElsewhereError,
-  recordReview,
-} from '~/data/reviews';
+import { newReviewId } from '~/data/reviews';
+import type { Card } from '~/data/schemas';
 import { retentionFor } from '~/domain/cards';
 import { type Exercise, Rating } from '~/domain/model';
 import { requeue } from '~/domain/session';
@@ -62,10 +58,6 @@ const NOT_STARTED = 'Could not start the session.';
 /** The queue ran out, and the next cards could not be read. */
 const NOT_CONTINUED = 'Could not load the next card.';
 const NO_CARDS = 'No cards to practise.';
-/** The card's stored schedule moved on after the session read it (learning-model.md §6). */
-const REVIEWED_ELSEWHERE = 'This card was practised on another device, so it is skipped here.';
-/** The stored card is gone or damaged. */
-const CARD_UNAVAILABLE = 'This card could not be read, so it is skipped.';
 
 type Phase = 'loading' | 'failed' | 'empty' | 'running' | 'summary';
 
@@ -89,7 +81,6 @@ export function Practice() {
   // Cards left up to the last one that was due when the session started.
   const [dueAhead, setDueAhead] = createSignal(0);
   const [grades, setGrades] = createSignal<readonly Graded[]>([]);
-  const [saving, setSaving] = createSignal<Rating | null>(null);
   const [elapsed, setElapsed] = createSignal(0);
   // The live region starts empty, so that what it says later is announced.
   const [announcing, setAnnouncing] = createSignal(false);
@@ -116,13 +107,11 @@ export function Practice() {
     queue: [] as readonly Turn[],
     /** When the first card was shown; undefined before that. */
     startedAt: undefined as number | undefined,
-    /** A grade is being saved; another waits until it is done. */
-    saving: false,
+    /** A grade is being worked out; another waits until it is done. */
+    grading: false,
     /** The session has ended: after Stop, or when no card is left. */
     stopped: false,
   };
-  // One review id per showing of a card, so saving a grade again never logs it twice.
-  const reviewIds = new WeakMap<Turn, string>();
   // The start that runs now. A newer start aborts it, and so do Stop and leaving the screen.
   let run = new AbortController();
   // The run whose queue is being refilled now; one refill runs at a time.
@@ -236,59 +225,65 @@ export function Practice() {
     });
   });
 
-  const grade = async (rating: Rating, exercise: Exercise, elapsedMs: number) => {
-    const turn = session.queue[0];
-    if (session.saving || turn === undefined || !app.online()) return;
-    session.saving = true;
-    setSaving(rating);
-    const reviewId = reviewIds.get(turn) ?? newReviewId(app.store);
-    reviewIds.set(turn, reviewId);
+  /**
+   * Grades the card on screen and shows the next one at once. The session goes on with the new
+   * schedule worked out here, while the grade is saved in the background (ADR 0018).
+   */
+  const grade = async (turn: Turn, rating: Rating, exercise: Exercise, elapsedMs: number) => {
+    if (session.grading || turn !== session.queue[0]) return;
+    session.grading = true;
     try {
+      const { card } = turn;
+      const at = app.now();
       // The learner's memory target for the item's level now, whatever target the card's last
       // review used: a changed target applies from each card's next review (learning-model.md
       // §4). The level is the one the session read with the card's item.
-      const target = retentionFor(turn.level, app.settings().retention);
-      const scheduler = await app.practice.schedulers().get(target);
+      const retention = retentionFor(turn.level, app.settings().retention);
+      const scheduler = await app.practice.schedulers().get(retention);
+      const { schedule } = scheduler.review(card.fsrs, card.id, rating, at);
+      const title = titleOf(turn);
       const review = {
-        reviewId,
-        card: turn.card,
+        reviewId: newReviewId(app.store),
+        card,
         rating,
         exercise,
         elapsedMs,
         sessionId: session.id,
         device: session.device,
       };
-      // The stored grade: a grade saved before, whose answer was lost, keeps its first rating.
-      const stored = await recordReview(app.store, review, scheduler, app.now());
-      const graded = { cardId: turn.card.id, title: titleOf(turn), rating: stored.rating };
+      const graded: Graded = { cardId: card.id, title, rating };
       setGrades((list) => [...list, graded]);
+      void app.save({ kind: 'grade', title, review, retention, schedule }, at).then((saved) => {
+        if (!saved) takeBack(graded, card);
+      });
       // A forgotten card comes back after at least three others. Any other card in its learning
       // steps comes back by itself, when the next step is due (learning-model.md §7).
-      const forgot = stored.rating === Rating.Forgot;
-      const back = again(turn, stored.schedule);
+      const forgot = rating === Rating.Forgot;
+      const back = again(turn, schedule);
       session.deck.graded(back.card, forgot);
-      // Stopped while the grade was saved: the summary counts it, and nothing moves on.
       if (session.stopped) return;
       setDone((count) => count + 1);
       const rest = session.queue.slice(1);
       moveOn(forgot ? requeue(rest, back) : rest);
     } catch (error) {
-      const skipped = skipMessage(error);
-      if (skipped !== undefined) {
-        // Not graded here and not counted: the other device's review stands, or the card
-        // cannot be graded at all. The data layer already reported a damaged card.
-        showToast({ message: skipped });
-        session.deck.skip(turn.card);
-        if (!session.stopped) moveOn(session.queue.slice(1));
-      } else {
-        // The card stays on screen to grade again; after Stop it stays due.
-        report(error);
-        showToast({ message: SAVE_FAILED });
-      }
+      // No schedule could be worked out, so nothing was saved and the card stays.
+      report(error);
+      showToast({ message: SAVE_FAILED });
     } finally {
-      session.saving = false;
-      setSaving(null);
+      session.grading = false;
     }
+  };
+
+  /**
+   * A grade was refused, as when another device graded the card first. It does not count here,
+   * and the card does not come back in this session.
+   */
+  const takeBack = (graded: Graded, card: Card) => {
+    setGrades((list) => list.filter((each) => each !== graded));
+    session.deck.skip(card);
+    const [current, ...later] = session.queue;
+    const kept = later.filter((turn) => turn.card.id !== card.id);
+    if (current && kept.length < later.length) show([current, ...kept]);
   };
 
   // Escape stops at once, also while typing an answer (screens.md §1); not in a layer above.
@@ -391,7 +386,7 @@ export function Practice() {
               only while the next cards are read. */}
           <Show when={queue()[0]} keyed fallback={<CardSkeleton />}>
             {(turn: Turn) => (
-              <Step turn={turn} online={app.online()} saving={saving()} onGrade={grade} />
+              <Step turn={turn} onGrade={(...answer) => void grade(turn, ...answer)} />
             )}
           </Show>
         </Match>
@@ -401,13 +396,6 @@ export function Practice() {
       </Switch>
     </div>
   );
-}
-
-/** The notice for a card that is skipped instead of graded, or undefined to grade it again. */
-function skipMessage(error: unknown): string | undefined {
-  if (error instanceof ReviewedElsewhereError) return REVIEWED_ELSEWHERE;
-  if (error instanceof CardUnavailableError) return CARD_UNAVAILABLE;
-  return undefined;
 }
 
 /** The bar above the card: the way out and the route line. */

@@ -110,6 +110,11 @@
   color: var(--color-ink-2);
 }
 
+/* The text is quiet already: a key quieter than it would be too faint to read. */
+.ghost .key {
+  opacity: 1;
+}
+
 @media (hover: hover) {
   .ghost:hover:not(:disabled) {
     background: var(--color-surface-2);

@@ -21,6 +21,9 @@ const SECTIONS: readonly Section[] = [
   { href: '/settings', label: 'Settings', icon: 'settings' },
 ];
 
+/** Practice is a focus screen: no header, tab bar or sidebar (screens.md §2). */
+export const isFocusScreen = (pathname: string): boolean => pathname === '/practice';
+
 /** The title and back link for a screen's path. Detail screens go back to their list. */
 function placeOf(pathname: string): { title: string; back: string | null } {
   const [, first = '', second] = pathname.split('/');
@@ -55,8 +58,7 @@ export function Frame(props: FrameProps) {
   const place = createMemo(() =>
     notFound() ? { title: 'Orbit', back: null } : placeOf(location.pathname),
   );
-  // Practice is a focus screen: no header, tab bar or sidebar (screens.md §2).
-  const focus = () => location.pathname === '/practice';
+  const focus = () => isFocusScreen(location.pathname);
 
   let main: HTMLElement | undefined;
   // The router only scrolls on navigation: focus moves to the new screen's content, so a
@@ -114,7 +116,12 @@ export function Frame(props: FrameProps) {
           </a>
           <Show when={props.onCapture}>
             {(capture) => (
-              <button type="button" class={styles.sideCapture} onClick={() => capture()()}>
+              <button
+                type="button"
+                class={styles.sideCapture}
+                title="Capture"
+                onClick={() => capture()()}
+              >
                 <Icon name="plus" />
                 <span class={styles.linkLabel}>Capture</span>
                 <Kbd class={styles.key}>{commandKey() === '⌘' ? '⌘K' : 'Ctrl K'}</Kbd>

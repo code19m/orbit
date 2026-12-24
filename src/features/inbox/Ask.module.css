@@ -60,6 +60,7 @@
 }
 
 .answer {
+  max-width: var(--width-reading);
   white-space: pre-line;
 }
 

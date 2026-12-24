@@ -19,9 +19,10 @@ import type { LibraryPage, LibraryStatus } from '~/data/items';
 import { type Card, type Item, itemContent } from '~/data/schemas';
 import { ITEM_KINDS, LEVELS } from '~/domain/model';
 import { topicFilters } from '~/domain/topics';
-import { Gloss, KIND_LABELS, KindTile, LEVEL_LABELS } from '~/features/card';
+import { LEVEL_LABELS } from '~/features/card';
 import { ownsKeys } from '~/features/common';
 import { useApp } from '~/features/context';
+import { Gloss, KIND_LABELS, KindTile } from '~/features/item-row';
 import {
   chosenFilters,
   type Filters,

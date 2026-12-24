@@ -4,7 +4,7 @@ import type { Proposal } from '~/domain/content';
 import { type CardContent, changedParts } from '~/domain/edit';
 import { aiMessage } from '~/features/common';
 import { useApp } from '~/features/context';
-import { contentOf } from './draft-view';
+import { contentOf } from '~/features/item-row';
 
 /** Messages from screens.md §11. */
 export const CARD_CHANGED = 'The card was changed. The changed parts are highlighted.';

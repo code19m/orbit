@@ -31,9 +31,10 @@ import type { Item, Topic } from '~/data/schemas';
 import { blankCard, type CardContent, checkContent, sameContent, withNote } from '~/domain/edit';
 import { ITEM_KINDS, type ItemKind, type Level } from '~/domain/model';
 import { topicNamed } from '~/domain/topics';
-import { CardPanel, type FamilyMember, fixCardHint, KIND_LABELS } from '~/features/card';
+import { CardPanel, type FamilyMember, fixCardHint } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
+import { contentOf, type DraftView, draftView, KIND_LABELS, knownKind } from '~/features/item-row';
 import {
   ButtonLink,
   Chip,
@@ -49,7 +50,6 @@ import { type CaptureFields, CaptureSection, captureFields } from './Capture';
 import { createConversation } from './conversation';
 import { ActionBar, DecideChoices } from './Decide';
 import { CardSkeleton, CHANGED, DraftSection, SplitOffer } from './Draft';
-import { contentOf, type DraftView, draftView, knownKind } from './draft-view';
 import styles from './InboxItem.module.css';
 
 /** Messages from screens.md §11. */

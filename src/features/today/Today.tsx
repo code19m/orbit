@@ -12,12 +12,11 @@ import {
 } from 'solid-js';
 import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
-import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { topicFilters } from '~/domain/topics';
 import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { InboxRow } from '~/features/inbox';
+import { draftView, InboxRow, WritingStatus } from '~/features/item-row';
 import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
@@ -282,9 +281,9 @@ function CapturePanel() {
 function InboxPanel() {
   const app = useApp();
   const first = createMemo(() => app.inbox().slice(0, INBOX_ROWS));
-  // A draft whose last attempt was abandoned counts as failed, not as ready.
+  // Counted as the rows show them: a card that could not be read has failed.
   const ready = createMemo(
-    () => app.inbox().filter((item) => draftStatus(item.draft, app.clock()) === 'ready').length,
+    () => app.inbox().filter((item) => draftView(item, app.clock()).state === 'ready').length,
   );
   return (
     <Show when={first().length > 0}>
@@ -303,6 +302,7 @@ function InboxPanel() {
         padding="none"
         class={styles.inbox}
       >
+        <WritingStatus />
         <Rows label="Inbox items">
           {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
           <For each={first()} keyed={(item) => item.id}>

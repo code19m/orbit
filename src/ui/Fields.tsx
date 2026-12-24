@@ -7,8 +7,8 @@ import { LabelRow } from './LabelRow';
  * level). Where the group is wide enough, each control stands at the end of its label's line;
  * the controls look at the group's width for that, not at the window's.
  */
-export function Fields(props: { class?: string | undefined; children: JSX.Element }) {
-  return <div class={[styles.fields, props.class]}>{props.children}</div>;
+export function Fields(props: { children: JSX.Element }) {
+  return <div class={styles.fields}>{props.children}</div>;
 }
 
 export interface FieldProps {

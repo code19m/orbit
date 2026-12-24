@@ -84,7 +84,8 @@ export async function wholeLabel(button: Locator): Promise<boolean> {
   return button.evaluate(async (element) => {
     // The label's width is the width it has in the app's font.
     await document.fonts.ready;
-    const label = element.lastElementChild;
+    // Not the picture of the key after it (Kbd).
+    const label = element.querySelector(':scope > span:not([aria-hidden])');
     return label instanceof HTMLElement && label.scrollWidth <= label.clientWidth;
   });
 }
@@ -146,11 +147,11 @@ export async function openInboxItem(page: Page, text: string): Promise<void> {
 // Practice ----------------------------------------------------------------------------------
 
 /** A number on the screen, by its label. */
-const stat = (page: Page, label: string | RegExp): Locator =>
+const stat = (page: Page, label: string): Locator =>
   page
     .getByRole('main')
     .locator('dl > div')
-    .filter({ has: page.getByRole('term').filter({ hasText: label }) })
+    .filter({ has: page.getByRole('term').filter({ hasText: new RegExp(`^${label}$`) }) })
     .getByRole('definition');
 
 /** Today's number of cards that wait under this label. */
@@ -186,7 +187,7 @@ export async function expectCounted(
   page: Page,
   { cards, remembered }: { cards: number; remembered: number },
 ): Promise<void> {
-  await expect(stat(page, /^Cards?$/)).toHaveText(String(cards));
+  await expect(stat(page, cards === 1 ? 'Card' : 'Cards')).toHaveText(String(cards));
   await expect(stat(page, 'Remembered')).toHaveText(String(remembered));
 }
 

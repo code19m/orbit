@@ -18,9 +18,11 @@
 }
 
 /*
- * The side column stays in view while the main one scrolls, and scrolls on its own when it is
- * taller than the window. Its padding, taken back by the margin, keeps the panels' shadows
- * inside what a scrolling box shows.
+ * The side column stays in view while the main one scrolls. It is never taller than the room
+ * under the page's title, so its end is in view before the page scrolls too; with more in it, it
+ * scrolls on its own. Its padding, taken back by the margin, keeps the panels' shadows inside
+ * what a scrolling box shows. A bar that sticks to its bottom edge says how high it is
+ * (`--bar-height`), so a control scrolled into view for focus stops clear of it.
  */
 @media (min-width: 64rem) {
   .columns {
@@ -32,14 +34,22 @@
 
   .aside {
     position: sticky;
-    top: calc(var(--page-gutter) - var(--space-2));
+    top: calc(var(--nav-top) + var(--page-gutter) - var(--space-2));
     display: flex;
     flex-direction: column;
     gap: var(--page-gap);
-    max-height: calc(100dvh - 2 * var(--page-gutter) + 2 * var(--space-2));
+    max-height: calc(
+      100dvh -
+      var(--nav-top) -
+      var(--page-head) -
+      var(--page-gutter) +
+      2 *
+      var(--space-2)
+    );
     margin: calc(var(--space-2) * -1);
     padding: var(--space-2);
     overflow-y: auto;
+    scroll-padding-block: var(--space-2) calc(var(--bar-height, 0px) + var(--space-2));
     scrollbar-width: thin;
   }
 }

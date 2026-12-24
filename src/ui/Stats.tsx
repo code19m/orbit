@@ -4,8 +4,8 @@ import { Skeleton } from './Shimmer';
 import styles from './Stats.module.css';
 
 /** Numbers with short labels, side by side. */
-export function Stats(props: { class?: string | undefined; children: JSX.Element }) {
-  return <dl class={[styles.stats, props.class]}>{props.children}</dl>;
+export function Stats(props: { children: JSX.Element }) {
+  return <dl class={styles.stats}>{props.children}</dl>;
 }
 
 export interface StatProps {

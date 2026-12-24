@@ -22,16 +22,37 @@ const GUTTER_PX = 4;
 export function Hint(props: HintProps) {
   const id = createUniqueId();
   const label = () => `About ${props.about}`;
+  let trigger: HTMLElement | undefined;
+  let bubble: HTMLElement | undefined;
+  // A press on the text, as to copy a word of it, moves focus into the bubble. Closing takes the
+  // bubble away with its focus, so focus goes back to the button first.
+  const onOpenChange = (open: boolean) => {
+    if (!open && bubble?.contains(document.activeElement)) trigger?.focus({ preventScroll: true });
+  };
   return (
     <>
-      <Popover placement="top" gutter={GUTTER_PX}>
-        <Popover.Trigger class={styles.trigger} aria-label={label()} aria-describedby={id}>
+      <Popover placement="top" gutter={GUTTER_PX} onOpenChange={onOpenChange}>
+        <Popover.Trigger
+          ref={(node) => {
+            trigger = node;
+          }}
+          class={styles.trigger}
+          aria-label={label()}
+          aria-describedby={id}
+        >
           <Icon name="info" size="small" />
         </Popover.Trigger>
         <Popover.Portal>
           {/* An open sheet hides what is outside it from screen readers, but not this layer: the
               bubble of a hint inside the sheet is out there too. */}
-          <Popover.Content data-kb-top-layer="" class={styles.bubble} aria-label={label()}>
+          <Popover.Content
+            ref={(node: HTMLElement) => {
+              bubble = node;
+            }}
+            data-kb-top-layer=""
+            class={styles.bubble}
+            aria-label={label()}
+          >
             {props.text}
           </Popover.Content>
         </Popover.Portal>

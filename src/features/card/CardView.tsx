@@ -8,9 +8,10 @@ import {
   type QuestionContent,
   type VocabContent,
 } from '~/domain/content';
+import { useLanguageOrder } from '~/features/item-row';
 import { Disclosure, Hint } from '~/ui';
 import styles from './CardView.module.css';
-import { languageName, useLanguageOrder } from './languages';
+import { languageName } from './languages';
 import { Pronunciation } from './Pronunciation';
 
 /** The parts of a word or phrase card, as {@link CardView} shows them, top to bottom. */

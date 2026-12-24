@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
       }}
       disabled={props.disabled ?? false}
     >
-      <LabelRow hint={props.hint} hidden={props.hideLabel} class={styles.labelRow}>
+      <LabelRow hint={props.hint} hidden={props.hideLabel}>
         <RadioGroup.Label class={styles.label}>{props.label}</RadioGroup.Label>
       </LabelRow>
       <div

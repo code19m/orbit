@@ -309,6 +309,7 @@ describe('Practice: a session', () => {
 
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(counted()).toEqual([2, 2]);
+    expect(Object.keys(numbers())).toEqual(['Cards', 'Remembered', 'Time']);
     expect(numbers()).toMatchObject({ Time: '<1 min' });
     expect(screen.queryByRole('region', { name: 'Forgot' })).toBeNull();
 
@@ -736,6 +737,7 @@ describe('Practice: saving and stopping', () => {
     press('1');
     expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(counted()).toEqual([1, 1]);
+    expect(Object.keys(numbers())).toEqual(['Card', 'Remembered', 'Time']);
     expect(grades()).toEqual([
       ['a', Rating.Remembered],
       ['a', Rating.Forgot],

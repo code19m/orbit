@@ -103,7 +103,7 @@
   max-width: var(--width-layout);
   margin-inline: auto;
   padding: var(--space-4) calc(var(--page-gutter) + var(--safe-right))
-    calc(var(--nav-bottom) + var(--space-8)) calc(var(--page-gutter) + var(--safe-left));
+    calc(var(--nav-bottom) + var(--page-end)) calc(var(--page-gutter) + var(--safe-left));
 }
 
 /* Focus moves here after "Skip to content" and after navigation; it needs no ring. */
@@ -376,7 +376,9 @@
     padding: calc(var(--space-4) + var(--safe-top)) var(--space-2)
       calc(var(--space-4) + var(--safe-bottom)) calc(var(--space-2) + var(--safe-left));
     overflow-y: auto;
-    scrollbar-width: none;
+    /* It shows only when the links do not fit, in a very short window. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-on-shell-2) transparent;
     background: var(--color-shell);
     color: var(--color-on-shell);
   }
@@ -386,6 +388,7 @@
     display: none;
   }
 
+  /* The title's line. With the space above the content it is --page-head high. */
   .header {
     position: static;
     width: 100%;
@@ -420,15 +423,11 @@
   }
 
   .main {
-    padding: var(--space-4) calc(var(--page-gutter) + var(--safe-right))
-      calc(var(--nav-bottom) + var(--space-12)) var(--page-gutter);
+    padding-inline-start: var(--page-gutter);
   }
 }
 
-/*
- * The rail shows an icon for these; their words stay for screen readers. On a phone held
- * sideways the account's circle gives its room to the links.
- */
+/* The rail shows an icon for these; their words stay for screen readers. */
 @media (40rem <= width < 80rem) {
   .brandName,
   .sideCapture .linkLabel,
@@ -442,14 +441,36 @@
   }
 }
 
+/*
+ * A short window, such as a phone held sideways or a laptop's page zoomed in: Capture and the
+ * four links share its height. The logo leads to Today, as the first link does.
+ */
 @media (40rem <= width < 80rem) and (max-height: 32rem) {
   .sidebar {
     gap: var(--space-2);
-    padding-block: var(--space-2);
+    padding-block: calc(var(--space-2) + var(--safe-top)) calc(var(--space-2) + var(--safe-bottom));
   }
 
+  .brand,
   .account {
     display: none;
+  }
+
+  .sideLinks {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .sideLinks > li {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 calc(var(--size-button) + var(--space-2));
+    min-height: var(--size-touch);
+  }
+
+  .sideLink {
+    flex: 1;
+    min-height: 0;
   }
 }
 
@@ -509,7 +530,7 @@
 }
 
 .focus .main {
-  max-width: none;
+  max-width: calc(var(--width-stage) + var(--page-gutter) * 2);
   padding: calc(var(--space-4) + var(--safe-top)) calc(var(--page-gutter) + var(--safe-right))
     calc(var(--space-6) + var(--safe-bottom)) calc(var(--page-gutter) + var(--safe-left));
 }

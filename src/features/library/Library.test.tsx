@@ -1104,6 +1104,24 @@ describe('Library item', () => {
     expect(screen.getByRole('list', { name: 'Pronunciation' })).toBeTruthy();
   });
 
+  it('explains a card that the level pauses', async () => {
+    setup({
+      path: '/library/regard',
+      items: [{ ...regard(), level: 'recognize' }],
+      cards: regardCards.map((each) => ({ ...each, suspended: each.template === 'recall' })),
+    });
+
+    await vi.waitFor(() =>
+      expect(reviews().map(([, when]) => when)).toEqual(['In 12 days', 'Paused']),
+    );
+    expect(
+      screen.getByRole('button', {
+        name: 'About paused cards',
+        description: /^The Recognize level does not practise every card\./,
+      }),
+    ).toBeTruthy();
+  });
+
   it('changes the level at once and saves the last choice; later changes elsewhere show', async () => {
     const write = deferred();
     vi.mocked(changeLevel).mockReturnValueOnce(write.promise);
@@ -1261,6 +1279,8 @@ describe('Library item', () => {
 
     expect(await screen.findByText('This item is archived, so its cards are paused.')).toBeTruthy();
     await vi.waitFor(() => expect(reviews().map(([, when]) => when)).toEqual(['Paused', 'Paused']));
+    // The archive pauses them, not the level.
+    expect(screen.queryByRole('button', { name: 'About paused cards' })).toBeNull();
     await userEvent.click(button('Restore'));
 
     expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(

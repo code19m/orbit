@@ -32,6 +32,18 @@ describe('Hint', () => {
     expect(document.activeElement).toBe(button());
   });
 
+  it('gives focus back to its button when it closes after a press on the text', async () => {
+    renderTest(() => <Hint about="Accent" text={TEXT} />);
+    const user = userEvent.setup();
+
+    await user.click(button());
+    await user.click(screen.getByRole('dialog', { name: 'About Accent' }));
+    expect(document.activeElement).toBe(bubble());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(bubble()).toBeNull());
+    expect(document.activeElement).toBe(button());
+  });
+
   it('closes on a press beside it', async () => {
     renderTest(() => (
       <>

@@ -38,11 +38,6 @@
   inset: 0;
 }
 
-/* The info button stays on top of the stretched label. */
-.labelRow > :global(button) {
-  z-index: 1;
-}
-
 .description {
   font-size: var(--text-meta);
   color: var(--color-ink-2);

@@ -191,10 +191,10 @@ A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim
 
 ### Hierarchy
 
-- **Display** (700, 34 px on phones to 44 px on wide screens, 1.15): the word on a card. One per screen.
-- **Headline** (650, 28 px, 1.15): screen titles from tablets up, and the numbers in Stats.
-- **Title** (650, 20 px, 1.3): section titles, sheet titles (18 px "lead").
-- **Body** (400, 16 px, 1.45): all reading text; 40 rem (about 70 characters) maximum line length.
+- **Display** (700, 34 px on phones to 44 px on wide screens, 1.15): the word on a card at least 32 rem wide, and the numbers in Stats.
+- **Headline** (650, 28 px, 1.15): screen titles from tablets up, and the word on a narrower card.
+- **Title** (650, 20 px, 1.3): the phone header, a question on its card, an empty state. Sheet titles and the group titles in Settings are 18 px ("lead"), and Panel titles 16 px.
+- **Body** (400, 16 px, 1.45): all reading text, on lines of at most 40 rem (about 80 characters).
 - **Small / Meta / Caption** (14, 13, 12 px): supporting text, counts, timestamps. Numbers use tabular figures (`.tabular`).
 - **Field text** is always 16 px, so iOS and Android do not zoom on focus.
 
@@ -207,7 +207,7 @@ A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim
 ## Layout
 
 - **Spacing** is a 4 px grid (`--space-*`). Use the tokens; half-steps (2, 6, 10, 14 px) exist for optical fixes inside components.
-- **One column on phones, more beside it on wider screens.** The content is the same at every size; only its place changes. Each step uses the names in `tokens.css` (`--page-gutter`, `--page-gap`, `--panel-padding`, `--width-aside`), so a screen does not set sizes of its own.
+- **One column on phones, more beside it on wider screens.** The content is the same at every size; only its place changes. Each step uses the names in `tokens.css` (`--page-gutter`, `--page-gap`, `--page-head`, `--page-end`, `--panel-padding`, `--width-aside`), so a screen does not set sizes of its own.
 
   | From | Navigation | Page |
   |---|---|---|
@@ -221,6 +221,7 @@ A cool-warm neutral stone palette with one deep navy accent, mirrored into a dim
 - **A component looks at its own room, not at the window's.** `Rows` puts its values in columns from 38 rem of its own width, and `Fields` puts a control at the end of its label's line from 32 rem (container queries). So both work in a page, a side column or a dialog.
 - **Nothing covers the focus.** A control scrolled into view for focus stops clear of the header, the tab bar and a bar of actions (`--nav-top`, `--nav-bottom` and the bar's height as `scroll-padding`; WCAG 2.4.11).
 - **Sheets** fill the phone width from the bottom, and become a centred 35 rem dialog from tablets up (56 rem for two columns).
+- **A short window** (up to 32 rem high: a phone held sideways, a laptop's page zoomed in) keeps what the learner needs: the rail leaves out the logo and the account so that Capture and the four links fit, and a dialog takes almost all of the height.
 - **Targets** are at least 44 × 44 px. Small visual controls (compact icon buttons) extend their hit area to 44 px.
 
 ## Elevation & Depth
@@ -238,14 +239,14 @@ Two heights only. Resting containers sit on the page through tone (white card on
 
 ## Shapes
 
-Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px, sheets 20 px on their top edge, tiles 10 px and tags 8 px. Pills (`--radius-full`) are for what can be pressed or counted: chips, badges and the route-line stops. Outlines are 1 px insets drawn with `box-shadow`, so they never change a control's size.
+Soft rectangles. Controls use 12 px corners (buttons, fields), containers 16 px, sheets 20 px on their top edge, tiles 10 px and tags 8 px. Pills (`--radius-full`) are for what can be pressed or counted (chips, badges, the route-line stops) and for a word's register beside it ("formal"). Outlines are 1 px insets drawn with `box-shadow`, so they never change a control's size.
 
 ## Logo
 
 An orbit drawn as the letter O: a steel ring, heavier on the far side, open where a white moon passes on its way back. It says what the app does: items circle back.
 
 - `public/favicon.svg` is the source, on its navy tile with rounded corners. `pnpm icons` draws the PNG icons from it; `Logo` (`src/features/auth`) draws the same shapes in the app.
-- On the navy shell the mark stands without its tile. On the page (sign-in, start-up) it keeps the tile.
+- On the navy shell the mark stands without its tile. On the page (sign-in) it keeps the tile.
 - It works from 16 px up. It is never recoloured, stretched, outlined or animated, and the name Orbit stands beside it, except on the rail and in the browser's tab.
 
 ## Components
@@ -259,7 +260,7 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 - **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
 - **Hover / press:** colour shift on hover (150 ms); press scales to 0.98. Hover styles apply only where the pointer can hover (`@media (hover: hover)`): on a touch screen, a tapped control would keep them.
 - **Busy:** keeps its label (for screen readers), adds `aria-busy`, ignores presses, and shows a slow shimmer sweep. It uses `aria-disabled`, not `disabled`, so keyboard focus stays on it.
-- **Key:** a button that a key presses too shows it (`shortcut`, drawn by `Kbd`), such as S on **Start practice**. Only where there is a pointer that hovers, so a touch screen shows none. It is a picture for the eye; the shortcuts sheet lists every key for screen readers.
+- **Key:** a button that a key presses too shows it (`shortcut`, drawn by `Kbd`), such as S on **Start practice**. Only where there is a pointer that hovers and a window of at least 40 rem, so a touch screen shows none and a narrow window keeps the room for the label. It is a picture for the eye; the shortcuts sheet lists every key for screen readers.
 - Buttons default to `type="button"`, so they never submit a form by accident.
 
 ### Icon buttons
@@ -268,7 +269,7 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 ### Chips
 
-- **Style:** pill, 36 px, outlined with a hairline and no fill; an invisible extension gives a 44 px hit area.
+- **Style:** pill, 36 px, outlined with a hairline and no fill; an invisible extension gives a 44 px hit area. A name longer than its row ends in an ellipsis.
 - **Toggle chips** (filters) set `aria-pressed` and turn navy when pressed. **Action chips** (suggestions) have no pressed state.
 - Group chips in `ChipRow`, which gives the group a name for screen readers. On phones a row can scroll sideways. It then reaches the edges of its container: it takes the container's side padding as its own (16 px; a container with other padding sets `--chip-row-bleed`), and chips fade as they pass under it, so a cut chip shows that the row goes on.
 - A filter has a chip for each value and none for "all": pressing the chosen chip again lets the filter go. The one exception is a row that is the screen's own switch, such as Today's topics, which starts with **All topics**.
@@ -278,14 +279,14 @@ Always have a text label (`aria-label` and tooltip title). Variants: ghost, shel
 
 - **Surface:** white, 16 px corners, card shadow, with 16 px of padding on phones, 20 px on tablets and 24 px on laptops.
 - **Panel:** a surface with a title, for one group of a screen. The title is a noun ("Next review"). Beside it a `mark` (a count or a Hint), and at the end of its line one small `action` ("Open Inbox"). `hideTitle` leaves the title to screen readers when the content already shows what it is.
-- **Columns:** the main column with an aside beside it from 64 rem. The aside stays in view while the main column scrolls, and scrolls by itself when it is taller than the window. In narrower windows its parts follow the main column.
+- **Columns:** the main column with an aside beside it from 64 rem. The aside stays in view while the main column scrolls, and scrolls by itself when it is taller than the room under the page's title. Then its main action, such as **Approve**, the foot of its panel, stays at the bottom edge. In narrower windows its parts follow the main column.
 - **Fields:** a group of choices with a hairline between them. Each has its label at the start, with a Hint when it needs one, and its control at the end of the line, or under the label in a narrow group.
 
 ### Rows
 
 A list of things to open (`Rows`, `Row`), one full-width link each, at least 72 px tall: a tile, the title, one line of detail, up to two short values and a chevron.
 
-- **Tile:** the kind of thing as an icon on a 40 px square, so a list can be scanned without reading. Quiet (grey stone) is the rule. The soft navy wash marks a row that waits for the learner. It pulses slowly while the AI works on it. Decorative: the row says the kind in words too, for screen readers.
+- **Tile:** the kind of thing as an icon on a 40 px square, so a list can be scanned without reading. Quiet (grey stone) is the rule. The soft navy wash marks a row that waits for the learner. It pulses slowly while the AI works on it. While the kind is not known, the icon says what goes on (a sparkle, a clock, an alert). Decorative: the row says the kind in words too, for screen readers, and what goes on in its detail.
 - **The detail** is what the learner looks for next: a word's translations, a question's answer, never the kind again.
 - **Values** (`RowValue`), such as the level and "Due in 5 days", line up in columns at the end of the rows from 38 rem. In a narrower list the last one stands at the end of the detail's line, and a `secondary` one goes to screen readers only.
 - What a row says or does besides opening, such as **Try again**, goes under it, outside its link.
@@ -293,7 +294,7 @@ A list of things to open (`Rows`, `Row`), one full-width link each, at least 72 
 
 ### Data
 
-- **Stats:** a few large numbers, each over its label ("7 Due"), side by side. For what a screen is about, not for decoration.
+- **Stats:** a few large numbers, each over its label ("7 Due"), side by side. For what a screen is about, not for decoration. While a number loads, a placeholder of its height stands over the label.
 - **Tag:** a short state or property, such as "Ready". 24 px, 8 px corners and no outline, so it never looks like a chip that can be pressed. One tone for a state the learner can act on (soft navy), one for everything else (grey stone).
 - **Badge:** a navy pill count. The number is hidden from screen readers and replaced by a full label ("3 new").
 
@@ -346,12 +347,12 @@ A toast never covers a screen's bottom bar, and keeps 12 px from it: when the sc
 
 ### Bottom bar
 
-The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. There it is as wide as the page, so a card passes under it whole, with its shadow, and its buttons line up with the card's edges. Where there is room, the actions go to the card instead: from tablets up Practice puts them right under it, at most 32 rem wide, and from 64 rem Approve stands in the panel beside it. While a sticky bar sits at its sticky edge, with content scrolling under it, it has `data-stuck`: Practice shows the bar's hairline only then, as right under the card nothing scrolls under it. It tells the toasts how high it reaches, so they show above it when it reaches their place (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
+The bar of actions at the bottom of a screen, such as Approve or the grade buttons: `BottomBar`. The screen places and styles it, usually sticky above the tab bar or the window's edge. There it is as wide as the page, so a card passes under it whole, with its shadow, and its buttons line up with the card's edges. When it ends the page, it takes the free space under the content (`--page-end`) as well, so its buttons do not move at the end of a scroll. Where there is room, the actions go to the card instead: from tablets up Practice puts them right under it, at most 32 rem wide, and from 64 rem Approve stands in the panel beside it. While a sticky bar sits at its sticky edge, with content scrolling under it, it has `data-stuck`: Practice and the Library's **Save** show the bar's hairline only then, as right under the card nothing scrolls under it. It tells the toasts how high it reaches, so they show above it when it reaches their place (Toast). With two bars at once, as while one screen replaces another, the higher one counts.
 
 ### Banner and empty state
 
 - **Banner:** a calm full-width notice (update ready, no connection). It slides in and stays until resolved.
-- **Empty state:** a tile with the icon of what the screen is about (an alert when something failed), a short title, one sentence and one action, in the middle of its room. Never apologetic, never guilt.
+- **Empty state:** a tile with the icon of what the screen is about (an alert when something failed), a short title, one sentence and one action, centred in its column at the top of its room. Never apologetic, never guilt.
 
 ### Shimmer and skeleton
 

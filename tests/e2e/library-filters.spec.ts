@@ -58,3 +58,30 @@ test.describe('a word and a rule', () => {
     await expect(toast(page, 'Item archived.')).toBeHidden();
   });
 });
+
+test.describe('a topic with as long a name as it can have', () => {
+  const topic = 'Software architecture and system designs';
+  test.use({
+    viewport: { width: 320, height: 640 },
+    stored: { approved: [{ text: 'why is the sky blue?', topics: [topic] }] },
+  });
+
+  test('fits the narrowest phone, in the filters and on its question', async ({
+    signedIn: page,
+  }) => {
+    /** How much wider than the window the page is, so how far it scrolls sideways. */
+    const sideways = () =>
+      page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement;
+        return scrollWidth - clientWidth;
+      });
+    await goTo(page, 'Library');
+    await page.getByRole('button', { name: /^Filters/ }).click();
+    await page.getByRole('button', { name: topic }).click();
+    expect(await sideways()).toBe(0);
+
+    await libraryRows(page).click();
+    await expect(page.getByRole('list', { name: 'Topics' })).toHaveText(topic);
+    expect(await sideways()).toBe(0);
+  });
+});

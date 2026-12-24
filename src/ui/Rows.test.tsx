@@ -35,16 +35,6 @@ describe('Rows', () => {
     expect(onRetry).toHaveBeenCalledOnce();
   });
 
-  it('shows a row that leads nowhere without a link', () => {
-    renderTest(() => (
-      <Rows label="Topics">
-        <Row title="English" />
-      </Rows>
-    ));
-    expect(screen.getByRole('listitem').textContent).toBe('English');
-    expect(screen.queryByRole('link')).toBeNull();
-  });
-
   it('hides rows on their way from screen readers', () => {
     renderTest(() => <RowsSkeleton count={3} />);
     expect(screen.queryAllByRole('listitem')).toHaveLength(0);

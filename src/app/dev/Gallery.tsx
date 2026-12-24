@@ -299,6 +299,7 @@ export default function Gallery() {
                 description={<ShimmerText live={false}>Writing the card</ShimmerText>}
               />
               <Row
+                href="#failed"
                 leading={<Tile icon="alert" />}
                 title="Second conditional"
                 description="The AI could not write this card."

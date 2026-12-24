@@ -25,12 +25,13 @@ import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
+import { STATUS_PAUSE_MS } from '~/features/item-row';
 import type { DevicePrefs } from '~/platform';
 import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
 import { ToastRegion } from '~/ui';
-import { Inbox, STATUS_PAUSE_MS } from './Inbox';
+import { Inbox } from './Inbox';
 import { InboxItem } from './InboxItem';
 
 vi.mock('~/data/items', async (original) => ({
@@ -284,7 +285,7 @@ describe('Inbox list', () => {
       rows.map((row) => Array.from(row.children, (part) => part.textContent).filter(Boolean)),
     ).toEqual([
       ['Word or phrase', 'text of a', 'sinchkov · дотошный', 'Ready'],
-      ['text of b', 'Writing the card'],
+      ['Question', 'text of b', 'Writing the card'],
       // In the item screen's words.
       ['text of c', 'The AI is busy.'],
       ['text of d', 'The AI could not write this card.'],

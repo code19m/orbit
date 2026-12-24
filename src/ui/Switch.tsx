@@ -1,6 +1,5 @@
 import { Switch as Kobalte } from '@kobalte/core/switch';
 import { Show } from 'solid-js';
-import { LabelRow } from './LabelRow';
 import styles from './Switch.module.css';
 
 export interface SwitchProps {
@@ -22,9 +21,7 @@ export function Switch(props: SwitchProps) {
     >
       <Kobalte.Input class={styles.input} />
       <div class={styles.text}>
-        <LabelRow class={styles.labelRow}>
-          <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
-        </LabelRow>
+        <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
         <Show when={props.description}>
           <Kobalte.Description class={styles.description}>{props.description}</Kobalte.Description>
         </Show>

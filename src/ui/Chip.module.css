@@ -4,6 +4,8 @@
   align-items: center;
   gap: var(--space-1-5);
   height: var(--size-chip);
+  /* A long name ends in an ellipsis, so a chip is never wider than its row. */
+  max-width: 100%;
   padding: 0 var(--space-3-5);
   flex-shrink: 0;
   border-radius: var(--radius-full);
@@ -16,6 +18,12 @@
     color var(--duration-quick) var(--ease-smooth-out),
     box-shadow var(--duration-quick) var(--ease-smooth-out),
     transform var(--duration-quick) var(--ease-smooth-out);
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A 36 px chip keeps a 44 px hit area through an invisible extension. */

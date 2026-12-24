@@ -117,7 +117,8 @@ export function createSaver(app: AppServices): Saver {
   };
 
   return {
-    shown: createProjection(() => withChange(app.settings(), pending())),
+    // Not this device's copy: a change made from an old list of languages would store that list.
+    shown: createProjection(() => app.synced() && withChange(app.settings(), pending())),
     saved,
     save(section, change) {
       if (!app.online()) return Promise.resolve(false);

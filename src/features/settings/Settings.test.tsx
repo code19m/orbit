@@ -128,6 +128,7 @@ function setup(start: Start = {}) {
       topics,
       inbox: () => [],
       practice: {} as AppServices['practice'],
+      synced: () => true,
       signOut,
     };
     return (

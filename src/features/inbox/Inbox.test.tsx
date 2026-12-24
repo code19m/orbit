@@ -129,6 +129,7 @@ function setup(start: Start = {}) {
         refreshEstimate: () => {},
         schedulers: () => schedulers,
       },
+      synced: () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

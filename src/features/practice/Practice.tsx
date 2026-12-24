@@ -152,6 +152,8 @@ export function Practice() {
   const prepare = async (mine: number) => {
     const { topicId, ahead: early } = filter();
     const inputs = await resolve(() => ({
+      // The cards to practise now, not this device's copy of an earlier list.
+      synced: app.synced(),
       settings: app.settings(),
       estimate: app.practice.estimate(),
       schedulers: app.practice.schedulers(),

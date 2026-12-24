@@ -59,6 +59,7 @@ async function setup() {
         refreshEstimate: () => {},
         schedulers: createMemo(async () => schedulers),
       },
+      synced: () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

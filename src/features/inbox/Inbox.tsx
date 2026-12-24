@@ -39,9 +39,11 @@ export function Inbox() {
         <Show
           when={app.inbox().length > 0}
           fallback={
-            <EmptyState title="Your Inbox is empty.">
-              Capture a word or a question, and its card appears here.
-            </EmptyState>
+            <Show when={app.synced()}>
+              <EmptyState title="Your Inbox is empty.">
+                Capture a word or a question, and its card appears here.
+              </EmptyState>
+            </Show>
           }
         >
           <Surface padding="none">

@@ -75,6 +75,7 @@ function setup(start: Start = {}) {
         refreshEstimate: () => {},
         schedulers: loaded,
       },
+      synced: () => true,
       signOut: async () => {},
     };
     return (

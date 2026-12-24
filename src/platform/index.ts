@@ -1,6 +1,7 @@
 export { type AndroidWindow, isAndroid } from './android';
 export { createOnline, type OnlineWindow } from './connectivity';
 export { type DeviceKind, type DeviceWindow, deviceKind } from './device';
+export { createDeviceStore, type DeviceStore } from './device-store';
 export { downloadFile } from './download';
 export { isDirectAppLaunch, type LaunchWindow } from './launch';
 export {

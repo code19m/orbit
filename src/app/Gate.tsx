@@ -1,5 +1,6 @@
 import type { JSX } from '@solidjs/web';
-import { type Accessor, createMemo, createSignal, Match, Switch } from 'solid-js';
+import { type Accessor, createEffect, createMemo, createSignal, Match, Switch } from 'solid-js';
+import { rememberAccount, rememberedAccount } from '~/data/account';
 import {
   type Account,
   redirectFailure,
@@ -26,10 +27,14 @@ export interface GateProps {
 /**
  * Starts Firebase, then shows sign-in, the no-access message or the app (screens.md §2, §3).
  * The address stays as it is, so the screen it names opens after signing in.
+ *
+ * On a device that remembers its account the app shows at once, with this device's copies of
+ * the lists, while Firebase restores the session (ADR 0018).
  */
 export default function Gate(props: GateProps) {
-  const firebase = connect(props.config);
-  const session = live(() => sessionStream(firebase));
+  const remembered = rememberedAccount();
+  const firebase = connect(props.config, remembered !== null);
+  const session = live(() => sessionStream(firebase, remembered));
   const [failure, setFailure] = createSignal<SignInError | null>(null);
   void redirectFailure(firebase).then((error) => setFailure(error));
 
@@ -39,6 +44,11 @@ export default function Gate(props: GateProps) {
   });
   // A different account gets a fresh app; the same one keeps it when its session updates.
   const uid = createMemo(() => account()?.uid ?? null);
+  createEffect(account, (current) => rememberAccount(current));
+  // Signed out, or another account: what the device kept of the last one goes.
+  createEffect(uid, (current, before) => {
+    if (current === null || before !== undefined) void firebase.device.clear();
+  });
   const blocked = createMemo(() => {
     const current = session();
     return current.status === 'no-access' ? current.account : null;

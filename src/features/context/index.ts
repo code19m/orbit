@@ -13,8 +13,8 @@ import type { DevicePrefs } from '~/platform';
  * and provides it with {@link AppContext}; features read it with {@link useApp}.
  *
  * The lists are Firestore listeners that stay open for the whole visit, so moving between
- * screens reads nothing again (architecture.md §3, reads). Reading one before its first
- * snapshot suspends the nearest `<Loading>`.
+ * screens reads nothing again (architecture.md §3, reads). A list starts with what this device
+ * saw last; without that, reading it before its first snapshot suspends the nearest `<Loading>`.
  */
 export interface AppServices {
   /** The signed-in Google account; its name and photo can change. */
@@ -40,12 +40,18 @@ export interface AppServices {
   /** Inbox items, newest first. */
   inbox: Accessor<Item[]>;
   practice: PracticeData;
+  /**
+   * Suspends until every list above has come from the server in this visit. Until then a list
+   * can be this device's copy from an earlier one (ADR 0018): fine to show, but it may be old.
+   * So read this first where that matters: to act on a list, or to say that it is empty.
+   */
+  synced: Accessor<true>;
   signOut: () => Promise<void>;
 }
 
 /** What session planning reads (learning-model.md §7). */
 export interface PracticeData {
-  /** Practised cards due by the end of today, soonest first. */
+  /** Practised cards due by the end of tomorrow, soonest first: some are not due yet. */
   due: Accessor<Card[]>;
   /** The first page of new cards, in approval order. */
   fresh: Accessor<Card[]>;

@@ -59,6 +59,7 @@ function open(start: { online?: boolean } = {}) {
       topics: () => [],
       inbox: () => [],
       practice: {} as AppServices['practice'],
+      synced: () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

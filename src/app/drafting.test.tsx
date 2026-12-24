@@ -55,6 +55,7 @@ describe('startDrafting', () => {
       topics: () => [],
       inbox: () => [ITEM],
       practice: {} as AppServices['practice'],
+      synced: () => true,
       signOut: async () => {},
       showTheme: () => {},
     };

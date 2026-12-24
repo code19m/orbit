@@ -14,12 +14,15 @@ import {
   initializeFirestore,
   memoryLocalCache,
 } from 'firebase/firestore';
+import { createDeviceStore, type DeviceStore } from '~/platform';
 import type { DataConfig } from './config';
 
 export interface Services {
   app: FirebaseApp;
   auth: Auth;
   db: Firestore;
+  /** What this device keeps of the learner's data between visits (copies.ts). */
+  device: DeviceStore;
 }
 
 /** The emulator ports in firebase.json. */
@@ -32,8 +35,14 @@ let services: Services | undefined;
 /**
  * Starts Firebase once. App Check comes first, so every later request carries its token;
  * `ai/` reaches the same default app through `getAI()`.
+ *
+ * `returning` is true on a device that remembers its account (account.ts). Auth given a popup
+ * resolver loads Google's sign-in frame on phones and in Safari before it restores the session,
+ * on every start, which costs several round trips. A returning learner is signed in and needs no
+ * popup. For anyone else the sign-in screen comes next, and the frame has to be ready before the
+ * tap, or the browser blocks the popup.
  */
-export function connect(config: DataConfig): Services {
+export function connect(config: DataConfig, returning: boolean): Services {
   if (services) return services;
   const app = initializeApp(config.firebase);
 
@@ -51,10 +60,10 @@ export function connect(config: DataConfig): Services {
 
   const auth = initializeAuth(app, {
     persistence: [indexedDBLocalPersistence, browserLocalPersistence],
-    popupRedirectResolver: browserPopupRedirectResolver,
+    ...(returning ? {} : { popupRedirectResolver: browserPopupRedirectResolver }),
   });
-  // Online only (ADR 0008): memory cache, nothing kept on the device. Optional fields that are
-  // absent in the domain's types may be `undefined`; Firestore leaves them out.
+  // Memory cache only (ADR 0008): what the device keeps between visits is copies.ts's. Optional
+  // fields that are absent in the domain's types may be `undefined`; Firestore leaves them out.
   const db = initializeFirestore(app, {
     localCache: memoryLocalCache(),
     ignoreUndefinedProperties: true,
@@ -67,6 +76,6 @@ export function connect(config: DataConfig): Services {
     connectFirestoreEmulator(db, EMULATOR_HOST, FIRESTORE_EMULATOR_PORT);
   }
 
-  services = { app, auth, db };
+  services = { app, auth, db, device: createDeviceStore('orbit') };
   return services;
 }

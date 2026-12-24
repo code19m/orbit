@@ -1,4 +1,4 @@
-/* The app icon's shapes in the accent colours, so the mark stands out in both themes. */
+/* The mark keeps the app icon's colours in both themes, so it is the same sign everywhere. */
 .logo {
   width: var(--size-touch);
   height: var(--size-touch);
@@ -6,14 +6,13 @@
 }
 
 .tile {
-  fill: var(--color-accent);
+  fill: var(--color-brand);
 }
 
 .orbit {
-  fill: none;
-  stroke: var(--color-accent-soft);
+  fill: var(--color-brand-orbit);
 }
 
-.body {
-  fill: var(--color-on-accent);
+.moon {
+  fill: var(--color-brand-moon);
 }

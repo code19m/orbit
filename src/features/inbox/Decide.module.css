@@ -1,13 +1,14 @@
 /*
- * Decide (screens.md §6): level and topics close the page; the menu and Approve stay in a
- * sticky bar above the tab bar (phones) or the window's edge (laptops).
+ * Decide (screens.md §6): level and topics, then the menu and Approve. On phones and tablets the
+ * choices close the page, and Approve stays in a bar at the window's bottom edge; from 64 rem
+ * the panel beside the card holds both (InboxItem.module.css).
  */
 
 .choices {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--space-4);
+  padding: var(--panel-padding);
   border-radius: var(--radius-xl);
   background: var(--color-surface);
   box-shadow: var(--shadow-card);
@@ -33,22 +34,16 @@
 /* The marble strip lets the page scroll under the bar without a third shadow height. */
 .bar {
   position: sticky;
-  bottom: calc(var(--size-tabbar) + var(--safe-bottom));
+  bottom: var(--nav-bottom);
   z-index: var(--layer-sticky);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-top: auto;
-  padding-block: var(--space-3);
+  /* As wide as the page, so the cards pass under it whole, with their shadows. */
+  margin: auto calc(var(--page-gutter) * -1) 0;
+  padding: var(--space-3) var(--page-gutter);
   background: var(--color-bg);
   box-shadow: 0 calc(var(--border-width) * -1) 0 var(--color-border);
-}
-
-@media (min-width: 64rem) {
-  .bar {
-    bottom: 0;
-    padding-bottom: var(--space-5);
-  }
 }
 
 .actions {
@@ -65,12 +60,12 @@
  * Focus Not Obscured (WCAG 2.4.11, technique C43): while the bar is on screen, an element
  * scrolled into view for focus stops clear of what covers the page's edges: the sticky header
  * and the tab bar on phones, and the bar itself. The bar is its padding and the Approve button,
- * plus a line when it shows a hint.
+ * plus a line when it shows a hint. In the panel beside the card it covers nothing.
  */
 :global(html):has(.bar) {
   --bar-height: calc(var(--space-3) * 2 + var(--size-button));
-  scroll-padding-block: calc(var(--size-header) + var(--safe-top))
-    calc(var(--size-tabbar) + var(--safe-bottom) + var(--bar-height));
+  scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+    calc(var(--nav-bottom) + var(--bar-height) + var(--space-2));
 }
 
 :global(html):has(.bar .hint) {
@@ -85,19 +80,23 @@
 }
 
 @media (min-width: 64rem) {
-  :global(html):has(.bar) {
-    --bar-height: calc(var(--space-3) + var(--space-5) + var(--size-button));
-    scroll-padding-block: 0 var(--bar-height);
+  .choices {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
   }
 
-  :global(html):has(.bar .hint) {
-    --bar-height: calc(
-      var(--space-3) +
-      var(--space-5) +
-      var(--size-button) +
-      var(--space-2) +
-      var(--text-meta) *
-      var(--leading-body)
-    );
+  .bar {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  :global(html):has(.bar) {
+    scroll-padding-block: calc(var(--nav-top) + var(--space-2))
+      calc(var(--nav-bottom) + var(--space-2));
   }
 }

@@ -1,11 +1,13 @@
 import type { JSX } from '@solidjs/web';
 import { createUniqueId, Show } from 'solid-js';
 import { useApp } from '~/features/context';
-import { Icon, Surface } from '~/ui';
+import { Hint, Icon, Skeleton, Surface } from '~/ui';
 import styles from './Section.module.css';
 
 export interface SectionProps {
   title: string;
+  /** Help for the whole group, behind an info button beside the title. */
+  hint?: string | undefined;
   /** Shows the quiet "Saved" status: the last change here is stored. */
   saved?: boolean | undefined;
   /**
@@ -17,7 +19,10 @@ export interface SectionProps {
   children: JSX.Element;
 }
 
-/** One group of settings: a title, its "Saved" status, and its controls on a card. */
+/**
+ * One group of settings: its title and "Saved" status, and its controls on a card. The title
+ * stands above the card, and beside it where the window is wide.
+ */
 export function Section(props: SectionProps) {
   const app = useApp();
   const id = createUniqueId();
@@ -27,6 +32,7 @@ export function Section(props: SectionProps) {
         <h2 id={id} class={styles.title}>
           {props.title}
         </h2>
+        <Show when={props.hint}>{(text) => <Hint about={props.title} text={text()} />}</Show>
         {/* Always in the page, so screen readers announce "Saved" when it appears. */}
         <p class={styles.status} role="status">
           <Show when={props.saved}>
@@ -42,5 +48,23 @@ export function Section(props: SectionProps) {
       </Show>
       <Surface class={styles.body}>{props.children}</Surface>
     </section>
+  );
+}
+
+/** A group on its way, in its shape. Decorative: the page says that it is loading. */
+export function SectionSkeleton() {
+  return (
+    <div class={styles.section} aria-hidden="true">
+      <div class={styles.head}>
+        <Skeleton width="var(--width-phrase)" height="var(--text-lead)" />
+      </div>
+      <Surface>
+        <div class={styles.coming}>
+          <Skeleton width="55%" />
+          <Skeleton height="var(--size-touch)" />
+          <Skeleton width="35%" />
+        </div>
+      </Surface>
+    </div>
   );
 }

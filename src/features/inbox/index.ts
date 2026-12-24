@@ -1,2 +1,2 @@
-export { Inbox } from './Inbox';
+export { Inbox, InboxRow } from './Inbox';
 export { InboxItem } from './InboxItem';

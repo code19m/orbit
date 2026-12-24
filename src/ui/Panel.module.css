@@ -1,0 +1,42 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--panel-padding);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+/* A list of rows reaches the panel's edges; only the title keeps the padding. */
+.flush {
+  gap: var(--space-1);
+  padding: var(--panel-padding) 0 0;
+  overflow: hidden;
+}
+
+/* As tall as a line of text: a taller button on the line reaches past it, both ways. */
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-tag);
+}
+
+.flush .header {
+  padding-inline: var(--panel-padding);
+}
+
+.title {
+  font-size: var(--text-body);
+  letter-spacing: var(--tracking-tight);
+  white-space: nowrap;
+}
+
+.action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-inline: auto calc(var(--space-2) * -1);
+}

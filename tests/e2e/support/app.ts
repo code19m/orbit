@@ -33,7 +33,7 @@ export async function openAsInstalledApp(page: Page, on: 'android' | 'laptop'): 
   );
 }
 
-/** The main navigation: the sidebar on laptops, the tab bar on phones. */
+/** The main navigation: the sidebar on laptops, the rail on tablets, the tab bar on phones. */
 export const navigation = (page: Page): Locator => page.getByRole('navigation', { name: 'Main' });
 
 /**
@@ -126,7 +126,7 @@ export const captureSheet = (page: Page): Locator => page.getByRole('dialog', { 
 
 export const inboxList = (page: Page): Locator => page.getByRole('list', { name: 'Inbox items' });
 
-/** An item's row in the Inbox list. Its name is the text, the kind and the draft state. */
+/** An item's row in the Inbox list. Its name has the kind, the text and what the draft says. */
 export const inboxRow = (page: Page, text: string): Locator =>
   inboxList(page).getByRole('link', { name: text });
 
@@ -145,13 +145,16 @@ export async function openInboxItem(page: Page, text: string): Promise<void> {
 
 // Practice ----------------------------------------------------------------------------------
 
-/** Today's number of cards that wait under this label. */
-export const waitingCards = (page: Page, label: 'Due' | 'New'): Locator =>
+/** A number on the screen, by its label. */
+const stat = (page: Page, label: string | RegExp): Locator =>
   page
     .getByRole('main')
     .locator('dl > div')
     .filter({ has: page.getByRole('term').filter({ hasText: label }) })
     .getByRole('definition');
+
+/** Today's number of cards that wait under this label. */
+export const waitingCards = (page: Page, label: 'Due' | 'New'): Locator => stat(page, label);
 
 export const startPractice = (page: Page): Locator =>
   page.getByRole('button', { name: 'Start practice' });
@@ -176,7 +179,16 @@ export async function answer(page: Page, grade: 'Forgot' | 'Remembered'): Promis
 }
 
 export const summary = (page: Page): Locator =>
-  page.getByRole('heading', { level: 2, name: 'Session done.' });
+  page.getByRole('heading', { level: 2, name: 'Session done' });
+
+/** What the summary counts: the cards practised, and how many of them were remembered. */
+export async function expectCounted(
+  page: Page,
+  { cards, remembered }: { cards: number; remembered: number },
+): Promise<void> {
+  await expect(stat(page, /^Cards?$/)).toHaveText(String(cards));
+  await expect(stat(page, 'Remembered')).toHaveText(String(remembered));
+}
 
 // Library -----------------------------------------------------------------------------------
 

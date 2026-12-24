@@ -7,8 +7,8 @@ test.describe('signed out', () => {
     await expect(page).toHaveTitle('Orbit');
     await expect(page.getByRole('heading', { level: 1, name: 'Orbit' })).toBeVisible();
     await expect(
-      page.getByText('Keep what you learn. Capture it, check the card, practise'),
-    ).toBeVisible();
+      page.getByRole('list', { name: 'How Orbit works' }).getByRole('listitem'),
+    ).toHaveText(['Capture', 'Check', 'Practise']);
     await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
     await expectAccessible(page);
   });

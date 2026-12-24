@@ -20,27 +20,3 @@
     transform: translateY(calc(var(--distance-base) * -1));
   }
 }
-
-.empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1-5);
-  padding: var(--space-10) var(--space-6);
-  text-align: center;
-}
-
-.emptyTitle {
-  font-size: var(--text-lead);
-  font-weight: var(--weight-semibold);
-}
-
-.emptyText {
-  max-width: var(--width-prose-short);
-  color: var(--color-ink-2);
-  font-size: var(--text-small);
-}
-
-.emptyAction {
-  margin-top: var(--space-3);
-}

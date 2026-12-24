@@ -12,18 +12,12 @@ export const LEVEL_OPTIONS: readonly { value: Level; label: string }[] = LEVELS.
   label: LEVEL_LABELS[level],
 }));
 
-const LEVEL_NOTES: Readonly<Record<'vocab' | 'other', Readonly<Record<Level, string>>>> = {
-  vocab: {
-    recognize: 'Understand it when you meet it. You practise from the word to its meaning.',
-    master: 'Use it yourself. You also practise recalling the word from its meaning.',
-  },
-  other: {
-    recognize: 'Understand it when you meet it. Reviews come less often.',
-    master: 'Explain or use it yourself. Reviews come more often.',
-  },
-};
+const VOCAB_HINT =
+  'Recognize: you practise from the word to its meaning. Master: you also practise recalling the word from its meaning.';
+const OTHER_HINT =
+  'Recognize: you want to understand it, so reviews come less often. Master: you want to use or explain it, so reviews come more often.';
 
-/** One line on what a level means for an item of this kind (learning-model.md §4). */
-export function levelNote(kind: ItemKind, level: Level): string {
-  return LEVEL_NOTES[kind === 'vocab' ? 'vocab' : 'other'][level];
+/** What the two levels mean for an item of this kind (learning-model.md §4). */
+export function levelHint(kind: ItemKind): string {
+  return kind === 'vocab' ? VOCAB_HINT : OTHER_HINT;
 }

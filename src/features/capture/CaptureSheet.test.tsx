@@ -117,7 +117,7 @@ describe('CaptureSheet: one item', () => {
     // The next capture is back to the defaults.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await openSheet(user);
-    const auto = within(dialog()).getByRole('radio', { name: 'Let the AI decide' });
+    const auto = within(dialog()).getByRole('radio', { name: 'Auto' });
     expect((auto as HTMLInputElement).checked).toBe(true);
   });
 

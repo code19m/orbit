@@ -1,5 +1,7 @@
+import type { JSX } from '@solidjs/web';
 import { createUniqueId, For, Show } from 'solid-js';
 import { Icon } from './Icon';
+import { LabelRow } from './LabelRow';
 import styles from './Select.module.css';
 
 export interface SelectOption<T extends string> {
@@ -11,6 +13,8 @@ export interface SelectProps<T extends string> {
   label: string;
   /** Hide the label visually; it stays the field's accessible name. */
   hideLabel?: boolean | undefined;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   description?: string | undefined;
   options: readonly SelectOption<T>[];
   /** The chosen value; '' shows the placeholder. */
@@ -33,9 +37,11 @@ export function Select<T extends string>(props: SelectProps<T>) {
   const descriptionId = `${id}-description`;
   return (
     <div class={[styles.root, props.class]}>
-      <label for={id} class={[styles.label, props.hideLabel && 'visually-hidden']}>
-        {props.label}
-      </label>
+      <LabelRow hint={props.hint} hidden={props.hideLabel}>
+        <label for={id} class={styles.label}>
+          {props.label}
+        </label>
+      </LabelRow>
       <div class={styles.field}>
         {/* Each option says whether it is chosen. A value set once on the select is lost when
             the options are rebuilt, such as when the device's voices load, and the browser then

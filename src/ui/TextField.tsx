@@ -1,6 +1,7 @@
 import { TextField as Kobalte } from '@kobalte/core/text-field';
 import type { JSX } from '@solidjs/web';
 import { createUniqueId, Show } from 'solid-js';
+import { LabelRow } from './LabelRow';
 import styles from './TextField.module.css';
 
 export interface TextFieldProps {
@@ -82,9 +83,9 @@ export function TextField(props: TextFieldProps) {
       disabled={props.disabled ?? false}
       required={props.required ?? false}
     >
-      <Kobalte.Label class={[styles.label, props.hideLabel && 'visually-hidden']}>
-        {props.label}
-      </Kobalte.Label>
+      <LabelRow hidden={props.hideLabel}>
+        <Kobalte.Label class={styles.label}>{props.label}</Kobalte.Label>
+      </LabelRow>
       <div class={styles.field}>
         <Show when={props.multiline} fallback={<Kobalte.Input {...shared()} ref={props.ref} />}>
           <Kobalte.TextArea {...shared()} ref={props.ref} rows={props.rows ?? 3} autoResize />

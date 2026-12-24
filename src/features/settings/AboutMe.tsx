@@ -69,14 +69,14 @@ export function AboutMe(props: { saver: Saver }) {
   return (
     <Section
       title="About me"
+      hint="A few lines about you. The AI uses them to write examples that fit your life."
       saved={props.saver.saved() === 'about'}
       offline={needsConnection('Saving')}
     >
       <VoiceTextField
         label="About me"
         hideLabel
-        description="A few lines about you. The AI uses them to write examples that fit your life."
-        placeholder="For example, your work, your city and what you like"
+        placeholder="Your work, your city, what you like"
         value={text()}
         onChange={onChange}
         multiline

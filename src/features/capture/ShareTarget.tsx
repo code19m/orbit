@@ -4,7 +4,7 @@ import { newItemId } from '~/data/items';
 import { fromShare, type SharedCapture } from '~/domain/capture';
 import { useApp } from '~/features/context';
 import { isAndroid, isDirectAppLaunch } from '~/platform';
-import { Button, ButtonLink, Surface } from '~/ui';
+import { Button, ButtonLink, type IconName, Surface, Tile } from '~/ui';
 import styles from './ShareTarget.module.css';
 
 /** The query the manifest's share_target sends (vite.config.ts). */
@@ -34,6 +34,14 @@ const TITLES: Readonly<Record<View['status'], string>> = {
   empty: 'There was nothing to save in what you shared.',
 };
 const SAVED_HERE = 'Saved on this device until you are back online.';
+
+const ICONS: Readonly<Record<View['status'], IconName>> = {
+  arriving: 'inbox',
+  review: 'inbox',
+  saved: 'check',
+  undone: 'undo',
+  empty: 'alert',
+};
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -139,6 +147,11 @@ export function ShareTarget() {
     <Surface as="section" class={styles.page}>
       {/* One live region for every state, so each change is announced. */}
       <div class={styles.status} role="status">
+        <Tile
+          icon={ICONS[view().status]}
+          tone={view().status === 'saved' ? 'accent' : 'quiet'}
+          class={styles.tile}
+        />
         <p
           ref={(node: HTMLParagraphElement) => {
             title = node;

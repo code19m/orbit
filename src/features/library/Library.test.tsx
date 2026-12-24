@@ -63,6 +63,8 @@ const TOPICS: Topic[] = [
   { id: 'list-work', name: 'Work' },
 ];
 const DAY = 24 * 60;
+/** What a word's row says: its translations, in the order of the learner's languages. */
+const MEANING = 'sinchkov · дотошный';
 
 /** An approved vocab item, `age` minutes old, so a list of them is newest first. */
 function approved(id: string, age = 0, change: Partial<Item> = {}): Item {
@@ -246,20 +248,36 @@ function setup(start: Start = {}) {
 }
 
 const list = () => screen.findByRole('list', { name: 'Library items' });
+/** Each row as it reads: its kind, its title, what the card says, then its values. */
 const rowTexts = async () =>
   within(await list())
-    .getAllByRole('listitem')
-    .map((row) => row.textContent);
-const rowTitles = async () =>
-  within(await list())
     .getAllByRole('link')
-    .map((link) => link.firstElementChild?.firstElementChild?.textContent);
+    .map((link) => {
+      const [kind, title, says, values] = Array.from(link.children);
+      return [kind, title, says, ...Array.from(values?.children ?? [])].map(
+        (part) => part?.textContent,
+      );
+    });
+const rowTitles = async () => (await rowTexts()).map(([, title]) => title);
+/** The row of an item, by its title. */
+const rowOf = async (title: string) => {
+  const row = (await screen.findByText(title, { selector: 'a > span' })).closest('a');
+  if (row === null) throw new Error(`No row "${title}"`);
+  return row;
+};
 /** Text on screen, not its copy in the screen reader's live region. */
 const findShown = (text: string) =>
   screen.findByText(text, { ignore: '.visually-hidden, script, style' });
 const searchField = () => screen.findByRole('textbox', { name: 'Search the Library' });
 const chip = (name: string) => screen.getByRole('button', { name });
-const pressed = (name: string) => chip(name).getAttribute('aria-pressed');
+/** The chips chosen in a group of filters, such as "Kind". */
+const chosen = (group: string) =>
+  within(screen.getByRole('group', { name: group }))
+    .getAllByRole('button')
+    .filter((each) => each.getAttribute('aria-pressed') === 'true')
+    .map((each) => each.textContent);
+const chooseState = (name: 'Active' | 'Archived') =>
+  userEvent.click(screen.getByRole('radio', { name }));
 const pressKey = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) =>
   target.dispatchEvent(
     new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
@@ -361,14 +379,14 @@ describe('Library list', () => {
 
     await vi.waitFor(async () =>
       expect(await rowTexts()).toEqual([
-        `${QUESTION.question}QuestionRecognizeNew`,
-        'Third conditionalGrammarMasterDue now',
-        'regardWord or phraseMasterDue tomorrow',
-        'put offWord or phraseMasterDue in 1 month',
+        ['Question', QUESTION.question, QUESTION.summary, 'Recognize', 'New'],
+        ['Grammar', 'Third conditional', GRAMMAR.pattern, 'Master', 'Due now'],
+        ['Word or phrase', 'regard', MEANING, 'Master', 'Due tomorrow'],
+        ['Word or phrase', 'put off', MEANING, 'Master', 'Due in 1 month'],
       ]),
     );
 
-    await userEvent.click(within(await list()).getByRole('link', { name: /^regard/ }));
+    await userEvent.click(await rowOf('regard'));
     expect(history.get()).toBe('/library/regard');
   });
 
@@ -453,7 +471,7 @@ describe('Library list', () => {
 
     await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(12));
     expect(((await searchField()) as HTMLInputElement).value).toBe('');
-    expect(pressed('All kinds')).toBe('true');
+    expect(chosen('Kind')).toEqual([]);
   });
 
   it('takes the search from the address on Back, also one the field wrote before', async () => {
@@ -490,7 +508,7 @@ describe('Library list', () => {
     expect(field.value).toBe('w10');
   });
 
-  it('says when nothing matches, and Clear filters shows everything again', async () => {
+  it('says when nothing matches, and shows everything again with one button', async () => {
     const { history } = setup({
       path: '/library?q=zebra&kind=vocab&level=master',
       items: [approved('regard')],
@@ -498,11 +516,27 @@ describe('Library list', () => {
 
     expect(await findShown('Nothing matches.')).toBeTruthy();
     expect(screen.getByText('Nothing matches.', { selector: '[role="status"]' })).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
 
     expect(await rowTitles()).toEqual(['regard']);
     expect(history.get()).toBe('/library');
     expect(((await searchField()) as HTMLInputElement).value).toBe('');
+  });
+
+  it('clears the filters and keeps the search with Clear filters', async () => {
+    const { history } = setup({
+      path: '/library?q=reg&level=recognize',
+      items: [approved('regard'), approved('put off', 1)],
+    });
+
+    expect(await findShown('Nothing matches.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+    expect(await rowTitles()).toEqual(['regard']);
+    expect(history.get()).toBe('/library?q=reg');
+    expect(document.activeElement).toBe(await searchField());
+    // Nothing is left to clear.
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
   it('filters by kind, level and topic, and keeps the filters in the address', async () => {
@@ -523,27 +557,26 @@ describe('Library list', () => {
     expect(await rowTitles()).toEqual(['regard', 'put off']);
     await userEvent.click(chip('Recognize'));
     expect(await rowTitles()).toEqual(['put off']);
-    await userEvent.click(chip('All levels'));
-    await userEvent.click(chip('All kinds'));
+    // Pressed again, a chosen chip lets its filter go.
+    await userEvent.click(chip('Recognize'));
+    await userEvent.click(chip('Word or phrase'));
     await userEvent.click(chip('Work'));
     expect(await rowTitles()).toEqual([QUESTION.question]);
-    expect(pressed('Work')).toBe('true');
-    expect(pressed('All topics')).toBe('false');
+    expect(chosen('Topic')).toEqual(['Work']);
     expect(history.get()).toBe('/library?topic=list-work');
 
     // A reload reads them from the address.
     unmount();
     setup({ path: '/library?kind=vocab&level=recognize', items: db.items });
     expect(await rowTitles()).toEqual(['put off']);
-    expect(pressed('Word or phrase')).toBe('true');
-    expect(pressed('Recognize')).toBe('true');
+    expect(chosen('Kind')).toEqual(['Word or phrase']);
+    expect(chosen('Level')).toEqual(['Recognize']);
   });
 
   it('ignores filters in the address that mean nothing', async () => {
     setup({ path: '/library?kind=poem&level=expert&topic=deleted', items: [approved('regard')] });
     expect(await rowTitles()).toEqual(['regard']);
-    expect(pressed('All kinds')).toBe('true');
-    expect(pressed('All topics')).toBe('true');
+    expect(['Kind', 'Level', 'Topic'].flatMap(chosen)).toEqual([]);
   });
 
   it('has no topic filter while English is the only topic', async () => {
@@ -581,20 +614,20 @@ describe('Library list', () => {
     });
     expect(await rowTitles()).toEqual(['regard']);
 
-    await userEvent.click(chip('Archived'));
+    await chooseState('Archived');
     expect(history.get()).toBe('/library?state=archived');
     // An archived item has no card in practice, so no due time.
     expect(await rowTexts()).toEqual([
-      'old wordWord or phraseMaster',
-      'dropped captureWord or phraseDiscarded from the Inbox',
-      'text of damagedWord or phraseMasterCould not be read',
+      ['Word or phrase', 'old word', MEANING, 'Master'],
+      ['Word or phrase', 'dropped capture', 'Discarded from the Inbox'],
+      ['Word or phrase', 'text of damaged', 'Could not be read'],
     ]);
 
     // Their cards are not read.
     const followed = vi.mocked(itemsCardsStream).mock.calls.flatMap(([, ids]) => ids);
     expect(followed).toEqual(['regard']);
 
-    await userEvent.click(chip('Active'));
+    await chooseState('Active');
     expect(await rowTitles()).toEqual(['regard']);
     expect(history.get()).toBe('/library');
   });
@@ -619,7 +652,7 @@ describe('Library list', () => {
     // Other filters start from one page; the rows shown are kept for each set of filters.
     await userEvent.click(chip('Word or phrase'));
     expect(await rowTitles()).toHaveLength(PAGE_SIZE);
-    await userEvent.click(chip('All kinds'));
+    await userEvent.click(chip('Word or phrase'));
     expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5);
   });
 
@@ -772,13 +805,13 @@ describe('Library list', () => {
     await vi.waitFor(async () => expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5));
 
     // However long the item stays open, the filter keeps every item it looked through.
-    await user.click(within(await list()).getByRole('link', { name: /^w1Word/ }));
+    await user.click(await rowOf('w1'));
     expect(await screen.findByRole('heading', { name: 'w1' })).toBeTruthy();
     await vi.advanceTimersByTimeAsync(LET_GO_AFTER_MS);
     history.back();
 
     expect(await rowTitles()).toHaveLength(PAGE_SIZE + 5);
-    expect(pressed('Word or phrase')).toBe('true');
+    expect(chosen('Kind')).toEqual(['Word or phrase']);
     expect(pageLimits()).toHaveLength(2);
     // The item screen used the row's card listener; the rows' cards came in groups of 30.
     expect(vi.mocked(itemsCardsStream).mock.calls.map(([, ids]) => ids.length)).toEqual([
@@ -856,7 +889,7 @@ describe('Library list: Filters, and an empty Library', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
     expect(filtersOpen()).toBe(true);
     await userEvent.click(chip('Grammar'));
-    await userEvent.click(chip('Archived'));
+    await chooseState('Archived');
     expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters, 2 chosen' }));
     expect(history.get()).toBe('/library?kind=grammar&state=archived');
 
@@ -865,8 +898,8 @@ describe('Library list: Filters, and an empty Library', () => {
 
     // Clearing the last filter leaves the chips open where the learner is choosing.
     await userEvent.click(toggle());
-    await userEvent.click(chip('All kinds'));
-    await userEvent.click(chip('Active'));
+    await userEvent.click(chip('Grammar'));
+    await chooseState('Active');
     expect(history.get()).toBe('/library');
     expect(toggle()).toBe(screen.getByRole('button', { name: 'Filters' }));
     expect(filtersOpen()).toBe(true);
@@ -904,7 +937,7 @@ describe('Library list: Filters, and an empty Library', () => {
 
     expect(await rowTitles()).toEqual(['regard']);
     expect(filtersOpen()).toBe(true);
-    expect(pressed('English')).toBe('true');
+    expect(chosen('Topic')).toEqual(['English']);
   });
 
   it('opens the filters in the same update as the address that chooses one', async () => {
@@ -928,9 +961,9 @@ describe('Library list: Filters, and an empty Library', () => {
     expect(tears).toEqual([]);
   });
 
-  it('after Clear filters, focus goes to the search field, or to Filters where it shows', async () => {
+  it('after Clear search, focus goes to the search field, or to Filters where it shows', async () => {
     setup({ path: '/library?q=zebra', items: [approved('regard')] });
-    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
     expect(await rowTitles()).toEqual(['regard']);
     expect(document.activeElement).toBe(await searchField());
 
@@ -938,16 +971,16 @@ describe('Library list: Filters, and an empty Library', () => {
     (await searchField()).blur();
     shownOnPhone();
     await userEvent.type(await searchField(), 'zebra');
-    await userEvent.click(await screen.findByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
     expect(await rowTitles()).toEqual(['regard']);
     expect(document.activeElement).toBe(toggle());
   });
 
-  it('after Clear filters into an empty Library, focus goes to the field, as Filters hides', async () => {
+  it('after Clear search into an empty Library, focus goes to the field, as Filters hides', async () => {
     setup({ path: '/library?q=zebra' });
-    await screen.findByRole('button', { name: 'Clear filters' });
+    await screen.findByRole('button', { name: 'Clear search' });
     shownOnPhone(() => emptyLibrary() === null);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
 
     expect(await screen.findByText('Your Library is empty.')).toBeTruthy();
     await vi.waitFor(async () => expect(document.activeElement).toBe(await searchField()));
@@ -1019,7 +1052,7 @@ describe('Library item: Archive and Restore toasts', () => {
     // Also after the learner left the item and came back. (The mocked write stores nothing,
     // so the item shows as active again.)
     await userEvent.click(screen.getByRole('link', { name: 'Library' }));
-    await userEvent.click(await screen.findByRole('link', { name: /^regard/ }));
+    await userEvent.click(await rowOf('regard'));
     await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));
     await vi.waitFor(() => expect(screen.getAllByText('Item archived.')).toHaveLength(1));
     expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
@@ -1036,6 +1069,15 @@ describe('Library item', () => {
     cardOf('regard', 'recognize', 12),
     cardOf('regard', 'recall', 1, { fsrs: { ...card('x').fsrs, state: 1, dueAt: minutes(10) } }),
   ];
+  /** When each card comes back, as the panel shows it: `[card, when]`. */
+  const reviews = () => {
+    const rows = screen.getByRole('region', { name: 'Next review' }).querySelectorAll('dl > div');
+    return Array.from(rows, (row) => Array.from(row.children, (part) => part.textContent));
+  };
+  const topicNames = () =>
+    within(screen.getByRole('list', { name: 'Topics' }))
+      .getAllByRole('listitem')
+      .map((topic) => topic.textContent);
   const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
   /** A study question: the one kind with topics to choose. */
@@ -1053,15 +1095,15 @@ describe('Library item', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: 'regard' })).toBeTruthy();
     expect(screen.getByText('Word or phrase')).toBeTruthy();
-    const section = screen.getByRole('region', { name: 'Cards' });
-    const cards = within(await within(section).findByRole('list')).getAllByRole('listitem');
-    expect(cards.map((row) => row.textContent)).toEqual([
-      'Word to meaningNext review in 12 days',
-      'Meaning to wordLearning',
-    ]);
+    await vi.waitFor(() =>
+      expect(reviews()).toEqual([
+        ['Word to meaning', 'In 12 days'],
+        ['Meaning to word', 'Learning'],
+      ]),
+    );
     expect(radio('Master').checked).toBe(true);
     // A word is always English, so its topic cannot be changed.
-    expect(screen.getByText('English')).toBeTruthy();
+    expect(topicNames()).toEqual(['English']);
     expect(screen.queryByRole('button', { name: 'Change topics' })).toBeNull();
     // The card view as in the Inbox, with its pronunciation.
     expect(screen.getByRole('list', { name: 'Pronunciation' })).toBeTruthy();
@@ -1223,7 +1265,7 @@ describe('Library item', () => {
     });
 
     expect(await screen.findByText('This item is archived, so its cards are paused.')).toBeTruthy();
-    expect(await screen.findAllByText('Paused while archived')).toHaveLength(2);
+    await vi.waitFor(() => expect(reviews().map(([, when]) => when)).toEqual(['Paused', 'Paused']));
     await userEvent.click(button('Restore'));
 
     expect(vi.mocked(restoreItem)).toHaveBeenCalledWith(
@@ -1462,7 +1504,7 @@ describe('Library item: Edit', () => {
     await user.click(button('Save'));
 
     await user.click(screen.getByRole('link', { name: 'Library' }));
-    await user.click(await screen.findByRole('link', { name: /^regard/ }));
+    await user.click(await rowOf('regard'));
     expect((await findExampleField()).disabled).toBe(true);
     expect(button('Save').getAttribute('aria-busy')).toBe('true');
     expect(button('Cancel').disabled).toBe(true);
@@ -1587,7 +1629,7 @@ describe('Library item: Edit', () => {
     await user.type(exampleField(), ' Always.');
 
     await user.click(screen.getByRole('link', { name: 'Library' }));
-    await user.click(await screen.findByRole('link', { name: /^regard/ }));
+    await user.click(await rowOf('regard'));
     expect((await findExampleField()).value).toBe(EDITED);
 
     // Cancelled, then undone from another screen: the edit opens on its item again.

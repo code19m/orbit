@@ -33,4 +33,9 @@ describe('Button', () => {
     await userEvent.click(button);
     expect(onClick).not.toHaveBeenCalled();
   });
+
+  it('keeps its shortcut out of its name', () => {
+    renderTest(() => <Button shortcut="Space">Show answer</Button>);
+    expect(screen.getByRole('button', { name: 'Show answer' }).textContent).toContain('Space');
+  });
 });

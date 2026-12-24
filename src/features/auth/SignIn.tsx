@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web';
-import { type Accessor, createSignal, onCleanup, Show } from 'solid-js';
+import { type Accessor, createSignal, For, onCleanup, Show } from 'solid-js';
 import { type Account, SignInError } from '~/data/auth';
 import { Button } from '~/ui';
 import { Logo } from './Logo';
@@ -24,11 +24,14 @@ const messageFor = (error: unknown) =>
  */
 const WAIT_MS = 15_000;
 
+/** What Orbit does with an item, as the stops of its route line. */
+const STOPS = ['Capture', 'Check', 'Practise'];
+
 function Panel(props: { children: JSX.Element }) {
   return (
     <main class={styles.page}>
       <div class={styles.panel}>
-        <Logo class={styles.logo} />
+        <Logo tile class={styles.logo} />
         <h1 class={styles.name}>Orbit</h1>
         {props.children}
       </div>
@@ -115,9 +118,9 @@ export function SignIn(props: SignInProps) {
 
   return (
     <Panel>
-      <p class={styles.lead}>
-        Keep what you learn. Capture it, check the card, practise a few minutes at a time.
-      </p>
+      <ol class={styles.route} aria-label="How Orbit works">
+        <For each={STOPS}>{(stop) => <li class={styles.stop}>{stop}</li>}</For>
+      </ol>
       <Button block busy={busy()} disabled={!props.online()} onClick={start}>
         Continue with Google
       </Button>

@@ -1,6 +1,5 @@
 import { createEffect, createSignal, Match, Switch, untrack } from 'solid-js';
-import { ITEM_KINDS, type ItemKind, LIMITS } from '~/domain/model';
-import { KIND_LABELS } from '~/features/card';
+import { type ItemKind, LIMITS } from '~/domain/model';
 import { saveCapture } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
@@ -10,9 +9,12 @@ import { createPasteMany, PasteMany, PasteManySave } from './PasteMany';
 
 type KindChoice = 'auto' | ItemKind;
 
+/** Short words, so the four fit side by side on a phone. */
 const KINDS: readonly SegmentOption<KindChoice>[] = [
-  { value: 'auto', label: 'Let the AI decide' },
-  ...ITEM_KINDS.map((kind) => ({ value: kind, label: KIND_LABELS[kind] })),
+  { value: 'auto', label: 'Auto' },
+  { value: 'vocab', label: 'Word' },
+  { value: 'grammar', label: 'Grammar' },
+  { value: 'question', label: 'Question' },
 ];
 
 /** The form the footer's Save button submits; the sheet is on the page once. */
@@ -109,7 +111,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
       footer={
         <Switch>
           <Match when={mode() === 'one'}>
-            <Button type="submit" form={FORM_ID} block disabled={blank()}>
+            <Button type="submit" form={FORM_ID} block shortcut="↵" disabled={blank()}>
               Save
             </Button>
           </Match>
@@ -124,7 +126,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
           <form id={FORM_ID} class={styles.form} onSubmit={save}>
             <VoiceTextField
               label="Text"
-              placeholder="A word, phrase, rule or question"
+              placeholder="Word, phrase or question"
               value={text()}
               onChange={setText}
               ref={(node) => {
@@ -137,7 +139,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
               <div class={styles.context}>
                 <VoiceTextField
                   label="Sentence"
-                  description="The sentence it came from."
+                  placeholder="The sentence it came from"
                   value={sentence()}
                   onChange={setSentence}
                   maxLength={LIMITS.contextSentence}
@@ -145,7 +147,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
                 />
                 <VoiceTextField
                   label="Source"
-                  description="A page or a book."
+                  placeholder="A page or a book"
                   value={source()}
                   onChange={setSource}
                   maxLength={LIMITS.contextSource}

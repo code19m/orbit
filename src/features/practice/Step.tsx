@@ -374,7 +374,7 @@ export function Step(props: StepProps) {
       <BottomBar class={styles.bar}>
         <Switch>
           <Match when={selfGraded() && !answered()}>
-            <Button block aria-keyshortcuts="Space" onClick={reveal}>
+            <Button shortcut="Space" aria-keyshortcuts="Space" onClick={reveal}>
               Show answer
             </Button>
           </Match>
@@ -382,6 +382,7 @@ export function Step(props: StepProps) {
             <div class={styles.grades}>
               <Button
                 variant="secondary"
+                shortcut="1"
                 aria-keyshortcuts="1"
                 onClick={() => grade(Rating.Forgot)}
               >
@@ -389,6 +390,7 @@ export function Step(props: StepProps) {
               </Button>
               <Button
                 variant="secondary"
+                shortcut="2"
                 aria-keyshortcuts="2"
                 onClick={() => grade(Rating.Remembered)}
               >
@@ -398,14 +400,14 @@ export function Step(props: StepProps) {
           </Match>
           <Match when={earned()}>
             {(rating) => (
-              <Button block aria-keyshortcuts="Enter" onClick={() => grade(rating())}>
+              <Button shortcut="↵" aria-keyshortcuts="Enter" onClick={() => grade(rating())}>
                 Continue
               </Button>
             )}
           </Match>
           <Match when={true}>
             <Button
-              block
+              shortcut="↵"
               aria-keyshortcuts="Enter"
               busy={stage().name === 'checking'}
               disabled={blank()}

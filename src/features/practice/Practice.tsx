@@ -393,6 +393,7 @@ export function Practice() {
             </Show>
           </TopBar>
           <EmptyState
+            icon="alert"
             title={failure()}
             action={
               <Button variant="secondary" icon="refresh" onClick={() => void start()}>
@@ -405,6 +406,7 @@ export function Practice() {
         </Match>
         <Match when={view() === 'empty'}>
           <EmptyState
+            icon="library"
             title={NO_CARDS}
             action={
               <ButtonLink href="/" variant="secondary" icon="arrow-left">

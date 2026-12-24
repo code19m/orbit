@@ -3,11 +3,12 @@ import { createMemo, createUniqueId, flush, onSettled, Show } from 'solid-js';
 import { updateContent } from '~/data/items';
 import type { Item, KindContent } from '~/data/schemas';
 import { checkContent, sameContent } from '~/domain/edit';
-import { CardEditor, CardView, fixCardHint, focusFirstIssue, KIND_LABELS } from '~/features/card';
+import { CardEditor, CardPanel, CardView, fixCardHint, focusFirstIssue } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { type OpenEdit, useLibrary } from '~/features/library-session';
-import { BottomBar, Button, Surface, showToast } from '~/ui';
+import { commandKey } from '~/platform';
+import { BottomBar, Button, showToast } from '~/ui';
 import { createChoice } from './choice';
 import styles from './LibraryItem.module.css';
 
@@ -183,87 +184,85 @@ export function ItemCard(props: ItemCardProps) {
   const hint = () => (app.online() ? fixCardHint(check()) : SAVE_OFFLINE);
 
   return (
-    <div class={styles.top}>
-      <div class={styles.head}>
-        <p class={styles.kind}>{KIND_LABELS[props.content.kind]}</p>
-        <Show when={edits() === undefined}>
-          <Button
-            ref={(node: HTMLButtonElement) => {
-              editButton = node;
-            }}
-            variant="ghost"
-            size="small"
-            icon="pencil"
-            disabled={!app.online()}
-            aria-describedby={app.online() ? undefined : props.offlineHintId}
-            onClick={edit}
-          >
-            Edit card
-          </Button>
-        </Show>
-      </div>
-      <Show
-        when={edits()}
-        fallback={
-          <Surface class={styles.card}>
-            <CardView {...card.value()} headingLevel={2} />
-          </Surface>
-        }
-      >
-        {(open) => {
-          // Undo of Cancel from another screen asked for focus in the fields once they show.
-          onSettled(() => {
-            if (library.takeEditFocus(props.item.id)) focusFirstField();
-          });
-          return (
-            // biome-ignore lint/a11y/noStaticElementInteractions: it takes no focus itself; key presses in its fields and buttons bubble here, as in the Inbox's capture form.
-            <div class={styles.editing} onKeyDown={onKeyDown}>
-              <Surface class={styles.card}>
-                <div
-                  ref={(node) => {
-                    fields = node;
+    <Show
+      when={edits()}
+      fallback={
+        <CardPanel
+          kind={props.content.kind}
+          actions={
+            <Button
+              ref={(node: HTMLButtonElement) => {
+                editButton = node;
+              }}
+              variant="ghost"
+              size="small"
+              icon="pencil"
+              disabled={!app.online()}
+              aria-describedby={app.online() ? undefined : props.offlineHintId}
+              onClick={edit}
+            >
+              Edit card
+            </Button>
+          }
+        >
+          <CardView {...card.value()} headingLevel={2} />
+        </CardPanel>
+      }
+    >
+      {(open) => {
+        // Undo of Cancel from another screen asked for focus in the fields once they show.
+        onSettled(() => {
+          if (library.takeEditFocus(props.item.id)) focusFirstField();
+        });
+        return (
+          // biome-ignore lint/a11y/noStaticElementInteractions: it takes no focus itself; key presses in its fields and buttons bubble here, as in the Inbox's capture form.
+          <div class={styles.editing} onKeyDown={onKeyDown}>
+            <CardPanel kind={props.content.kind}>
+              <div
+                ref={(node) => {
+                  fields = node;
+                }}
+              >
+                {/* No heading above the fields but the screen's: its sections are level 2. */}
+                <CardEditor
+                  card={open().card}
+                  onChange={(next) => {
+                    const edit = edits();
+                    if (edit) library.setEdit(props.item.id, { ...edit, card: next });
                   }}
+                  headingLevel={2}
+                  disabled={saving()}
+                />
+              </div>
+            </CardPanel>
+            <BottomBar class={styles.bar}>
+              <div class={styles.barActions}>
+                <Button variant="secondary" disabled={saving()} onClick={cancel}>
+                  Cancel
+                </Button>
+                <Button
+                  class={styles.save}
+                  icon="check"
+                  busy={saving()}
+                  disabled={!app.online() && !saving()}
+                  aria-describedby={hint() ? hintId : undefined}
+                  shortcut={`${commandKey()} ↵`}
+                  onClick={() => void save()}
                 >
-                  {/* No heading above the fields but the screen's: its sections are level 2. */}
-                  <CardEditor
-                    card={open().card}
-                    onChange={(next) => {
-                      const edit = edits();
-                      if (edit) library.setEdit(props.item.id, { ...edit, card: next });
-                    }}
-                    headingLevel={2}
-                    disabled={saving()}
-                  />
-                </div>
-              </Surface>
-              <BottomBar class={styles.bar}>
-                <div class={styles.barActions}>
-                  <Button variant="secondary" disabled={saving()} onClick={cancel}>
-                    Cancel
-                  </Button>
-                  <Button
-                    class={styles.save}
-                    icon="check"
-                    busy={saving()}
-                    disabled={!app.online() && !saving()}
-                    aria-describedby={hint() ? hintId : undefined}
-                    onClick={() => void save()}
-                  >
-                    Save
-                  </Button>
-                </div>
-                <Show when={hint()}>
-                  {(text) => (
-                    <p id={hintId} class={styles.hint}>
-                      {text()}
-                    </p>
-                  )}
-                </Show>
-              </BottomBar>
-            </div>
-          );
-        }}
-      </Show>
-    </div>
+                  Save
+                </Button>
+              </div>
+              <Show when={hint()}>
+                {(text) => (
+                  <p id={hintId} class={styles.hint}>
+                    {text()}
+                  </p>
+                )}
+              </Show>
+            </BottomBar>
+          </div>
+        );
+      }}
+    </Show>
   );
 }

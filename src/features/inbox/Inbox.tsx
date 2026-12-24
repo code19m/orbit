@@ -6,17 +6,29 @@ import {
   For,
   Loading,
   Match,
-  Repeat,
   Show,
   Switch,
 } from 'solid-js';
 import { NotInInboxError, redraft } from '~/data/items';
 import type { Item } from '~/data/schemas';
-import { KIND_LABELS } from '~/features/card';
+import { Gloss, KindTile } from '~/features/card';
 import { needsConnection, SAVE_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
-import { Button, EmptyState, Icon, ShimmerText, Skeleton, Surface, showToast } from '~/ui';
-import { type DraftView, draftView, knownKind } from './draft-view';
+import {
+  Button,
+  EmptyState,
+  Row as ListRow,
+  Rows,
+  RowsSkeleton,
+  RowValue,
+  ShimmerText,
+  Skeleton,
+  Surface,
+  showToast,
+  Tag,
+  Tile,
+} from '~/ui';
+import { contentOf, type DraftView, draftView, knownKind } from './draft-view';
 import styles from './Inbox.module.css';
 
 /** What the list's status says. Empty when no card is being written. */
@@ -33,30 +45,28 @@ export const STATUS_PAUSE_MS = 2000;
 export function Inbox() {
   const app = useApp();
   return (
-    <div class={styles.page}>
-      <Loading fallback={<ListSkeleton />}>
-        <WritingStatus />
-        <Show
-          when={app.inbox().length > 0}
-          fallback={
-            <Show when={app.synced()}>
-              <EmptyState title="Your Inbox is empty.">
-                Capture a word or a question, and its card appears here.
-              </EmptyState>
-            </Show>
-          }
-        >
-          <Surface padding="none">
-            <ul class={styles.list} aria-label="Inbox items">
-              {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
-              <For each={app.inbox()} keyed={(item) => item.id}>
-                {(item) => <Row item={item()} />}
-              </For>
-            </ul>
-          </Surface>
-        </Show>
-      </Loading>
-    </div>
+    <Loading fallback={<ListSkeleton />}>
+      <WritingStatus />
+      <Show
+        when={app.inbox().length > 0}
+        fallback={
+          <Show when={app.synced()}>
+            <EmptyState icon="inbox" title="Your Inbox is empty.">
+              Capture a word or a question, and its card appears here.
+            </EmptyState>
+          </Show>
+        }
+      >
+        <Surface padding="none">
+          <Rows label="Inbox items">
+            {/* Keyed by id: a new snapshot updates rows in place, so focus stays put. */}
+            <For each={app.inbox()} keyed={(item) => item.id}>
+              {(item) => <InboxRow item={item()} />}
+            </For>
+          </Rows>
+        </Surface>
+      </Show>
+    </Loading>
   );
 }
 
@@ -81,48 +91,78 @@ function WritingStatus() {
   );
 }
 
-function Row(props: { item: Item }) {
+export interface InboxRowProps {
+  item: Item;
+  /** Leave out the Ready tag, where a count beside the list says how many are ready. */
+  untagged?: boolean | undefined;
+}
+
+/**
+ * One captured item: what it is, its text, and what its draft says or how it goes. Used by the
+ * list, and by Today for the first few items.
+ */
+export function InboxRow(props: InboxRowProps) {
   const app = useApp();
   const textId = createUniqueId();
   const view = createMemo(() => draftView(props.item, app.clock()));
-  const kind = createMemo(() => knownKind(props.item));
   const failed = () => {
     const current = view();
     return current.state === 'failed' ? current : undefined;
   };
   return (
-    <li class={styles.row}>
-      <a class={styles.link} href={`/inbox/${encodeURIComponent(props.item.id)}`}>
-        <span class={styles.body}>
-          <span id={textId} class={styles.text}>
-            {props.item.text}
-          </span>
-          <span class={styles.meta}>
-            <Show when={kind()}>
-              {(known) => <span class={styles.kind}>{KIND_LABELS[known()]}</span>}
-            </Show>
-            <Status view={view()} />
-          </span>
-        </span>
-        <Icon name="chevron-right" class={styles.chevron} />
-      </a>
-      <Show when={failed()}>
-        {(current) => (
-          <RetryDraft itemId={props.item.id} reason={current().reason} describedBy={textId} />
-        )}
-      </Show>
-    </li>
+    <ListRow
+      href={`/inbox/${encodeURIComponent(props.item.id)}`}
+      leading={<StateTile item={props.item} view={view()} />}
+      title={props.item.text}
+      titleId={textId}
+      description={<Status view={view()} />}
+      values={
+        <Show when={view().state === 'ready' && !props.untagged}>
+          {/* In a narrow list, the tile's accent and the card's words under the title say it. */}
+          <RowValue secondary>
+            <Tag tone="accent">Ready</Tag>
+          </RowValue>
+        </Show>
+      }
+      footer={
+        <Show when={failed()}>
+          {(current) => (
+            <RetryDraft itemId={props.item.id} reason={current().reason} describedBy={textId} />
+          )}
+        </Show>
+      }
+    />
+  );
+}
+
+/** The kind once it is known, in the accent when the card is ready to check; else the state. */
+function StateTile(props: { item: Item; view: DraftView }) {
+  const kind = createMemo(() => knownKind(props.item));
+  return (
+    <Switch>
+      <Match when={props.view.state === 'writing'}>
+        <Tile icon="sparkle" busy />
+      </Match>
+      <Match when={props.view.state === 'waiting'}>
+        <Tile icon="clock" />
+      </Match>
+      <Match when={props.view.state === 'failed'}>
+        <Tile icon="alert" />
+      </Match>
+      <Match when={kind()}>{(known) => <KindTile kind={known()} tone="accent" />}</Match>
+    </Switch>
   );
 }
 
 function Status(props: { view: DraftView }) {
   return (
     <Switch>
-      <Match when={props.view.state === 'ready'}>
-        <span class={styles.state}>
-          <span class={styles.dot} aria-hidden="true" />
-          Ready
-        </span>
+      <Match when={props.view.state === 'ready' ? props.view : undefined}>
+        {(view) => (
+          <Loading fallback={<Skeleton width="var(--width-phrase)" />}>
+            <Gloss card={contentOf(view().proposal)} />
+          </Loading>
+        )}
       </Match>
       <Match when={props.view.state === 'writing'}>
         {/* The list's status says it for screen readers. */}
@@ -130,15 +170,10 @@ function Status(props: { view: DraftView }) {
       </Match>
       {/* In the item screen's words. A failed row adds the reason and Try again below. */}
       <Match when={props.view.state === 'waiting' ? props.view : undefined}>
-        {(view) => (
-          <span class={styles.state}>
-            <Icon name="clock" size="small" />
-            {view().title}
-          </span>
-        )}
+        {(view) => <>{view().title}</>}
       </Match>
       <Match when={props.view.state === 'failed' ? props.view : undefined}>
-        {(view) => <span class={styles.state}>{view().title}</span>}
+        {(view) => <>{view().title}</>}
       </Match>
     </Switch>
   );
@@ -189,7 +224,7 @@ function RetryDraft(props: { itemId: string; reason: string; describedBy: string
   );
 }
 
-/** Rows that are on their way, in the shape of the list. */
+/** The list on its way, in its shape. */
 function ListSkeleton() {
   return (
     <div aria-busy="true">
@@ -197,16 +232,7 @@ function ListSkeleton() {
         Loading
       </span>
       <Surface padding="none">
-        <ul class={styles.list}>
-          <Repeat count={4}>
-            {() => (
-              <li class={[styles.row, styles.skeletonRow]}>
-                <Skeleton width="65%" />
-                <Skeleton width="35%" height="var(--text-meta)" />
-              </li>
-            )}
-          </Repeat>
-        </ul>
+        <RowsSkeleton count={4} />
       </Surface>
     </div>
   );

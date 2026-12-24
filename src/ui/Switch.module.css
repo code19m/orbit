@@ -26,7 +26,8 @@
 }
 
 .label {
-  font-weight: var(--weight-medium);
+  font-size: var(--label-size, var(--text-body));
+  font-weight: var(--label-weight, var(--weight-medium));
   cursor: inherit;
 }
 
@@ -35,6 +36,11 @@
   content: "";
   position: absolute;
   inset: 0;
+}
+
+/* The info button stays on top of the stretched label. */
+.labelRow > :global(button) {
+  z-index: 1;
 }
 
 .description {

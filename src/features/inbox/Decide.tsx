@@ -1,8 +1,18 @@
 import { createUniqueId, For, Show } from 'solid-js';
 import type { Topic } from '~/data/schemas';
 import { type ItemKind, type Level, LIMITS } from '~/domain/model';
-import { LEVEL_OPTIONS, levelNote } from '~/features/card';
-import { BottomBar, Button, Chip, ChipRow, Menu, type MenuItem, SegmentedControl } from '~/ui';
+import { LEVEL_OPTIONS, levelHint } from '~/features/card';
+import { commandKey } from '~/platform';
+import {
+  BottomBar,
+  Button,
+  Chip,
+  ChipRow,
+  Hint,
+  Menu,
+  type MenuItem,
+  SegmentedControl,
+} from '~/ui';
 import styles from './Decide.module.css';
 
 export interface DecideChoicesProps {
@@ -33,7 +43,7 @@ export function DecideChoices(props: DecideChoicesProps) {
         options={LEVEL_OPTIONS}
         value={props.level}
         onChange={(level) => props.onLevel(level)}
-        description={levelNote(props.kind, props.level)}
+        hint={<Hint about="Level" text={levelHint(props.kind)} />}
       />
       <Show when={props.kind === 'question'}>
         <div class={styles.topics}>
@@ -84,6 +94,7 @@ export function ActionBar(props: ActionBarProps) {
           icon="check"
           disabled={!props.canApprove}
           aria-describedby={props.hint ? hintId : undefined}
+          shortcut={`${commandKey()} ↵`}
           onClick={() => props.onApprove()}
         >
           Approve

@@ -268,22 +268,25 @@ describe('Inbox list', () => {
     });
 
     const rows = within(await screen.findByRole('list', { name: 'Inbox items' })).getAllByRole(
-      'listitem',
+      'link',
     );
-    expect(rows.map((row) => row.textContent)).toEqual([
-      'text of aWord or phraseReady',
-      'text of bQuestionWriting the card',
+    // Each row as it reads: its kind, once known, the capture, then the draft or its state.
+    expect(
+      rows.map((row) => Array.from(row.children, (part) => part.textContent).filter(Boolean)),
+    ).toEqual([
+      ['Word or phrase', 'text of a', 'sinchkov · дотошный', 'Ready'],
+      ['text of b', 'Writing the card'],
       // In the item screen's words.
-      'text of cThe AI is busy.',
-      expect.stringContaining('text of dThe AI could not write this card.'),
-      expect.stringContaining('text of eThe AI could not write this card.'),
-      'text of fWriting the card',
+      ['text of c', 'The AI is busy.'],
+      ['text of d', 'The AI could not write this card.'],
+      ['text of e', 'The AI could not write this card.'],
+      ['text of f', 'Writing the card'],
     ]);
-    expect(rows[3]?.textContent).toContain('The AI could not write this. Try different words.');
-    // A claim abandoned after the last attempt has no reason stored.
-    expect(rows[4]?.textContent).toContain('The AI could not answer. Try again later.');
+    // Under a failed row, its reason. A claim abandoned after the last attempt has none stored.
+    expect(screen.getByText('The AI could not write this. Try different words.')).toBeTruthy();
+    expect(screen.getByText('The AI could not answer. Try again later.')).toBeTruthy();
 
-    await userEvent.click(within(rows[0] as HTMLElement).getByRole('link'));
+    await userEvent.click(rows[0] as HTMLElement);
     expect(history.get()).toBe('/inbox/a');
   });
 
@@ -348,8 +351,12 @@ describe('Inbox item: reading', () => {
     expect(screen.getByRole('heading', { level: 3, name: 'meticulous' })).toBeTruthy();
 
     expect((screen.getByRole('radio', { name: 'Master' }) as HTMLInputElement).checked).toBe(true);
+    // What the levels mean waits behind an info button; screen readers hear it with the button.
     expect(
-      screen.getByText('Use it yourself. You also practise recalling the word from its meaning.'),
+      screen.getByRole('button', {
+        name: 'About Level',
+        description: /Master: you also practise recalling the word from its meaning\.$/,
+      }),
     ).toBeTruthy();
     // A word is always English: there is no topic to choose.
     expect(offeredTopics()).toBeNull();
@@ -454,11 +461,6 @@ describe('Inbox item: approving', () => {
     setup({ inbox: [ready('a')], path: '/inbox/a' });
 
     await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));
-    expect(
-      screen.getByText(
-        'Understand it when you meet it. You practise from the word to its meaning.',
-      ),
-    ).toBeTruthy();
     await userEvent.click(await approveButton());
 
     expect(saved('approve')).toEqual([
@@ -1571,7 +1573,10 @@ describe('Inbox item: word family', () => {
     expect(learnToo('meticulousness').getAttribute('aria-pressed')).toBe('true');
     expect(learnToo('meticulously').getAttribute('aria-pressed')).toBe('false');
     expect(
-      screen.getByText('Learn this too adds the word to your Inbox when you approve.'),
+      screen.getByRole('button', {
+        name: 'About Word family',
+        description: 'Learn this too adds the word to your Inbox when you approve this card.',
+      }),
     ).toBeTruthy();
 
     await user.click(await approveButton());

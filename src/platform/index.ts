@@ -3,6 +3,7 @@ export { createOnline, type OnlineWindow } from './connectivity';
 export { type DeviceKind, type DeviceWindow, deviceKind } from './device';
 export { createDeviceStore, type DeviceStore } from './device-store';
 export { downloadFile } from './download';
+export { commandKey, type KeyboardWindow } from './keyboard';
 export { isDirectAppLaunch, type LaunchWindow } from './launch';
 export {
   createDevicePrefs,

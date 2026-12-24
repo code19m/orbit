@@ -1,7 +1,9 @@
 /*
- * Practice (screens.md §7), a focus screen: the route line on top, the card in the middle, the
- * actions below it. The page fills the height the frame leaves, so on phones the actions sit at
- * the bottom of the screen even when the card is short; on laptops they follow the card.
+ * Practice (screens.md §7), a focus screen: one column in the middle of the window, with the
+ * route line on top, the card, and the actions below it. The page fills the height the frame
+ * leaves: on phones the card takes what the top bar and the actions do not, so the actions sit
+ * at the bottom of the screen, within thumb reach. On wider screens the card keeps one height
+ * and the actions follow it, so the buttons stay in one place from card to card.
  */
 
 .page {
@@ -9,6 +11,15 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  width: 100%;
+  max-width: var(--width-stage);
+  margin-inline: auto;
+}
+
+@media (min-width: 40rem) {
+  .page {
+    gap: var(--space-5);
+  }
 }
 
 .top {
@@ -32,7 +43,8 @@
 .count {
   flex-shrink: 0;
   color: var(--color-ink-2);
-  font-size: var(--text-meta);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -44,7 +56,9 @@
   gap: var(--space-4);
 }
 
+/* As tall as the card (Step.module.css), so nothing jumps when it arrives. */
 .skeletonCard {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -53,16 +67,13 @@
 
 @media (min-width: 40rem) {
   .skeletonCard {
-    padding: var(--space-8);
+    flex: none;
+    min-height: var(--height-stage);
+    padding: var(--space-10);
   }
-}
 
-.skeletonAction {
-  margin-top: auto;
-}
-
-@media (min-width: 64rem) {
   .skeletonAction {
-    margin-top: 0;
+    align-self: center;
+    max-width: var(--width-actions);
   }
 }

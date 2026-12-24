@@ -3,7 +3,7 @@ import { choose, goTo, libraryRows, librarySearch, screenMessage, toast } from '
 import type { Approved } from './support/emulator';
 import { expect, expectAccessible, test } from './support/fixtures';
 
-/** A Library row by the title it starts with. */
+/** A Library row by its title. */
 const row = (page: Page, title: string) => libraryRows(page).filter({ hasText: title });
 
 test.describe('a word, a rule and a question', () => {
@@ -22,11 +22,11 @@ test.describe('a word, a rule and a question', () => {
     isMobile,
   }) => {
     await goTo(page, 'Library');
-    // Newest first, each with its kind, level and when it is next due.
+    // Newest first, each with its kind, what the card says, its level and when it is next due.
     await expect(libraryRows(page)).toHaveText([
-      /^why is the sky blue\?\s*Question\s*Recognize\s*New/,
-      /^present perfect tense\s*Grammar\s*Recognize\s*New/,
-      /^serendipity\s*Word or phrase\s*Master\s*New/,
+      /^Question\s*why is the sky blue\?\s*A short answer to: .*\s*Recognize\s*New$/,
+      /^Grammar\s*present perfect tense\s*subject \+ verb\s*Recognize\s*New$/,
+      /^Word or phrase\s*serendipity\s*serendipity \(uz\) · serendipity \(ru\)\s*Master\s*New$/,
     ]);
     await expectAccessible(page);
 
@@ -36,7 +36,7 @@ test.describe('a word, a rule and a question', () => {
     else await page.keyboard.press('/');
     await expect(search).toBeFocused();
     await page.keyboard.type('SKY');
-    await expect(libraryRows(page)).toHaveText([/^why is the sky blue\?/]);
+    await expect(libraryRows(page)).toHaveText([/why is the sky blue\?/]);
     await expect(page).toHaveURL(/\/library\?q=SKY$/);
     await search.press('Escape');
     await expect(search).toHaveValue('');
@@ -46,7 +46,7 @@ test.describe('a word, a rule and a question', () => {
     await search.fill('volcano');
     await expect(screenMessage(page, 'Nothing matches.')).toBeVisible();
     await expectAccessible(page);
-    await page.getByRole('button', { name: 'Clear filters' }).click();
+    await page.getByRole('button', { name: 'Clear search' }).click();
     await expect(libraryRows(page)).toHaveCount(3);
 
     const kinds = page.getByRole('group', { name: 'Kind' });
@@ -54,12 +54,17 @@ test.describe('a word, a rule and a question', () => {
     if (isMobile) await page.getByRole('button', { name: 'Filters' }).click();
     await kinds.getByRole('button', { name: 'Grammar' }).click();
     await expect(page).toHaveURL(/\/library\?kind=grammar$/);
-    await expect(libraryRows(page)).toHaveText([/^present perfect tense/]);
+    await expect(libraryRows(page)).toHaveText([/present perfect tense/]);
 
     await page.reload();
 
     await expect(kinds.getByRole('button', { name: 'Grammar', pressed: true })).toBeVisible();
-    await expect(libraryRows(page)).toHaveText([/^present perfect tense/]);
+    await expect(libraryRows(page)).toHaveText([/present perfect tense/]);
+
+    // Pressed again, the chip lets its filter go.
+    await kinds.getByRole('button', { name: 'Grammar' }).click();
+    await expect(page).toHaveURL(/\/library$/);
+    await expect(libraryRows(page)).toHaveCount(3);
   });
 });
 
@@ -81,24 +86,21 @@ test.describe('more items than one page', () => {
     await row(page, 'serendipity').click();
 
     await expect(page.getByRole('heading', { level: 2, name: 'serendipity' })).toBeVisible();
-    const cards = page.getByRole('region', { name: 'Cards' }).getByRole('listitem');
-    await expect(cards).toHaveText([/^Word to meaning\s*New, not practised yet$/]);
+    const cards = page.getByRole('region', { name: 'Next review' }).locator('dl > div');
+    await expect(cards).toHaveText([/^Word to meaning\s*New$/]);
     await expectAccessible(page);
 
     // Master adds the card that asks for the word.
     await choose(page, 'Level', 'Master');
-    await expect(cards).toHaveText([
-      /^Word to meaning\s*New, not practised yet$/,
-      /^Meaning to word\s*New, not practised yet$/,
-    ]);
+    await expect(cards).toHaveText([/^Word to meaning\s*New$/, /^Meaning to word\s*New$/]);
 
     const archived = page.getByText('This item is archived, so its cards are paused.');
     await page.getByRole('button', { name: 'Archive' }).click();
     await expect(archived).toBeVisible();
-    await expect(cards).toHaveText([/Paused while archived$/, /Paused while archived$/]);
+    await expect(cards).toHaveText([/Paused$/, /Paused$/]);
     await toast(page, 'Item archived.').getByRole('button', { name: 'Undo' }).click();
     await expect(archived).toBeHidden();
-    await expect(cards).toHaveText([/New, not practised yet$/, /New, not practised yet$/]);
+    await expect(cards).toHaveText([/New$/, /New$/]);
     await page.getByRole('button', { name: 'Archive' }).click();
     await page.getByRole('button', { name: 'Restore' }).click();
     await expect(toast(page, 'Item restored.')).toBeVisible();
@@ -114,6 +116,6 @@ test.describe('more items than one page', () => {
     // After a reload, all of it comes from the server.
     await page.reload();
     await librarySearch(page).fill('serendipity');
-    await expect(libraryRows(page)).toHaveText([/^serendipity\s*Word or phrase\s*Master/]);
+    await expect(libraryRows(page)).toHaveText([/^Word or phrase\s*serendipity.*Master/]);
   });
 });

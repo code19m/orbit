@@ -1,8 +1,10 @@
 import { I18nProvider } from '@kobalte/core/i18n';
 import { NumberField } from '@kobalte/core/number-field';
+import type { JSX } from '@solidjs/web';
 import { createMemo, createSignal, flush, Show } from 'solid-js';
 import { Icon } from './Icon';
 import buttonStyles from './IconButton.module.css';
+import { LabelRow } from './LabelRow';
 import styles from './Stepper.module.css';
 
 /**
@@ -16,6 +18,8 @@ export type StepperFormat = Pick<
 
 export interface StepperProps {
   label: string;
+  /** Help beside the label: a `Hint`. */
+  hint?: JSX.Element | undefined;
   description?: string | undefined;
   value: number;
   min: number;
@@ -117,7 +121,9 @@ export function Stepper(props: StepperProps) {
         disabled={props.disabled ?? false}
       >
         <div class={styles.text}>
-          <NumberField.Label class={styles.label}>{props.label}</NumberField.Label>
+          <LabelRow hint={props.hint}>
+            <NumberField.Label class={styles.label}>{props.label}</NumberField.Label>
+          </LabelRow>
           <Show when={props.description}>
             <NumberField.Description class={styles.description}>
               {props.description}

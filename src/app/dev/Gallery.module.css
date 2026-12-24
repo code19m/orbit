@@ -22,7 +22,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
-  max-width: var(--width-reading);
+  max-width: var(--width-layout);
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-12);
 }

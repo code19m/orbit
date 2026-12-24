@@ -6,23 +6,36 @@ import {
   Button,
   Chip,
   ChipRow,
+  Columns,
   Disclosure,
   EmptyState,
+  Field,
+  Fields,
+  Hint,
   IconButton,
+  Kbd,
   ListEditor,
-  ListRowLink,
   Menu,
+  Panel,
   RouteLine,
+  Row,
+  Rows,
+  RowsSkeleton,
+  RowValue,
   SegmentedControl,
   Select,
   Sheet,
   ShimmerText,
   Skeleton,
+  Stat,
+  Stats,
   Stepper,
   Surface,
   Switch,
   showToast,
+  Tag,
   TextField,
+  Tile,
   ToastRegion,
 } from '~/ui';
 import styles from './Gallery.module.css';
@@ -70,7 +83,9 @@ export default function Gallery() {
 
         <section class={styles.section}>
           <h2 class={styles.h2}>Buttons</h2>
-          <Button block>Start · 16 cards</Button>
+          <Button block shortcut="S">
+            Start practice
+          </Button>
           <div class={styles.row}>
             <Button variant="secondary" size="medium" icon="message">
               Ask or change
@@ -113,7 +128,7 @@ export default function Gallery() {
           </ChipRow>
           <SegmentedControl
             label="New cards at once"
-            description="0 turns new cards off."
+            hint={<Hint about="New cards at once" text="0 turns new cards off." />}
             options={[
               { value: '0', label: '0' },
               { value: '5', label: '5' },
@@ -131,9 +146,10 @@ export default function Gallery() {
             value={accent()}
             onChange={setAccent}
           />
-          {/* Four options whose labels wrap on a narrow phone. */}
+          {/* Four options whose labels wrap on a narrow phone, and a line under them. */}
           <SegmentedControl
             label="Kind"
+            description="The AI drafts the card for this kind."
             options={[
               { value: 'auto', label: 'Let the AI decide' },
               { value: 'vocab', label: 'Word or phrase' },
@@ -145,7 +161,7 @@ export default function Gallery() {
           />
           <Select
             label="UK voice"
-            description="Voices come from this device."
+            hint={<Hint about="UK voice" text="Voices come from this device." />}
             options={[
               { value: 'samantha', label: 'Samantha' },
               { value: 'daniel', label: 'Daniel' },
@@ -156,7 +172,9 @@ export default function Gallery() {
           />
           <Stepper
             label="Recognize"
-            description="Cards you want to understand when you meet them."
+            hint={
+              <Hint about="Recognize" text="Cards you want to understand when you meet them." />
+            }
             value={target()}
             min={0.7}
             max={0.97}
@@ -240,15 +258,123 @@ export default function Gallery() {
         </section>
 
         <section class={styles.section}>
-          <h2 class={styles.h2}>Surfaces and states</h2>
+          <h2 class={styles.h2}>Panels and rows</h2>
+          <Panel
+            title="Practice"
+            mark={<Hint about="Practice" text="Due cards come first, then new ones." />}
+          >
+            <Stats>
+              <Stat label="Due" value={12} />
+              <Stat label="New" value="50+" />
+              <Stat label="Time" value={8} unit="min" />
+            </Stats>
+          </Panel>
+          <Panel
+            title="Inbox"
+            mark={<Tag tone="accent">2 ready</Tag>}
+            action={
+              <Button variant="ghost" size="small">
+                Open Inbox
+              </Button>
+            }
+            padding="none"
+          >
+            <Rows label="Rows">
+              <Row
+                href="#ready"
+                leading={<Tile icon="letters" tone="accent" />}
+                title="take for granted"
+                description="odatiy hol deb bilmoq"
+                values={
+                  <>
+                    <RowValue secondary>Master</RowValue>
+                    <RowValue>Due in 5 days</RowValue>
+                  </>
+                }
+              />
+              <Row
+                href="#writing"
+                leading={<Tile icon="sparkle" busy />}
+                title="What is backpressure?"
+                description={<ShimmerText live={false}>Writing the card</ShimmerText>}
+              />
+              <Row
+                leading={<Tile icon="alert" />}
+                title="Second conditional"
+                description="The AI could not write this card."
+                values={<RowValue>Due now</RowValue>}
+                footer={
+                  <Button size="small" variant="secondary" icon="refresh">
+                    Try again
+                  </Button>
+                }
+              />
+            </Rows>
+          </Panel>
           <Surface padding="none">
-            <ListRowLink href="#" icon="inbox" detail="6 drafts ready">
-              Inbox
-            </ListRowLink>
-            <ListRowLink href="#" icon="library" detail={<Badge count={3} label="3 new" />}>
-              Library
-            </ListRowLink>
+            <RowsSkeleton count={2} />
           </Surface>
+          <Surface>
+            <Fields>
+              <SegmentedControl
+                label="Voice"
+                options={[
+                  { value: 'us', label: 'US' },
+                  { value: 'uk', label: 'UK' },
+                ]}
+                value={accent()}
+                onChange={setAccent}
+              />
+              <Stepper
+                label="Master"
+                hint={<Hint about="Master" text="Cards you want to use or explain yourself." />}
+                value={target()}
+                min={0.7}
+                max={0.97}
+                step={0.01}
+                formatOptions={{ style: 'percent' }}
+                onChange={setTarget}
+              />
+              <Field
+                label="US voice"
+                hint={
+                  <Hint
+                    about="US voice"
+                    text="You can add a voice in the device's speech settings."
+                  />
+                }
+              >
+                None on this device
+              </Field>
+            </Fields>
+          </Surface>
+          <div class={styles.row}>
+            <Tag>Master</Tag>
+            <Tag icon="letters">Word or phrase</Tag>
+            <Tag tone="accent">Ready</Tag>
+            <Badge count={3} label="3 new" />
+            <Kbd>⌘K</Kbd>
+          </div>
+        </section>
+
+        {/* Side by side from 64 rem; the side column comes after the main one below that. */}
+        <section class={styles.section}>
+          <h2 class={styles.h2}>Columns</h2>
+          <Columns
+            aside={
+              <Panel title="Side column">
+                <p>Choices about the main column.</p>
+              </Panel>
+            }
+          >
+            <Panel title="Main column">
+              <p>What the screen is about.</p>
+            </Panel>
+          </Columns>
+        </section>
+
+        <section class={styles.section}>
+          <h2 class={styles.h2}>States</h2>
           <Surface>
             <div class={styles.loading}>
               <ShimmerText>Writing down what you said</ShimmerText>
@@ -263,14 +389,15 @@ export default function Gallery() {
           </Disclosure>
           <Surface>
             <EmptyState
-              title="Nothing is due."
+              icon="inbox"
+              title="Your Inbox is empty."
               action={
                 <Button variant="secondary" size="medium">
-                  Practise ahead
+                  Capture
                 </Button>
               }
             >
-              Practise ahead brings back the cards you are closest to forgetting.
+              Capture a word or a question, and its card appears here.
             </EmptyState>
           </Surface>
         </section>

@@ -6,8 +6,8 @@
 }
 
 .label {
-  font-size: var(--text-small);
-  font-weight: var(--weight-semibold);
+  font-size: var(--label-size, var(--text-small));
+  font-weight: var(--label-weight, var(--weight-semibold));
 }
 
 /* Drawn like a text field: white, 12 px corners, a hairline inset that turns navy on focus. */
@@ -76,4 +76,23 @@
 .description {
   font-size: var(--text-meta);
   color: var(--color-ink-2);
+}
+
+/* In a wide group of fields (Fields), the field stands at the end of the label's line. */
+@container (width >= 32rem) {
+  .root {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-6);
+  }
+
+  .field {
+    flex: 0 1 var(--width-half);
+  }
+
+  .description {
+    flex-basis: 100%;
+  }
 }

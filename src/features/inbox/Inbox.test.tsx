@@ -561,6 +561,22 @@ describe('Inbox item: approving', () => {
     expect(history.get()).toBe('/inbox');
   });
 
+  it('leaves the learner on the screen they opened while the approval was saved', async () => {
+    const { history, snapshot } = setup({ inbox: [ready('a'), ready('b')], path: '/inbox/a' });
+    const saving = deferred();
+    vi.mocked(approveItem).mockReturnValueOnce(saving.promise);
+
+    await userEvent.click(await approveButton());
+    history.set({ value: '/inbox' });
+    await screen.findByRole('list', { name: 'Inbox items' });
+    snapshot([ready('b')]);
+    saving.settle();
+    // Time to go to the next item, if it did.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(history.get()).toBe('/inbox');
+  });
+
   it('follows a new draft’s suggestions, and keeps the topics the learner typed', async () => {
     const { snapshot } = setup({ inbox: [ready('a')], path: '/inbox/a' });
     await userEvent.click(await screen.findByRole('radio', { name: 'Recognize' }));

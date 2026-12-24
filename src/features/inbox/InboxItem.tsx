@@ -6,6 +6,7 @@ import {
   flush,
   Loading,
   Match,
+  onCleanup,
   resolve,
   Show,
   Switch,
@@ -486,9 +487,17 @@ function ItemScreen(props: { id: string }) {
     editing() === null &&
     !changing();
 
-  /** Moves on once this item left the Inbox. Back then skips the item, which is gone. */
-  const leave = (before: readonly Item[], doneId: string) =>
-    navigate(nextPath(before, app.inbox(), doneId), { replace: true });
+  /**
+   * Moves on once this item left the Inbox. Back then skips the item, which is gone. A learner
+   * who opened another screen while the write ran stays there.
+   */
+  let onScreen = true;
+  onCleanup(() => {
+    onScreen = false;
+  });
+  const leave = (before: readonly Item[], doneId: string) => {
+    if (onScreen) navigate(nextPath(before, app.inbox(), doneId), { replace: true });
+  };
 
   const approve = async () => {
     const item = current();

@@ -1,4 +1,4 @@
-import { GAP, type LanguageCode } from '~/domain/content';
+import { GAP, type LanguageCode, LIST_LIMITS } from '~/domain/content';
 import { ITEM_KINDS, type ItemKind, LEVELS } from '~/domain/model';
 
 /**
@@ -129,6 +129,27 @@ const CONTENT: Record<ItemKind, (languages: readonly LanguageCode[]) => JsonSche
   question: () => question(),
 };
 
+/** What only a question has. `topics` are the names it may choose from; none, and it has none. */
+function questionOnly(topics: readonly string[]): Record<string, JsonSchema> {
+  const { suggestedTopics, split } = LIST_LIMITS;
+  return {
+    ...(topics.length > 0 && {
+      topics: array(
+        { type: 'string', enum: [...topics] },
+        suggestedTopics.min,
+        suggestedTopics.max,
+        'Only for a question: the topics from the list that clearly fit it.',
+      ),
+    }),
+    split: array(
+      string(),
+      split.min,
+      split.max,
+      'Only for a question that asks several things: one question per part.',
+    ),
+  };
+}
+
 /**
  * The draft: the kind, and the content for that kind under a property of the same name.
  * With a known kind only that content is offered; otherwise all three, and the model fills one.
@@ -136,23 +157,19 @@ const CONTENT: Record<ItemKind, (languages: readonly LanguageCode[]) => JsonSche
 export function proposalJsonSchema(
   kind: ItemKind | null,
   languages: readonly LanguageCode[],
+  topics: readonly string[] = [],
 ): JsonSchema {
   const kinds = kind ? [kind] : [...ITEM_KINDS];
   const contents = Object.fromEntries(kinds.map((option) => [option, CONTENT[option](languages)]));
+  const extras = kinds.includes('question') ? questionOnly(topics) : {};
   return object(
     {
       kind: { type: 'string', enum: kinds },
       ...contents,
       level: { type: 'string', enum: [...LEVELS] },
-      topics: array(string(), 0, 3),
-      split: array(
-        string(),
-        0,
-        6,
-        'Only for a question that asks several things: one question per part.',
-      ),
+      ...extras,
     },
-    [...(kind ? [] : kinds), 'split'],
+    [...(kind ? [] : kinds), ...Object.keys(extras)],
   );
 }
 

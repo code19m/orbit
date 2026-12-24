@@ -23,6 +23,7 @@ import type { Proposal } from '~/domain/content';
 import { NEW_DRAFT } from '~/domain/draft';
 import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-session';
 import type { DevicePrefs } from '~/platform';
@@ -56,8 +57,9 @@ beforeAll(() => schedulers.ready());
 
 const STORE = {} as UserStore;
 const TOPICS: Topic[] = [
-  { id: 't-travel', name: 'Travel', createdAt: NOW },
-  { id: 't-work', name: 'Work', createdAt: NOW },
+  ENGLISH,
+  { id: 'list-travel', name: 'Travel' },
+  { id: 'list-work', name: 'Work' },
 ];
 const DAY = 24 * 60;
 
@@ -204,8 +206,6 @@ function setup(start: Start = {}) {
       practice: {
         due: () => [],
         fresh: () => [],
-        estimate: () => () => 30,
-        refreshEstimate: () => {},
         schedulers: () => schedulers,
       },
       signOut: async () => {},
@@ -503,9 +503,13 @@ describe('Library list', () => {
   it('filters by kind, level and topic, and keeps the filters in the address', async () => {
     const { history, unmount } = setup({
       items: [
-        approved('regard', 1, { topicIds: ['t-work'] }),
-        approved('put off', 2, { level: 'recognize', topicIds: ['t-work'] }),
-        approved('conditional', 3, { kind: 'grammar', content: GRAMMAR, topicIds: ['t-travel'] }),
+        approved('regard', 1, { topicIds: [ENGLISH.id] }),
+        approved('put off', 2, { level: 'recognize', topicIds: [ENGLISH.id] }),
+        approved('stateless', 3, {
+          kind: 'question',
+          content: QUESTION,
+          topicIds: ['list-work'],
+        }),
       ],
     });
     await list();
@@ -516,11 +520,11 @@ describe('Library list', () => {
     expect(await rowTitles()).toEqual(['put off']);
     await userEvent.click(chip('All levels'));
     await userEvent.click(chip('All kinds'));
-    await userEvent.click(chip('Travel'));
-    expect(await rowTitles()).toEqual(['Third conditional']);
-    expect(pressed('Travel')).toBe('true');
+    await userEvent.click(chip('Work'));
+    expect(await rowTitles()).toEqual([QUESTION.question]);
+    expect(pressed('Work')).toBe('true');
     expect(pressed('All topics')).toBe('false');
-    expect(history.get()).toBe('/library?topic=t-travel');
+    expect(history.get()).toBe('/library?topic=list-work');
 
     // A reload reads them from the address.
     unmount();
@@ -535,6 +539,22 @@ describe('Library list', () => {
     expect(await rowTitles()).toEqual(['regard']);
     expect(pressed('All kinds')).toBe('true');
     expect(pressed('All topics')).toBe('true');
+  });
+
+  it('has no topic filter while English is the only topic', async () => {
+    setup({
+      path: '/library?topic=english',
+      items: [
+        approved('regard'),
+        approved('stateless', 1, { kind: 'question', content: QUESTION }),
+      ],
+      topics: [ENGLISH],
+    });
+
+    // Nothing on screen could take the filter off again, so it does not count.
+    expect(await rowTitles()).toEqual(['regard', QUESTION.question]);
+    expect(screen.queryByRole('group', { name: 'Topic' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeTruthy();
   });
 
   it('shows archived items only with the Archived filter, discarded ones too', async () => {
@@ -868,15 +888,18 @@ describe('Library list: Filters, and an empty Library', () => {
   it('opens the filters the address chooses while the topics still load', async () => {
     const topics = deferred();
     setup({
-      path: '/library?topic=t-work',
-      items: [approved('regard', 0, { topicIds: ['t-work'] }), approved('put off', 1)],
+      path: '/library?topic=english',
+      items: [
+        approved('regard', 0, { topicIds: [ENGLISH.id] }),
+        approved('stateless', 1, { kind: 'question', content: QUESTION }),
+      ],
       topicsReady: topics.promise,
     });
     topics.settle();
 
     expect(await rowTitles()).toEqual(['regard']);
     expect(filtersOpen()).toBe(true);
-    expect(pressed('Work')).toBe('true');
+    expect(pressed('English')).toBe('true');
   });
 
   it('opens the filters in the same update as the address that chooses one', async () => {
@@ -1001,7 +1024,7 @@ describe('Library item: Archive and Restore toasts', () => {
 describe('Library item', () => {
   const regard = () =>
     approved('regard', 0, {
-      topicIds: ['t-work'],
+      topicIds: [ENGLISH.id],
       content: { ...VOCAB, term: 'regard' },
     });
   const regardCards = [
@@ -1010,24 +1033,14 @@ describe('Library item', () => {
   ];
   const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
-  const CAFE: Topic = { id: 't-cafe', name: 'Café talk', createdAt: NOW };
-  /** Opens the sheet again: the new topic is picked, and saving creates no topic again. */
-  const saveTopicsAgain = async (topicIds: string[], known: Topic[]) => {
-    await userEvent.click(button('Change topics'));
+  /** A study question: the one kind with topics to choose. */
+  const stateless = (topicIds: string[]) =>
+    approved('stateless', 0, { kind: 'question', content: QUESTION, topicIds });
+  /** Opens the topics of the question on screen. */
+  const openTopics = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
     const sheet = await screen.findByRole('dialog', { name: 'Topics' });
-    const cafe = within(sheet).getByRole('button', { name: 'Café talk' });
-    expect(cafe.getAttribute('aria-pressed')).toBe('true');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
-      STORE,
-      'regard',
-      topicIds,
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-      { names: [], known },
-    );
+    return (name: string) => within(sheet).getByRole('button', { name }) as HTMLButtonElement;
   };
 
   it('shows the card, each card’s state in words, its level and its topics', async () => {
@@ -1042,7 +1055,9 @@ describe('Library item', () => {
       'Meaning to wordLearning',
     ]);
     expect(radio('Master').checked).toBe(true);
-    expect(screen.getByText('Work')).toBeTruthy();
+    // A word is always English, so its topic cannot be changed.
+    expect(screen.getByText('English')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Change topics' })).toBeNull();
     // The card view as in the Inbox, with its pronunciation.
     expect(screen.getByRole('list', { name: 'Pronunciation' })).toBeTruthy();
   });
@@ -1098,146 +1113,70 @@ describe('Library item', () => {
     expect(vi.mocked(changeLevel)).toHaveBeenCalledTimes(1);
   });
 
-  it('changes topics in a sheet, with a new topic created on save', async () => {
+  it('shows a word as English even when it is stored with other topics', async () => {
+    setup({ path: '/library/regard', items: [{ ...regard(), topicIds: ['list-work'] }] });
+
+    expect(await screen.findByText('English')).toBeTruthy();
+    expect(screen.queryByText('Work')).toBeNull();
+  });
+
+  it('changes the topics of a question in a sheet, to topics on the list', async () => {
     const { reportTopics } = setup({
-      path: '/library/regard',
-      items: [regard()],
-      cards: regardCards,
+      path: '/library/stateless',
+      items: [stateless(['list-work'])],
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    const topic = await openTopics();
     // The sheet opens on the first topic.
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
-    );
-    expect(within(sheet).getByRole('button', { name: 'Work' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Work' }));
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Travel' }));
-    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
-    // "é" as "e" plus a combining accent, as voice input may bring it.
-    await userEvent.type(field, '  Café   talk {Enter}');
-    // A name the learner already has picks that topic, whatever its case or Unicode form.
-    await userEvent.type(field, 'CAFÉ TALK{Enter}');
-    await userEvent.type(field, 'work{Enter}');
-    expect(within(sheet).getAllByRole('button', { name: 'Café talk' })).toHaveLength(1);
+    await vi.waitFor(() => expect(document.activeElement).toBe(topic('English')));
+    expect(topic('Work').getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(topic('Work'));
+    await userEvent.click(topic('Travel'));
 
     vi.mocked(setTopics).mockRejectedValueOnce(new Error('offline'));
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await userEvent.click(topic('Save'));
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Topics' })).toBeTruthy();
 
-    const saved = [
-      STORE,
-      'regard',
-      ['t-travel', 't-work'],
-      DEFAULT_SETTINGS.retention,
-      schedulers,
-      NOW,
-      { names: ['Café talk'], known: TOPICS },
-    ];
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(...saved);
-    // Shown at once, before the listener reports it.
-    expect(screen.getByText('Travel, Work, Café talk')).toBeTruthy();
-
-    // Until the topics listener reports the new topic, the sheet would not know it, and a
-    // second save could create it again: Change topics waits, and keeps focus. The item's
-    // listener reporting it is not enough.
-    const changeTopics = button('Change topics');
-    expect(changeTopics.getAttribute('aria-busy')).toBe('true');
-    expect(changeTopics.disabled).toBe(false);
-    await userEvent.click(changeTopics);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    change({ items: [{ ...regard(), topicIds: ['t-travel', 't-work', 't-cafe'] }] });
-    expect(button('Change topics').getAttribute('aria-busy')).toBe('true');
-
-    reportTopics([...TOPICS, CAFE]);
-    await vi.waitFor(() => expect(button('Change topics').getAttribute('aria-busy')).toBeNull());
-    // Deleted on another device after that, the topic does not make the button wait again.
-    reportTopics(TOPICS);
-    expect(button('Change topics').getAttribute('aria-busy')).toBeNull();
-
-    reportTopics([...TOPICS, CAFE]);
-    await saveTopicsAgain(['t-travel', 't-work', 't-cafe'], [...TOPICS, CAFE]);
-  });
-
-  it('lets Change topics go when the listeners report a new topic before the save ends', async () => {
-    const { reportTopics } = setup({
-      path: '/library/regard',
-      items: [regard()],
-      cards: regardCards,
-    });
-    vi.mocked(setTopics).mockImplementationOnce(async () => {
-      change({ items: [{ ...regard(), topicIds: ['t-work', 't-cafe'] }] });
-      reportTopics([...TOPICS, CAFE]);
-    });
-    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
-    );
-    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
-    await userEvent.type(field, 'Café talk{Enter}');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await userEvent.click(topic('Save'));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(vi.mocked(setTopics)).toHaveBeenLastCalledWith(
       STORE,
-      'regard',
-      ['t-work'],
+      'stateless',
+      ['list-travel'],
       DEFAULT_SETTINGS.retention,
       schedulers,
       NOW,
-      { names: ['Café talk'], known: TOPICS },
     );
+    // Shown at once, before the listener reports it.
+    expect(screen.getByText('Travel')).toBeTruthy();
 
-    expect(button('Change topics').getAttribute('aria-busy')).toBeNull();
-    await saveTopicsAgain(['t-work', 't-cafe'], [...TOPICS, CAFE]);
+    // A topic deleted on another device is neither shown nor saved again.
+    change({ items: [stateless(['list-travel'])] });
+    reportTopics(TOPICS.filter(({ id }) => id !== 'list-travel'));
+    expect(screen.getByText('No topics yet.')).toBeTruthy();
+    const again = await openTopics();
+    await userEvent.click(again('English'));
+    await userEvent.click(again('Save'));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(vi.mocked(setTopics).mock.lastCall?.[2]).toEqual([ENGLISH.id]);
   });
 
-  it('allows up to 10 topics', async () => {
-    setup({ path: '/library/regard', items: [regard()], cards: regardCards });
-    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Travel' })),
-    );
-    const field = within(sheet).getByRole('textbox', { name: 'New topic' });
-    for (let n = 1; n <= 9; n++) await userEvent.type(field, `Topic ${n}{Enter}`);
-
-    expect(within(sheet).getByText('An item can have up to 10 topics.')).toBeTruthy();
-    // Enter adds nothing more.
-    await userEvent.type(field, 'Topic 10{Enter}');
-    expect(within(sheet).queryByRole('button', { name: 'Topic 10' })).toBeNull();
-    expect(
-      (within(sheet).getByRole('button', { name: 'Travel' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (within(sheet).getByRole('button', { name: 'Add topic' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-  });
-
-  it('opens the sheet on the first topic that can be pressed when the item is full', async () => {
-    const own = Array.from({ length: 10 }, (_, n) => ({
-      id: `t${n}`,
-      name: `Topic ${n}`,
-      createdAt: NOW,
-    }));
+  it('allows up to 10 topics, and opens on the first one that can be pressed', async () => {
+    const own = Array.from({ length: 10 }, (_, n) => ({ id: `list-${n}`, name: `Topic ${n}` }));
     setup({
-      path: '/library/regard',
+      path: '/library/stateless',
       topics: [...TOPICS, ...own],
-      items: [{ ...regard(), topicIds: own.map((topic) => topic.id) }],
+      items: [stateless(own.map((topic) => topic.id))],
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Change topics' }));
-    const sheet = await screen.findByRole('dialog', { name: 'Topics' });
+    const topic = await openTopics();
 
-    const travel = within(sheet).getByRole('button', { name: 'Travel' }) as HTMLButtonElement;
-    expect(travel.disabled).toBe(true);
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Topic 0' })),
-    );
+    expect(screen.getByText('An item can have up to 10 topics.')).toBeTruthy();
+    expect(topic('Travel').disabled).toBe(true);
+    await vi.waitFor(() => expect(document.activeElement).toBe(topic('Topic 0')));
+
+    await userEvent.click(topic('Topic 0'));
+    expect(topic('Travel').disabled).toBe(false);
+    expect(screen.queryByText('An item can have up to 10 topics.')).toBeNull();
   });
 
   it('archives with Undo, and shows the item as archived at once', async () => {
@@ -1306,8 +1245,8 @@ describe('Library item', () => {
   });
 
   it('reads offline, and changes wait for a connection', async () => {
-    const { goOffline } = setup({ path: '/library/regard', items: [regard()], cards: regardCards });
-    await screen.findByRole('heading', { name: 'regard' });
+    const { goOffline } = setup({ path: '/library/stateless', items: [stateless([])] });
+    await screen.findByRole('heading', { name: QUESTION.question });
     goOffline();
 
     expect(button('Archive').disabled).toBe(true);

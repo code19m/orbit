@@ -3,7 +3,7 @@
 This document explains **how Orbit teaches and why**. Every rule here comes from memory research or from a deliberate product choice; both are named. Code that schedules, selects exercises or grades answers must follow this document. If the code and this document disagree, fix one of them in the same pull request.
 
 - Status: accepted for v1
-- Related: [PRODUCT.md](../PRODUCT.md), [architecture.md](architecture.md), [ADR 0006](decisions/0006-fsrs-two-button-grading.md), [ADR 0007](decisions/0007-items-cards-levels.md)
+- Related: [PRODUCT.md](../PRODUCT.md), [architecture.md](architecture.md), [ADR 0006](decisions/0006-fsrs-two-button-grading.md), [ADR 0007](decisions/0007-items-cards-levels.md), [ADR 0018](decisions/0018-practice-without-a-length.md)
 
 ## 1. The loop
 
@@ -35,6 +35,8 @@ An **item** is one thing the learner wants to remember. Its **kind** decides wha
 | `question` | *Why is a model API considered stateless?* | A 1–2 sentence summary answer, 3–6 key points, an optional example (code allowed), and, if the question asks several things, a proposal to split it |
 
 The kind is detected by the AI on the first draft. The learner can change it in the Inbox, and changing it drafts the card again.
+
+**The kind decides the topic too.** Words and grammar rules all have one topic, *English*. A question gets topics from the learner's own list, and the AI can only suggest from that list ([ADR 0019](decisions/0019-topics-from-one-list.md)).
 
 ## 3. One card, one fact
 
@@ -73,7 +75,7 @@ So only items the learner wants to *use* pay the cost of the second direction.
 
 **Why desired retention.** It is the probability of recall at which FSRS schedules the next review. A higher target means shorter intervals, more reviews and stronger memory. Mapping levels to retention makes "priority" a real scheduling input, not a label. The learner can change both defaults in Settings.
 
-**When a target changes.** Each review uses the Settings target for the level the item had when the session started. So a new target in Settings, or a new level for an item, applies to every card of that level **from the card's next review**: the interval after that review follows the new target. Due dates do not move at once; moving them all together could bring many reviews on one day. Each card stores the target its last review used.
+**When a target changes.** Each review uses the Settings target for the level the item had when the session read the card. So a new target in Settings, or a new level for an item, applies to every card of that level **from the card's next review**: the interval after that review follows the new target. Due dates do not move at once; moving them all together could bring many reviews on one day. Each card stores the target its last review used.
 
 ## 5. How scheduling works (FSRS)
 
@@ -90,6 +92,17 @@ Orbit uses FSRS (the Free Spaced Repetition Scheduler; Ye et al., 2022) through 
 - A failed review lowers S, and the card returns soon through short relearning steps.
 
 **Late reviews are fine.** FSRS models them correctly: remembering after a long gap raises S *more*. Missing days creates no debt and breaks nothing. This is what makes the no-pressure principle safe.
+
+**Early reviews are fine too.** FSRS counts the time that really passed since the last review, not the time it had planned. The sooner a card comes back, the less a success raises S, and a success never lowers it. For example, a Master card with an interval of about 22 days, remembered:
+
+| When | Next interval |
+|---|---|
+| Again at once | about 22 days: nothing gained, nothing lost |
+| After 2 days | about 36 days |
+| After 11 days | about 52 days |
+| After 22 days, on time | about 66 days |
+
+So extra practice cannot confuse the schedule. It costs time and gains less, which is why cards that are due always come first (§7). This is what makes practice without a limit safe.
 
 v1 uses the default FSRS parameters. Personal parameter optimisation from the review log is a later improvement; the review log is stored from day one so it remains possible.
 
@@ -115,33 +128,39 @@ Some exercises grade themselves:
 
 **A grade builds on the schedule the session read.** It is stored only while the card's last review is still the one the session saw. If the card was practised on another device in the meantime, that review stands: this grade is not stored, the card is skipped with a short notice, and the summary does not count it. A grade saved again after a lost answer is stored once, with the rating it was stored with first.
 
-## 7. Sessions
+## 7. Practice
 
-**One tap starts a session.** There is no daily quota and no setup screen. The only choice on Home is the topic: all topics (the default) or one. Before it starts, Home shows the session's size, for example *16 cards · about 10 min*. A finished session offers **Practise more**, which builds the next session from what is left. Cards practised in this sitting and their siblings are left out.
+**One button, at any time, for as long as the learner likes** ([ADR 0018](decisions/0018-practice-without-a-length.md)). One tap on Today starts a session, and it goes on until the learner stops. There is no length, no daily quota and no setup screen. The only choice is the topic: all topics (the default) or one.
 
-Two settings shape every session. Most learners never change them.
+Both short and long sessions are safe. The most urgent cards come first, so stopping early never skips them. A card practised before it is due only gains less (§5), so going on does no harm.
+
+One setting shapes practice. Most learners never change it.
 
 | Setting | Options | Default |
 |---|---|---|
-| Session length | 5 · 10 · 20 min | 10 min |
-| New cards per session | 0 · 5 · 10 · 20 | 10 |
+| New cards at once | 0 · 5 · 10 · 20 | 10 |
 
-### Building a session (deterministic, unit-tested)
+### Which card comes next (deterministic, unit-tested)
 
-1. **Candidates:** cards that are due (`due ≤ now`), not suspended and match the topic filter.
-2. **Order:** lowest current retrievability first, so the cards closest to being forgotten come first. Ties go to the earliest due date. Stopping early therefore never skips the most urgent cards.
-3. **Siblings:** at most one card per sibling group per session (see §3). Deferred cards are not rescheduled.
-4. **Fill by time:** add due cards while the sum of estimated durations fits the session length.
-   - Stop at the first card that does not fit, so a shorter, less urgent card never replaces a more urgent one. The first card is always added.
-   - Estimate per card = the median time of that exercise type in the learner's last 200 reviews, once there are at least 10 of that type.
-   - Defaults before enough history exists: recognize 8 s, recall 12 s, fill the gap 20 s, use it 60 s, apply 25 s, answer 30 s.
-5. **New cards** (approved, never practised) fill the time that is left, in approval order, up to the per-session limit.
-   - Due cards always come first. When many cards are due, new cards wait, so reviews never pile up.
-   - A new card's estimate is doubled to cover its learning steps.
-6. **Interleave:** reorder so neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the urgency order is kept. A card passed over twice is taken next, so no card drifts far from its place. Mixing types helps learning (Rohrer & Taylor, 2007).
-7. **Relearning inside a session:** a card graded *Forgot* comes back after at least three other cards, following FSRS short-term steps.
-8. **When time runs out:** the current card finishes, then the summary appears. The learner can also stop at any card. Nothing is lost; unfinished cards stay due.
-9. **Nothing to practise in the filter** (no due and no new cards): Orbit offers **Practise ahead**, which reviews the not-yet-due cards with the lowest retrievability. Early reviews are recorded normally; they raise stability less.
+Suspended cards and cards outside the chosen topic are left out. The others come in this order:
+
+1. **Due:** cards whose review time or next learning step has come, lowest current retrievability first, so the cards closest to being forgotten come first. Ties go to the earliest due date.
+2. **New:** cards never practised, in approval order, while fewer than *New cards at once* are being learned. A card is being learned from its place in the queue until it has passed its first learning steps.
+   - New cards are paced, not limited. A new card comes back after 10 minutes and again within days, and many of them at once push each other out. So the next ones wait until these are known.
+   - Due cards come before them, so reviews that wait are done before new cards add to them.
+3. **Ahead:** cards that are not due yet: the 100 that are due soonest, lowest current retrievability first, then the next 100, and so on.
+4. **More new cards**, over the limit, when no other card is left.
+5. **Early steps:** cards that wait for their next learning step, when nothing else is left.
+
+With *New cards at once* at 0, no new card comes at all.
+
+These rules hold in every session:
+
+- **A card comes once.** It comes back only during its learning steps: when the next step is due, or after *Forgot*. Repeating a card that was just remembered gains nothing (§5).
+- **Siblings:** at most one card of a sibling group (§3). The others are not rescheduled.
+- **Interleave:** neighbouring cards differ in topic or kind where possible, looking at most three places ahead so the order above is kept. A card passed over twice is taken next, so no card drifts far from its place. Mixing types helps learning (Rohrer & Taylor, 2007).
+- **Forgot:** the card comes back after at least three other cards, following FSRS short-term steps.
+- **The end:** the learner stops at any card, or every card was shown. Then the summary appears. Nothing is lost: a card that was not graded stays as it was.
 
 ## 8. Exercises grow with memory strength
 
@@ -177,7 +196,8 @@ The exercise for a card depends on its current stability S:
 |---|---|
 | Streaks, quotas, reminders, "you missed N days" | Conflict with principle 4 (respect autonomy). Habit is the learner's responsibility. |
 | *Hard* and *Easy* grades | See §6. |
-| Choosing time and new items before each session | A choice before every session is friction. Cards are ordered by urgency, so any length is safe, and Settings covers the rare need to change it. |
+| A session length, or a separate mode for extra practice | Any length is safe (§5, §7), so the learner stops when they want to. A length only adds a second button to go on. |
+| Choosing new cards before each session | A choice before every session is friction. New cards are paced (§7), and Settings covers the rare need to change that. |
 | Separate decks | One mixed queue helps learning (interleaving). Topics filter sessions when the learner wants focus. |
 | A hands-free listening mode | Listening is exposure, not retrieval, and it cannot be graded safely. Practice time is better spent on recall. |
 | Pronunciation scoring | A transcript cannot judge pronunciation. Scoring it needs phoneme-level analysis that Orbit does not have. |

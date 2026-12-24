@@ -8,6 +8,7 @@ import { exerciseFor } from '~/domain/exercise';
 import type { ItemKind, Level, Rating, Template } from '~/domain/model';
 import { createSchedulers, type Schedule } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { ENGLISH, listedTopicId, topicIdsFor } from '~/domain/topics';
 
 /**
  * The Auth and Firestore emulators, reached over their REST APIs as the project owner
@@ -187,15 +188,23 @@ export interface Approved {
   kind?: ItemKind;
   /** The level chosen at approval; without it the fake AI's suggestion. */
   level?: Level;
-  /** Topics by name. A name is one topic of the learner's, made with the first item that has it. */
+  /**
+   * Topics by name, for a question; words and grammar are always English. A name is one topic
+   * of the learner's list, added with the first item that has it.
+   */
   topics?: readonly string[];
+  /**
+   * In place of `topics`: a topic by name, stored as versions before the topic list did for
+   * items of any kind (ADR 0019).
+   */
+  oldTopic?: string;
 }
 
 /**
  * Stores items as if each had been captured, drafted by the fake AI and approved in the Inbox
- * ten minutes ago, oldest first and a second apart: each item with its new topics and its
- * cards, as `approveItem` in src/data/items.ts writes them, in one commit. Returns the item
- * ids, in the same order.
+ * ten minutes ago, oldest first and a second apart: each item with its topics and its cards,
+ * as `approveItem` in src/data/items.ts writes them, in one commit. Returns the item ids, in
+ * the same order.
  */
 export async function storeApproved(
   learner: Learner,
@@ -209,6 +218,18 @@ export async function storeApproved(
   const writes: unknown[] = [];
   const ids: string[] = [];
   const first = Date.now() - 10 * 60_000 - items.length * 1000;
+  const topicId = (name: string, newTopicId: () => string, createdAt: Date) => {
+    const known = topics.get(name);
+    if (known !== undefined) return known;
+    const id = newTopicId();
+    topics.set(name, id);
+    writes.push(create(`${user}/topics/${id}`, { name, createdAt }));
+    return id;
+  };
+  // English is stored once the app has moved the old topics.
+  if (items.every((item) => item.oldTopic === undefined)) {
+    topicId(ENGLISH.name, () => ENGLISH.id, new Date(first));
+  }
 
   for (const [index, wanted] of items.entries()) {
     const id = newId();
@@ -221,14 +242,13 @@ export async function storeApproved(
       topics: [],
     });
     const level = wanted.level ?? proposal.level;
-    const topicIds = (wanted.topics ?? []).map((name) => {
-      const known = topics.get(name);
-      if (known !== undefined) return known;
-      const topicId = newId();
-      topics.set(name, topicId);
-      writes.push(create(`${user}/topics/${topicId}`, { name, createdAt: at }));
-      return topicId;
-    });
+    const chosen = (wanted.topics ?? []).map((name) =>
+      topicId(name, () => listedTopicId(newId()), at),
+    );
+    const topicIds =
+      wanted.oldTopic === undefined
+        ? topicIdsFor(proposal.kind, chosen)
+        : [topicId(wanted.oldTopic, newId, at)];
     const provenance = { model: FAKE_MODEL, promptVersion: PROMPT_VERSION };
     writes.push(
       create(`${user}/items/${id}`, {

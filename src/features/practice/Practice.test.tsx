@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemo, createSignal, flush, Loading } from 'solid-js';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiClient } from '~/ai/client';
-import { cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
+import { type CardsPage, cardsAhead, newCardsAfter, newCardsStream } from '~/data/cards';
 import { readItems } from '~/data/items';
 import {
   CardUnavailableError,
@@ -51,6 +51,7 @@ beforeAll(() => schedulers.ready());
 const STORE = {} as UserStore;
 const MEANING = 'Very careful about every small detail.';
 const NOT_STARTED = 'Could not start the session.';
+const DONE = { name: 'Session done.' };
 const RECOGNIZE = 'What does it mean in this sentence?';
 /** Firestore could not reach its server: offline, or not reconnected yet. */
 const unavailable = Object.assign(new Error('Failed to get documents from server.'), {
@@ -63,7 +64,10 @@ interface CardChange {
   template?: Template;
   stability?: number;
   due?: Date;
+  /** Never practised. */
   fresh?: boolean;
+  /** Practised once and in its first learning steps. */
+  learning?: boolean;
   topicIds?: string[];
   siblingKey?: string;
 }
@@ -88,9 +92,16 @@ function practiceCard(id: string, change: CardChange = {}): Card {
     template,
     kind: KIND_OF[template],
     siblingKey: change.siblingKey ?? id,
-    fsrs: { ...base.fsrs, stability: change.stability ?? base.fsrs.stability },
+    fsrs: {
+      ...base.fsrs,
+      stability: change.stability ?? base.fsrs.stability,
+      ...(change.learning && { state: 1 as const, scheduleStatus: 'learning' as const }),
+    },
   };
 }
+
+/** A page of cards, and how the page behind it is read when there is one. */
+const pageOf = (cards: Card[], next?: CardsPage['next']): CardsPage => ({ cards, next });
 
 /** A word whose example sentences do not use it, so it shows only once. */
 const word = (term: string): KindContent => ({ kind: 'vocab', content: { ...VOCAB, term } });
@@ -105,30 +116,30 @@ interface Start {
   /** The session waits for this, as it waits for the scheduler to load. */
   loading?: Promise<void>;
   online?: boolean;
-  /** Seconds a card takes. */
-  estimate?: number;
-  /** How far the device's time is past Today's clock, which moves on each minute. */
-  sinceTick?: number;
 }
 
 function setup(start: Start = {}) {
-  const [due, setDue] = createSignal(start.due ?? []);
-  const [fresh] = createSignal(start.fresh ?? []);
+  const [dueCards, setDue] = createSignal(start.due ?? []);
+  const [newDay, setNewDay] = createSignal<Promise<Card[]>>();
+  const [fresh, setFresh] = createSignal(start.fresh ?? []);
   const [online, setOnline] = createSignal(start.online ?? true);
-  // Today's clock does not tick in these tests; the device's time moves with `wait`.
-  let time = NOW.getTime() + (start.sinceTick ?? 0);
+  // The device's time moves with `wait`.
+  let time = NOW.getTime();
   const items = new Map((start.items ?? []).map((entry) => [entry.id, entry]));
   vi.mocked(readItems).mockImplementation(async (_store, ids) =>
     ids.flatMap((id) => items.get(id) ?? []),
   );
-  // As in the app, a graded card leaves the due list: its next review is later.
+  // As in the app, a graded card leaves the list of new cards, and the due list has it only
+  // while its next review or learning step is today.
   vi.mocked(recordReview).mockImplementation(async (_store, review, scheduler, now) => {
-    setDue((cards) => cards.filter((entry) => entry.id !== review.card.id));
     const { schedule } = scheduler.review(review.card.fsrs, review.card.id, review.rating, now);
+    const stored = { ...review.card, fsrs: schedule, rotation: review.card.rotation + 1 };
+    const others = (cards: Card[]) => cards.filter((entry) => entry.id !== stored.id);
+    setFresh(others);
+    setDue((cards) => [...others(cards), ...(schedule.dueAt <= minutes(12 * 60) ? [stored] : [])]);
     return { rating: review.rating, schedule };
   });
   const checkSentence = vi.fn<AiClient['checkSentence']>();
-  const refreshEstimate = vi.fn();
   const settings = vi.fn(() => start.settings ?? DEFAULT_SETTINGS);
   const history = memoryHistory(start.path ?? '/practice');
   const Router = createRouter({
@@ -143,6 +154,7 @@ function setup(start: Start = {}) {
       await start.loading;
       return schedulers;
     });
+    const due = createMemo(() => newDay() ?? dueCards());
     const app: AppServices = {
       account: () => ({ uid: 'u1', name: 'Kim', email: null, photoUrl: null }),
       store: STORE,
@@ -155,13 +167,7 @@ function setup(start: Start = {}) {
       showTheme: () => {},
       topics: () => [],
       inbox: () => [],
-      practice: {
-        due,
-        fresh,
-        estimate: () => () => start.estimate ?? 30,
-        refreshEstimate,
-        schedulers: loaded,
-      },
+      practice: { due, fresh, schedulers: loaded },
       signOut: async () => {},
     };
     return (
@@ -175,9 +181,10 @@ function setup(start: Start = {}) {
     history,
     setOnline,
     checkSentence,
-    refreshEstimate,
     settings,
     unmount,
+    /** Midnight passes: the due cards of the new day are read. */
+    startDay: (cards: Promise<Card[]>) => setNewDay(cards),
     /** Moves the device's time on. */
     wait: (ms: number) => {
       time += ms;
@@ -227,6 +234,8 @@ async function recognize(term: string, key: '1' | '2') {
 
 const grades = () =>
   vi.mocked(recordReview).mock.calls.map(([, review]) => [review.card.id, review.rating]);
+/** The ids of the items each read asked for. */
+const itemReads = () => vi.mocked(readItems).mock.calls.map(([, ids]) => ids);
 const reviewIds = () => vi.mocked(recordReview).mock.calls.map(([, review]) => review.reviewId);
 
 function deferred<T>() {
@@ -243,8 +252,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   let reviews = 0;
   vi.mocked(newReviewId).mockImplementation(() => `r${++reviews}`);
-  vi.mocked(cardsAhead).mockResolvedValue([]);
-  vi.mocked(newCardsAfter).mockResolvedValue([]);
+  vi.mocked(cardsAhead).mockResolvedValue(pageOf([]));
+  vi.mocked(newCardsAfter).mockResolvedValue(pageOf([]));
   vi.mocked(newCardsStream).mockReturnValue((next) => {
     next([]);
     return () => {};
@@ -260,7 +269,7 @@ describe('Practice: a session', () => {
   it('runs the session one card at a time, stores each grade, and ends with the summary', async () => {
     const a = practiceCard('a', { due: minutes(-50) });
     const b = practiceCard('b', { due: minutes(-40) });
-    const { history, refreshEstimate } = setup({
+    const { history } = setup({
       due: [a, b],
       items: [item('a', word('candid')), item('b', word('diligent'))],
     });
@@ -281,12 +290,10 @@ describe('Practice: a session', () => {
     await userEvent.click(button('Show answer'));
     await userEvent.click(await screen.findByRole('button', { name: 'Remembered' }));
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(shown('2 cards. You remembered 2.')).toBeTruthy();
     expect(shown('It took less than a minute.')).toBeTruthy();
     expect(shown('Forgot this time')).toBeNull();
-    // Both cards were practised: nothing is left for Practise more.
-    expect(screen.queryByRole('button', { name: 'Practise more' })).toBeNull();
 
     const reviews = vi.mocked(recordReview).mock.calls;
     expect(reviews[0]).toEqual([
@@ -304,7 +311,6 @@ describe('Practice: a session', () => {
       NOW,
     ]);
     expect(reviews[1]?.[1].sessionId).toBe(reviews[0]?.[1].sessionId);
-    expect(refreshEstimate).toHaveBeenCalledOnce();
 
     await userEvent.click(screen.getByRole('link', { name: 'Done' }));
     expect(history.get()).toBe('/');
@@ -324,7 +330,7 @@ describe('Practice: a session', () => {
       await recognize(term, '2');
     }
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(grades()).toEqual([
       ['a', Rating.Forgot],
       ['b', Rating.Remembered],
@@ -365,32 +371,77 @@ describe('Practice: a session', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Your answer' }), 'careful{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
 
-    expect(await route('Card 3 of 4')).toBeTruthy();
+    expect(await route('Card 3')).toBeTruthy();
     await cardReady(RECOGNIZE);
     expect(example()).toBe(examples[1]);
     press(' ');
     await findShown(MEANING);
     press('2');
     // Forgotten, the memory is weak again: recall comes before filling the gap.
-    expect(await route('Card 4 of 4')).toBeTruthy();
+    expect(await route('Card 4')).toBeTruthy();
     await cardReady('Which word or phrase has this meaning?');
   });
 
-  it('ends after the card in progress when the time is up, and offers the rest', async () => {
-    const { wait } = setup({
-      due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
-      items: [item('a', word('candid')), item('b', word('diligent'))],
-      settings: { ...DEFAULT_SETTINGS, session: { minutes: 5, newCards: 10 } },
+  it('goes on past the due cards, with new ones and then the cards closest to being forgotten', async () => {
+    const ahead = [
+      practiceCard('fresh-in-mind', { due: minutes(60 * 24), stability: 90 }),
+      practiceCard('fading', { due: minutes(60 * 48), stability: 2 }),
+    ];
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf(ahead));
+    setup({
+      due: [practiceCard('due')],
+      fresh: [practiceCard('new', { fresh: true })],
+      items: ['due', 'new', 'fading', 'fresh-in-mind'].map((id) => item(id, word(id))),
     });
 
-    await findShown('candid');
-    wait(5 * 60_000);
+    expect(await route('Card 1 of 1')).toBeTruthy();
+    await recognize('due', '2');
+    // No end any more: the line grows by one stop for each card.
+    expect(await route('Card 2')).toBeTruthy();
+    await recognize('new', '2');
+    expect(await route('Card 3')).toBeTruthy();
+    await recognize('fading', '2');
+    await recognize('fresh-in-mind', '2');
+
+    // Every card was shown once.
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(shown('4 cards. You remembered 4.')).toBeTruthy();
+    expect(grades().map(([id]) => id)).toEqual(['due', 'new', 'fading', 'fresh-in-mind']);
+  });
+
+  it('starts with cards that are not due yet when nothing else waits', async () => {
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    setup({ items: [item('x', word('candid'))] });
+
+    expect(await findShown('candid')).toBeTruthy();
+    expect(await route('Card 1')).toBeTruthy();
+    expect(cardsAhead).toHaveBeenCalledExactlyOnceWith(STORE, NOW, { topicId: undefined });
+  });
+
+  it('brings a new card back when its next learning step is due', async () => {
+    vi.mocked(cardsAhead).mockResolvedValue(
+      pageOf([practiceCard('x', { due: minutes(60) }), practiceCard('y', { due: minutes(90) })]),
+    );
+    const { wait } = setup({
+      fresh: [practiceCard('n', { fresh: true })],
+      items: [item('n', word('candid')), item('x', word('diligent')), item('y', word('frugal'))],
+    });
+
+    await recognize('candid', '2');
+    await findShown('diligent');
+    // The first step after Remembered is 10 minutes.
+    wait(10 * 60_000);
+    await recognize('diligent', '2');
+    await recognize('frugal', '2');
     await recognize('candid', '2');
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
-    expect(shown('1 card. You remembered 1.')).toBeTruthy();
-    expect(shown('It took 5 minutes.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(grades().map(([id]) => id)).toEqual(['n', 'x', 'y', 'n']);
+    // It builds on the schedule its first grade stored, and counts once.
+    const first = await vi.mocked(recordReview).mock.results[0]?.value;
+    expect(vi.mocked(recordReview).mock.calls[3]?.[1].card.fsrs).toEqual(first.schedule);
+    expect(shown('3 cards. You remembered 3.')).toBeTruthy();
+    expect(shown('It took 10 minutes.')).toBeTruthy();
   });
 });
 
@@ -414,7 +465,7 @@ describe('Practice: memory targets', () => {
     read.mockReturnValue({ ...settings, retention: { recognize: 0.8, master: 0.9 } });
     await recognize('frugal', '2');
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     const targets = vi
       .mocked(recordReview)
       .mock.calls.map(([, review, scheduler]) => [review.card.id, scheduler.retention]);
@@ -473,7 +524,7 @@ describe('Practice: exercises', () => {
     press(' ');
     expect(await screen.findByRole('heading', { name: 'meticulous' })).toBeTruthy();
     press('2');
-    await screen.findByRole('heading', { name: 'Session done.' });
+    await screen.findByRole('heading', DONE);
     expect(vi.mocked(recordReview).mock.calls[0]?.[1]).toMatchObject({
       rating: Rating.Remembered,
       exercise: 'recall',
@@ -506,7 +557,7 @@ describe('Practice: exercises', () => {
 
     await vi.waitFor(() => expect(button('Continue')).toBeTruthy());
     press('Enter');
-    await screen.findByRole('heading', { name: 'Session done.' });
+    await screen.findByRole('heading', DONE);
     expect(vi.mocked(recordReview).mock.calls[0]?.[1]).toMatchObject({
       rating: Rating.Remembered,
       exercise: 'fill-gap',
@@ -559,7 +610,7 @@ describe('Practice: exercises', () => {
     );
 
     await userEvent.click(button('Continue'));
-    await screen.findByRole('heading', { name: 'Session done.' });
+    await screen.findByRole('heading', DONE);
     expect(vi.mocked(recordReview).mock.calls[0]?.[1]).toMatchObject({
       rating: Rating.Remembered,
       exercise: 'use-it',
@@ -587,7 +638,7 @@ describe('Practice: exercises', () => {
     expect(await findShown('Correct.')).toBeTruthy();
     press('Enter');
 
-    await screen.findByRole('heading', { name: 'Session done.' });
+    await screen.findByRole('heading', DONE);
     expect(vi.mocked(recordReview).mock.calls[0]?.[1]).toMatchObject({
       rating: Rating.Remembered,
       exercise: 'fill-gap',
@@ -666,7 +717,7 @@ describe('Practice: saving and stopping', () => {
       schedule: practiceCard('a').fsrs,
     });
     press('1');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(shown('1 card. You remembered 1.')).toBeTruthy();
     expect(grades()).toEqual([
       ['a', Rating.Remembered],
@@ -699,7 +750,7 @@ describe('Practice: saving and stopping', () => {
     expect(shown(MEANING)).toBeTruthy();
     expect(readItems).toHaveBeenCalledOnce();
     press('2');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
   });
 
   it('does not report a grade that fails because the connection dropped', async () => {
@@ -755,7 +806,7 @@ describe('Practice: saving and stopping', () => {
     expect(checkSentence).not.toHaveBeenCalled();
   });
 
-  it('Stop and Escape end the session at once; Practise more goes on with the rest', async () => {
+  it('Stop ends the session at once; the cards that are left stay due', async () => {
     setup({
       due: ['a', 'b', 'c'].map((id, index) => practiceCard(id, { due: minutes(-50 + index * 10) })),
       items: [item('a', word('candid')), item('b', word('diligent')), item('c', word('frugal'))],
@@ -765,35 +816,36 @@ describe('Practice: saving and stopping', () => {
     await findShown('diligent');
     await userEvent.click(button('Stop'));
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(shown('1 card. You remembered 1.')).toBeTruthy();
     expect(recordReview).toHaveBeenCalledOnce();
+    // One way on: back to Today, where practice starts again whenever the learner wants.
+    expect(screen.getByRole('link', { name: 'Done' }).getAttribute('href')).toBe('/');
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
 
-    // The next session leaves out the card practised in this sitting.
-    await userEvent.click(button('Practise more'));
-    expect(await route('Card 1 of 2')).toBeTruthy();
-    expect(await findShown('diligent')).toBeTruthy();
+  it('Escape stops too, but in a layer above the screen it is that layer’s', async () => {
+    setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
+    await findShown('candid');
     await cardReady(RECOGNIZE);
 
-    // Escape in a layer above the screen is that layer's.
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
     document.body.append(dialog);
     press('Escape', dialog);
     dialog.remove();
     flush();
-    expect(screen.queryByRole('heading', { name: 'Session done.' })).toBeNull();
-    expect(shown('diligent')).toBeTruthy();
+    expect(screen.queryByRole('heading', DONE)).toBeNull();
+    expect(shown('candid')).toBeTruthy();
 
     press('Escape');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(shown('No cards were counted.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
-    expect(recordReview).toHaveBeenCalledOnce();
+    expect(recordReview).not.toHaveBeenCalled();
   });
 
   it('counts a grade that was saving when the learner stopped', async () => {
-    const { refreshEstimate } = setup({
+    setup({
       due: ['a', 'b', 'c'].map((id, index) => practiceCard(id, { due: minutes(-50 + index * 10) })),
       items: [item('a', word('candid')), item('b', word('diligent')), item('c', word('frugal'))],
     });
@@ -804,65 +856,27 @@ describe('Practice: saving and stopping', () => {
     vi.mocked(recordReview).mockReturnValueOnce(write.promise);
     await recognize('diligent', '2');
     press('Escape');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(shown('1 card. You remembered 1.')).toBeTruthy();
-    // Duration estimates are read again once, when the last grade is saved.
-    expect(refreshEstimate).not.toHaveBeenCalled();
 
     write.settle({ rating: Rating.Remembered, schedule: practiceCard('b').fsrs });
     expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
-    expect(refreshEstimate).toHaveBeenCalledOnce();
-    // The rest is still there for Practise more.
-    expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
   });
 
   it('says when a grade that was saving at the stop is not saved', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { refreshEstimate } = setup({
-      due: [practiceCard('a')],
-      items: [item('a', word('candid'))],
-    });
+    setup({ due: [practiceCard('a')], items: [item('a', word('candid'))] });
     const write = deferred<never>();
     vi.mocked(recordReview).mockReturnValueOnce(write.promise);
 
     await recognize('candid', '2');
     press('Escape');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     write.fail(new Error('unavailable'));
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     expect(shown('No cards were counted.')).toBeTruthy();
-    expect(refreshEstimate).not.toHaveBeenCalled();
-    // The card is due still, so Practise more offers it again.
-    await userEvent.click(await screen.findByRole('button', { name: 'Practise more' }));
-    expect(await findShown('candid')).toBeTruthy();
     consoleError.mockRestore();
-  });
-
-  it('keeps a grade that lands after Practise more out of the new session', async () => {
-    const { refreshEstimate } = setup({
-      due: ['a', 'b', 'c'].map((id, index) => practiceCard(id, { due: minutes(-50 + index * 10) })),
-      items: [item('a', word('candid')), item('b', word('diligent')), item('c', word('frugal'))],
-    });
-    const write = deferred<Awaited<ReturnType<typeof recordReview>>>();
-    vi.mocked(recordReview).mockReturnValueOnce(write.promise);
-
-    await recognize('candid', '2');
-    press('Escape');
-    await screen.findByRole('heading', { name: 'Session done.' });
-    await userEvent.click(button('Practise more'));
-    // The card whose grade is still saving is not practised again.
-    expect(await route('Card 1 of 2')).toBeTruthy();
-    await cardReady(RECOGNIZE);
-
-    write.settle({ rating: Rating.Remembered, schedule: practiceCard('a').fsrs });
-    await vi.waitFor(() => expect(refreshEstimate).toHaveBeenCalledOnce());
-    flush();
-    expect(await route('Card 1 of 2')).toBeTruthy();
-    expect(shown('diligent')).toBeTruthy();
-    await recognize('diligent', '2');
-    await recognize('frugal', '2');
-    expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
   });
 
   it.each([
@@ -909,7 +923,7 @@ describe('Practice: saving and stopping', () => {
     );
     press('Escape');
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(checkSentence.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 
@@ -922,11 +936,27 @@ describe('Practice: saving and stopping', () => {
     await cardReady('Fill the gap');
     await userEvent.type(screen.getByRole('textbox', { name: 'Your answer' }), 'meti{Escape}');
 
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
     expect(recordReview).not.toHaveBeenCalled();
   });
 
-  it('leaves out the siblings of the cards practised in this sitting', async () => {
+  it('skips no card for good when another device practised it before its next step', async () => {
+    // The card is in its learning steps, so the stale copy still looks due. It must not come
+    // again and again: every grade of it would be refused.
+    setup({
+      due: [practiceCard('a', { learning: true })],
+      items: [item('a', word('candid'))],
+    });
+    vi.mocked(recordReview).mockRejectedValue(new ReviewedElsewhereError());
+
+    await recognize('candid', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(recordReview).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Practice: which cards come', () => {
+  it('shows one card of a sibling group in a session', async () => {
     setup({
       due: [
         practiceCard('a', { siblingKey: 'g', due: minutes(-50) }),
@@ -936,18 +966,14 @@ describe('Practice: saving and stopping', () => {
       items: [item('a', word('candid')), item('b', word('diligent')), item('c', word('frugal'))],
     });
 
-    // One card of a sibling group per session.
     expect(await route('Card 1 of 2')).toBeTruthy();
     await recognize('candid', '2');
     await recognize('frugal', '2');
-
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
     // b is still due, but it is a's sibling.
-    expect(screen.queryByRole('button', { name: 'Practise more' })).toBeNull();
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(itemReads()).toEqual([['a', 'c']]);
   });
-});
 
-describe('Practice: building the session', () => {
   it('practises one topic, with its own new cards', async () => {
     vi.mocked(newCardsStream).mockReturnValue((next) => {
       next([practiceCard('n', { fresh: true, topicIds: ['t1'] })]);
@@ -960,80 +986,258 @@ describe('Practice: building the session', () => {
       items: ['a', 'b', 'm', 'n'].map((id) => item(id, word(`term ${id}`))),
     });
 
-    expect(await route('Card 1 of 2')).toBeTruthy();
+    expect(await route('Card 1 of 1')).toBeTruthy();
     expect(newCardsStream).toHaveBeenCalledWith(STORE, 't1');
-    expect(vi.mocked(readItems).mock.calls[0]?.[1]).toEqual(['a', 'n']);
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
+    expect(vi.mocked(cardsAhead).mock.calls[0]?.[2]).toMatchObject({ topicId: 't1' });
+    expect(itemReads()).toEqual([['a', 'n']]);
+  });
+
+  it('prepares the next cards while the learner practises, a few at a time', async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `c${String(index).padStart(2, '0')}`);
+    setup({
+      due: ids.map((id, index) => practiceCard(id, { due: minutes(-50 + index) })),
+      items: ids.map((id) => item(id, word(`term ${id}`))),
+    });
+
+    expect(await route('Card 1 of 12')).toBeTruthy();
+    expect(itemReads()).toEqual([ids.slice(0, 10)]);
+    for (const id of ids.slice(0, 5)) await recognize(`term ${id}`, '2');
+    expect(await route('Card 6 of 12')).toBeTruthy();
+    expect(itemReads()).toHaveLength(1);
+    // Four cards are left in the queue: the last two of the twelve are read now.
+    await recognize('term c05', '2');
+    await vi.waitFor(() => expect(itemReads()[1]).toEqual(ids.slice(10)));
+    for (const id of ids.slice(6)) await recognize(`term ${id}`, '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(shown('12 cards. You remembered 12.')).toBeTruthy();
+  });
+
+  it('keeps every card when grades are stored while the next ones are read', async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `c${String(index).padStart(2, '0')}`);
+    setup({
+      due: ids.map((id, index) => practiceCard(id, { due: minutes(-50 + index) })),
+      items: ids.map((id) => item(id, word(`term ${id}`))),
+    });
+    for (const id of ids.slice(0, 5)) await recognize(`term ${id}`, '2');
+
+    // The sixth grade starts the next read, and two more are stored before it answers.
+    const read = deferred<Item[]>();
+    vi.mocked(readItems).mockReturnValueOnce(read.promise);
+    await recognize('term c05', '2');
+    await vi.waitFor(() => expect(itemReads()[1]).toEqual(ids.slice(10)));
+    for (const id of ['c06', 'c07']) await recognize(`term ${id}`, '2');
+    read.settle(ids.slice(10).map((id) => item(id, word(`term ${id}`))));
+
+    for (const id of ids.slice(8)) await recognize(`term ${id}`, '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(grades().map(([id]) => id)).toEqual(ids);
+  });
+
+  it('goes on with the cards of the new day when midnight passes', async () => {
+    const { startDay } = setup({
+      due: [practiceCard('a')],
+      items: [item('a', word('candid')), item('b', word('diligent'))],
+    });
+    await findShown('candid');
+    const today = deferred<Card[]>();
+    startDay(today.promise);
+
+    await recognize('candid', '2');
+    // The session does not end before the new day's cards are known.
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    today.settle([practiceCard('b')]);
+    await recognize('diligent', '2');
+    expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
+  });
+
+  it('reads the cards that are not due yet a page at a time', async () => {
+    const page = ['a', 'b', 'c'].map((id, index) =>
+      practiceCard(id, { due: minutes(60 + index), stability: 3 + index }),
+    );
+    // Every card of the second page is damaged; more cards still follow it.
+    const third = vi.fn(async () => pageOf([practiceCard('d', { due: minutes(90) })]));
+    const second = vi.fn(async () => pageOf([], third));
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf(page, second));
+    setup({ items: ['a', 'b', 'c', 'd'].map((id) => item(id, word(`term ${id}`))) });
+
+    for (const id of ['a', 'b', 'c', 'd']) await recognize(`term ${id}`, '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    for (const read of [cardsAhead, second, third]) expect(read).toHaveBeenCalledOnce();
   });
 
   it('reads more pages of new cards while siblings fill them', async () => {
     const sibling = (id: string) => practiceCard(id, { fresh: true, siblingKey: 'g' });
     const first = [sibling('n1'), sibling('n2')];
-    const second = [sibling('n3'), sibling('n4')];
-    vi.mocked(newCardsAfter)
-      .mockResolvedValueOnce(second)
-      .mockResolvedValueOnce([practiceCard('n5', { fresh: true })]);
+    const third = vi.fn(async () => pageOf([practiceCard('n5', { fresh: true })]));
+    vi.mocked(newCardsAfter).mockResolvedValue(pageOf([sibling('n3'), sibling('n4')], third));
     setup({
       fresh: first,
       items: ['n1', 'n2', 'n3', 'n4', 'n5'].map((id) => item(id, word(`term ${id}`))),
     });
 
-    expect(await route('Card 1 of 2')).toBeTruthy();
-    expect(vi.mocked(newCardsAfter).mock.calls).toEqual([
-      [STORE, first[1], { topicId: undefined, limit: 2 }],
-      [STORE, second[1], { topicId: undefined, limit: 2 }],
-    ]);
-    expect(vi.mocked(readItems).mock.calls[0]?.[1]).toEqual(['n1', 'n5']);
+    await findShown('term n1');
+    await vi.waitFor(() => expect(itemReads()).toEqual([['n1'], ['n5']]));
+    expect(newCardsAfter).toHaveBeenCalledExactlyOnceWith(STORE, first[1], { topicId: undefined });
+    expect(third).toHaveBeenCalledOnce();
   });
 
-  // The plan ran out of time or of new cards it may take, not of cards: another page would
-  // not change it.
-  it.each([
-    { end: 'time', due: ['a', 'b', 'c'], newCards: 10 as const, label: 'Card 1 of 2' },
-    { end: 'the new-card limit', due: ['a'], newCards: 0 as const, label: 'Card 1 of 1' },
-  ])('reads no more new cards when $end ended the plan', async ({ due, newCards, label }) => {
+  it('goes on without new cards when four more pages hold only siblings', async () => {
+    const sibling = (id: string) => practiceCard(id, { fresh: true, siblingKey: 'g' });
+    // Every page leads to another one like it.
+    const more = vi.fn(async () => pageOf([sibling('n3')], more));
+    vi.mocked(newCardsAfter).mockImplementation(more);
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
     setup({
-      due: due.map((id) => practiceCard(id)),
-      fresh: [practiceCard('n1', { fresh: true }), practiceCard('n2', { fresh: true })],
-      // Two review cards fill 4 of the 5 minutes; the third does not fit.
-      estimate: 120,
-      settings: { ...DEFAULT_SETTINGS, session: { minutes: 5, newCards } },
-      items: [...due, 'n1', 'n2'].map((id) => item(id, word(`term ${id}`))),
+      fresh: [sibling('n1'), sibling('n2')],
+      items: ['n1', 'x'].map((id) => item(id, word(`term ${id}`))),
     });
 
-    expect(await route(label)).toBeTruthy();
+    await recognize('term n1', '2');
+    await recognize('term x', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(more).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows no new cards, and reads none, when they are turned off', async () => {
+    setup({
+      due: [practiceCard('a')],
+      fresh: [practiceCard('n1', { fresh: true }), practiceCard('n2', { fresh: true })],
+      settings: { ...DEFAULT_SETTINGS, session: { newCards: 0 } },
+      items: ['a', 'n1', 'n2'].map((id) => item(id, word(`term ${id}`))),
+    });
+
+    await recognize('term a', '2');
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(itemReads()).toEqual([['a']]);
     expect(newCardsAfter).not.toHaveBeenCalled();
   });
 
-  it('plans with Today’s time, which moves on each minute, not the device’s', async () => {
+  it('leaves out a card whose item was archived on another device', async () => {
     setup({
-      // The device is 40 s past Today's clock, and b fell due in between: Today does not show
-      // it yet, so the session and Practise more leave it out too.
-      sinceTick: 40_000,
-      due: [
-        practiceCard('a', { due: minutes(-50) }),
-        practiceCard('b', { due: new Date(NOW.getTime() + 20_000) }),
-      ],
-      items: [item('a', word('candid')), item('b', word('diligent'))],
+      due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
+      items: [item('a', word('candid'), { status: 'archived' }), item('b', word('diligent'))],
     });
 
     expect(await route('Card 1 of 1')).toBeTruthy();
-    await recognize('candid', '2');
-    expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Practise more' })).toBeNull();
+    expect(await findShown('diligent')).toBeTruthy();
+  });
+});
+
+describe('Practice: a read that fails during the session', () => {
+  const start = () =>
+    setup({
+      due: [practiceCard('a', { due: minutes(-50) }), practiceCard('b', { due: minutes(-40) })],
+      items: ['a', 'b', 'x'].map((id) => item(id, word(`term ${id}`))),
+    });
+  let consoleError: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    consoleError.mockRestore();
   });
 
-  it('practises ahead with the cards not due yet', async () => {
-    vi.mocked(cardsAhead).mockResolvedValue([practiceCard('x', { due: minutes(60) })]);
-    setup({ path: '/practice?ahead=1', items: [item('x', word('candid'))] });
+  it('does not disturb the learner while cards are left; the next card tries again', async () => {
+    vi.mocked(cardsAhead)
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    start();
 
-    expect(await findShown('candid')).toBeTruthy();
-    // From the server, so the list is whole or the start fails and tries again.
-    expect(cardsAhead).toHaveBeenCalledWith(STORE, NOW, { topicId: undefined, fromServer: true });
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
+    await recognize('term a', '2');
+    await vi.waitFor(() => expect(cardsAhead).toHaveBeenCalledTimes(2));
+    await recognize('term b', '2');
+    await recognize('term x', '2');
+    expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it('says so when no card is left, and Try again goes on with the same session', async () => {
+    const failure = bug();
+    vi.mocked(cardsAhead).mockRejectedValue(failure);
+    start();
+
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    expect(await findShown('Could not load the next card.')).toBeTruthy();
+    expect(announced()).toContain('Could not load the next card.');
+    expect(consoleError).toHaveBeenCalledWith('Orbit:', failure);
+
+    vi.mocked(cardsAhead).mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    await userEvent.click(button('Try again'));
+    expect(await route('Card 3')).toBeTruthy();
+    await recognize('term x', '2');
+    expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+  });
+
+  it('lets the learner stop there, with the grades so far', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
+    start();
+
+    await recognize('term a', '2');
+    await recognize('term b', '1');
+    // The forgotten card comes back at once, as no other card is left.
+    expect(await route('Card 3')).toBeTruthy();
+    await recognize('term b', '2');
+    await findShown('Could not load the next card.');
+    await userEvent.click(button('Stop'));
+
+    expect(await screen.findByRole('heading', DONE)).toBeTruthy();
+    expect(shown('2 cards. You remembered 1.')).toBeTruthy();
+  });
+
+  it('stops on Escape there', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
+    start();
+
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await findShown('Could not load the next card.');
+    press('Escape');
+    expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
+  });
+
+  it('keeps Stop and Escape while it tries again', async () => {
+    vi.mocked(cardsAhead).mockRejectedValue(unavailable);
+    start();
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await findShown('Could not load the next card.');
+
+    vi.mocked(cardsAhead).mockReturnValue(new Promise(() => {}));
+    await userEvent.click(button('Try again'));
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+    // A link to Today would leave without the summary.
+    expect(button('Stop')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Today' })).toBeNull();
+    press('Escape');
+    expect(await findShown('2 cards. You remembered 2.')).toBeTruthy();
+  });
+
+  it('reads again when the connection returns and no card is left', async () => {
+    const lost = deferred<CardsPage>();
+    vi.mocked(cardsAhead)
+      .mockReturnValueOnce(lost.promise)
+      .mockResolvedValue(pageOf([practiceCard('x', { due: minutes(60) })]));
+    const { setOnline } = start();
+    await recognize('term a', '2');
+    await recognize('term b', '2');
+    await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).not.toBeNull());
+
+    // A short drop: the read that ran through it fails only after the connection is back.
+    setOnline(false);
+    flush();
+    setOnline(true);
+    await findShown('term x');
+    lost.fail(unavailable);
+    await recognize('term x', '2');
+    expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
   });
 });
 
 describe('Practice: states', () => {
-  it('shows a skeleton while loading, then says when nothing is left to practise', async () => {
+  it('shows a skeleton while loading, then says when there is no card to practise', async () => {
     const changes: MutationRecord[] = [];
     const observer = new MutationObserver((records) => changes.push(...records));
     observer.observe(document.body, { subtree: true, childList: true, characterData: true });
@@ -1055,8 +1259,8 @@ describe('Practice: states', () => {
     expect(changes.some((change) => loading.contains(change.target))).toBe(true);
 
     settle();
-    expect(await findShown('Nothing to practise now.')).toBeTruthy();
-    expect(announced()).toContain('Nothing to practise now.');
+    expect(await findShown('No cards to practise.')).toBeTruthy();
+    expect(announced()).toContain('No cards to practise.');
     await userEvent.click(screen.getByRole('link', { name: 'Back to Today' }));
     expect(history.get()).toBe('/');
   });
@@ -1206,30 +1410,33 @@ describe('Practice: states', () => {
       consoleError.mockRestore();
     });
 
-    it('keeps the cards ahead that the current start read, not a replaced one', async () => {
-      const x = practiceCard('x', { due: minutes(60) });
-      const y = practiceCard('y', { due: minutes(90) });
-      const first = deferred<Card[]>();
-      vi.mocked(cardsAhead).mockReturnValueOnce(first.promise).mockResolvedValueOnce([x, y]);
+    it('keeps the cards that the current start read, not a replaced one', async () => {
+      const page = ['a', 'b', 'c'].map((id, index) =>
+        practiceCard(id, { due: minutes(60 + index), stability: 3 + index }),
+      );
+      const first = deferred<CardsPage>();
+      const second = vi.fn(async () => pageOf([]));
+      vi.mocked(cardsAhead)
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(pageOf(page, second));
       const { setOnline } = setup({
-        path: '/practice?ahead=1',
-        items: [item('x', word('candid')), item('y', word('diligent'))],
+        items: ['a', 'b', 'c'].map((id) => item(id, word(`term ${id}`))),
       });
       await waitFor(() => expect(cardsAhead).toHaveBeenCalledOnce());
 
       setOnline(false);
       flush();
       setOnline(true);
-      expect(await route('Card 1 of 2')).toBeTruthy();
-      // The replaced start's read answers late, with fewer cards.
-      first.settle([x]);
-      await recognize('candid', '2');
-      expect(await route('Card 2 of 2')).toBeTruthy();
-      press('Escape');
-
-      expect(await screen.findByRole('heading', { name: 'Session done.' })).toBeTruthy();
-      // Practise more goes on with the rest of the current list.
-      expect(screen.getByRole('button', { name: 'Practise more' })).toBeTruthy();
+      await findShown('term a');
+      await waitFor(() => expect(second).toHaveBeenCalledOnce());
+      // The replaced start's read answers late, as if more cards followed: nobody listens.
+      const late = vi.fn(async () => pageOf([]));
+      first.settle(pageOf([page[0] as Card], late));
+      for (const id of ['a', 'b', 'c']) await recognize(`term ${id}`, '2');
+      expect(await findShown('3 cards. You remembered 3.')).toBeTruthy();
+      expect(cardsAhead).toHaveBeenCalledTimes(2);
+      expect(second).toHaveBeenCalledOnce();
+      expect(late).not.toHaveBeenCalled();
     });
 
     it('leaves no try waiting after a newer start, or after leaving the screen', async () => {

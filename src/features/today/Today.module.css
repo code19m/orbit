@@ -25,7 +25,23 @@
   opacity: var(--opacity-disabled);
 }
 
-.size {
+.counts {
+  display: flex;
+  gap: var(--space-8);
+}
+
+/* The label is first for screen readers and below the number on the screen. */
+.count {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+.count dt {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+.count dd {
   font-size: var(--text-headline);
   font-weight: var(--weight-strong);
   line-height: var(--leading-tight);
@@ -39,13 +55,18 @@
   letter-spacing: var(--tracking-tight);
 }
 
-.mix {
+.hint {
   color: var(--color-ink-2);
-  font-variant-numeric: tabular-nums;
 }
 
-.start {
+.start,
+.startSkeleton {
   margin-top: var(--space-4);
+}
+
+/* The button's corners, over the placeholder's own. */
+.summary > .startSkeleton {
+  border-radius: var(--radius-lg);
 }
 
 .capture {

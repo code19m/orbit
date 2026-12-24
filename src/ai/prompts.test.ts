@@ -53,7 +53,7 @@ describe('prompts', () => {
   it('include everything the learner gave', () => {
     const prompt = draftPrompt({
       ...request,
-      kind: 'vocab',
+      kind: 'question',
       aboutMe: 'I build AI agents.',
       topics: ['Work words'],
       context: { sentence: 'We went anyway.' },
@@ -67,13 +67,23 @@ describe('prompts', () => {
     for (const part of [
       'regardless',
       'We went anyway.',
-      'Kind: vocab',
+      'Kind: question',
       'I build AI agents.',
       'Work words',
     ]) {
       expect(prompt).toContain(part);
     }
     expect(refine).toContain('Add a formal example.');
+  });
+
+  it('give the list of topics only when the card can be a question', () => {
+    const topics = ['English', 'Databases'];
+    const list = `<data>\n${topics.join('\n')}\n</data>`;
+
+    expect(draftPrompt({ ...request, topics, kind: 'question' })).toContain(list);
+    expect(draftPrompt({ ...request, topics, kind: null })).toContain(list);
+    expect(draftPrompt({ ...request, topics, kind: 'vocab' })).not.toContain('Databases');
+    expect(draftPrompt({ ...request, topics, kind: 'grammar' })).not.toContain('Databases');
   });
 
   it('say when there are no translation languages, so none are invented', () => {

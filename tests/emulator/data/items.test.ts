@@ -15,7 +15,7 @@ import {
   DraftChangedError,
   discardItem,
   editCapture,
-  itemsStream,
+  inboxStream,
   NotInInboxError,
   newItemId,
   redraft,
@@ -27,13 +27,14 @@ import {
   updateContent,
 } from '~/data/items';
 import type { Item } from '~/data/schemas';
-import { itemsRef, topicRef } from '~/data/store';
-import type { GrammarContent, VocabContent } from '~/domain/content';
+import { itemsRef } from '~/data/store';
+import { type GrammarContent, LIST_LIMITS, type VocabContent } from '~/domain/content';
 import { LIMITS } from '~/domain/model';
-import type { Schedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
+import { ENGLISH, listedTopicId } from '~/domain/topics';
+import { QUESTION } from '~/test/content';
 import { activeItem, card, grammarContent, inboxItem, NOW, vocabContent } from '../fixtures';
-import { nextValue, storedCards, storedItem, storedTopics, storeTopics, useStore } from './store';
+import { nextValue, storedCards, storedItem, storeTopics, useStore } from './store';
 
 const { env, store, schedulers } = useStore();
 const retention = DEFAULT_SETTINGS.retention;
@@ -52,6 +53,22 @@ async function capturedAndApproved(level: 'recognize' | 'master' = 'master') {
   return id;
 }
 
+/** An approved study question with these topics, and its one card. */
+async function approvedQuestion(topicIds: string[] = []) {
+  const id = await captureItem(store(), { text: QUESTION.question, source: 'text' }, NOW);
+  const approval = {
+    ...approved('master', topicIds),
+    approved: { kind: 'question' as const, content: QUESTION },
+  };
+  await approveItem(store(), id, approval, retention, schedulers, NOW);
+  return id;
+}
+
+const topicsOf = async (id: string) => ({
+  item: (await item(id)).topicIds,
+  cards: Object.values(await cardsOf(id)).map((card) => card.topicIds),
+});
+
 /** An Inbox item whose first draft attempt failed. */
 async function failedDraft() {
   const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
@@ -66,23 +83,23 @@ const cardsOf = (id: string) => storedCards(store(), id);
 const straddling = (max: number) => `${'a'.repeat(max - 1)}🙂b`;
 
 describe('capture', () => {
-  it('saves a capture to the Inbox as its own sibling group, newest first', async () => {
+  it('saves a capture to the Inbox as its own sibling group, oldest first', async () => {
     const first = await captureItem(store(), { text: 'regardless', source: 'text' }, NOW);
     const second = await captureItem(
       store(),
       { text: 'put off', source: 'share', context: { source: 'https://ex.com' } },
       later(1),
     );
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 2);
-    expect(inbox.map((entry) => entry.id)).toEqual([second, first]);
-    expect(inbox[1]).toMatchObject({
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 2);
+    expect(inbox.map((entry) => entry.id)).toEqual([first, second]);
+    expect(inbox[0]).toMatchObject({
       kind: null,
       content: null,
       siblingKey: first,
       draft: { state: 'pending', attempts: 0 },
       createdAt: NOW,
     });
-    expect(inbox[0]?.context).toEqual({ source: 'https://ex.com' });
+    expect(inbox[1]?.context).toEqual({ source: 'https://ex.com' });
   });
 
   it('stores the kind chosen at capture in the same write, and drafting reads it', async () => {
@@ -128,11 +145,12 @@ describe('capture', () => {
     expect((await getDocsFromServer(itemsRef(store()))).size).toBe(1);
   });
 
-  it('saves the most lines Paste many allows', async () => {
+  it('saves the most lines Paste many allows, and lists them as they were pasted', async () => {
     const texts = Array.from({ length: 200 }, (_, i) => `word ${i}`);
     const ids = await captureMany(store(), texts, NOW);
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 200);
-    expect(new Set(inbox.map((entry) => entry.id))).toEqual(new Set(ids));
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 200);
+    expect(inbox.map((entry) => entry.id)).toEqual(ids);
+    expect(inbox.map((entry) => entry.text)).toEqual(texts);
   });
 
   it('keeps the batches saved before a refused one, and says how many', async () => {
@@ -179,8 +197,9 @@ describe('capture', () => {
       createdAt: NOW,
       draft: { state: 'generating', claimId: 'phone' },
     });
-    expect(await item(related[1]?.id as string)).toMatchObject({ text: 'regarding' });
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(2);
+    // In the order the learner sees the words, not by their random ids.
+    const inbox = await nextValue(inboxStream(store()));
+    expect(inbox.map((entry) => entry.text)).toEqual(['regardless', 'regarding']);
   });
 
   it('undoes a capture, but never deletes an approved item', async () => {
@@ -291,69 +310,31 @@ describe('approval and level', () => {
     });
   });
 
-  it('copies the topics to the cards, without repeats and at most 10', async () => {
+  it('gives a word and its cards English, whatever topics were chosen', async () => {
     const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    const eleven = Array.from({ length: 11 }, (_, i) => `t${i}`);
+    await storeTopics(store(), [listedTopicId('work')]);
+    const approval = approved('master', [listedTopicId('work')]);
+    await approveItem(store(), id, approval, retention, schedulers, NOW);
+
+    expect(await topicsOf(id)).toEqual({ item: [ENGLISH.id], cards: [[ENGLISH.id], [ENGLISH.id]] });
+  });
+
+  it('gives a question and its card the chosen topics, without repeats and at most 10', async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => listedTopicId(`${i}`));
     await storeTopics(store(), eleven);
-    const topics = ['t0', 't0', ...eleven];
-    await approveItem(store(), id, approved('master', topics), retention, schedulers, NOW);
+    const id = await approvedQuestion([eleven[0] as string, ...eleven]);
+
     const expected = eleven.slice(0, LIMITS.topicsPerItem);
-    expect((await item(id)).topicIds).toEqual(expected);
-    const cards = await cardsOf(id);
-    expect(cards.recognize?.topicIds).toEqual(expected);
-    expect(cards.recall?.topicIds).toEqual(expected);
+    expect(await topicsOf(id)).toEqual({ item: expected, cards: [expected] });
   });
 
-  it('creates new topics with the approval, and uses a known topic of the same name', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    await setDoc(topicRef(store(), 'work'), { name: 'Work', createdAt: NOW });
-    const known = [{ id: 'work', name: 'Work', createdAt: NOW }];
-    const approval = {
-      ...approved('master', ['work']),
-      newTopics: { names: ['Phrasal  verbs', 'work', 'phrasal VERBS'], known },
-    };
-    await approveItem(store(), id, approval, retention, schedulers, NOW);
+  it('leaves out a topic that is not on the list, such as one deleted meanwhile', async () => {
+    const [work, gone, old] = [listedTopicId('work'), listedTopicId('gone'), 'old'];
+    // An earlier version of the app stored the old one.
+    await storeTopics(store(), [work, old]);
+    const id = await approvedQuestion([gone, work, old, ENGLISH.id]);
 
-    const topics = await storedTopics(store());
-    expect(topics.map((topic) => topic.name)).toEqual(['Phrasal verbs', 'Work']);
-    const created = topics.find((topic) => topic.name === 'Phrasal verbs')?.id;
-    expect((await item(id)).topicIds).toEqual(['work', created]);
-    expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', created]);
-  });
-
-  it('leaves out a topic deleted since the list on screen was read', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    await storeTopics(store(), ['work']);
-    // The screen still lists Travel, which another device has deleted.
-    const known = [
-      { id: 'gone', name: 'Travel', createdAt: NOW },
-      { id: 'work', name: 'Topic work', createdAt: NOW },
-    ];
-    const approval = {
-      ...approved('master', ['gone', 'work']),
-      newTopics: { names: ['Travel'], known },
-    };
-    await approveItem(store(), id, approval, retention, schedulers, NOW);
-
-    // The chosen id is dropped; the name becomes a new topic.
-    const travel = (await storedTopics(store())).find((topic) => topic.name === 'Travel')?.id;
-    expect(travel).toBeDefined();
-    expect(travel).not.toBe('gone');
-    expect((await item(id)).topicIds).toEqual(['work', travel]);
-    expect((await cardsOf(id)).recall?.topicIds).toEqual(['work', travel]);
-  });
-
-  it('leaves no new topic behind when the approval fails after choosing its topics', async () => {
-    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
-    const failure = new Error('The scheduler did not load.');
-    // The scheduler loads on demand, after the topics are chosen in the transaction.
-    const unloaded: Schedulers = { ...schedulers, get: () => Promise.reject(failure) };
-    const approval = { ...approved('master'), newTopics: { names: ['Phrasal verbs'], known: [] } };
-    await expect(approveItem(store(), id, approval, retention, unloaded, NOW)).rejects.toBe(
-      failure,
-    );
-    expect(await storedTopics(store())).toEqual([]);
-    expect((await item(id)).status).toBe('inbox');
+    expect(await topicsOf(id)).toEqual({ item: [work, ENGLISH.id], cards: [[work, ENGLISH.id]] });
   });
 
   it('approves content whose optional field the AI left blank', async () => {
@@ -433,7 +414,7 @@ describe('approval and level', () => {
     // The learner raised both targets after approval.
     const raised = { recognize: 0.88, master: 0.95 };
     await changeLevel(store(), id, 'master', raised, schedulers, later(1));
-    await setTopics(store(), id, ['t1'], raised, schedulers, later(2));
+    await setTopics(store(), id, [], raised, schedulers, later(2));
     await archiveItem(store(), id, raised, schedulers, later(3));
     await restoreItem(store(), id, raised, schedulers, later(4));
 
@@ -443,26 +424,40 @@ describe('approval and level', () => {
     expect(cards.recall).toMatchObject({ suspended: false, retention: raised.master });
   });
 
-  it('sets topics on the stored item and its cards', async () => {
-    const id = await capturedAndApproved('master');
-    await storeTopics(store(), ['t1', 't2']);
-    await setTopics(store(), id, ['t1', 't1', 't2'], retention, schedulers, NOW);
-    const cards = await cardsOf(id);
-    expect((await item(id)).topicIds).toEqual(['t1', 't2']);
-    expect(cards.recognize?.topicIds).toEqual(['t1', 't2']);
-    expect(cards.recall?.topicIds).toEqual(['t1', 't2']);
+  it('sets the topics of a question and its card, archived too, and leaves a word English', async () => {
+    const [work, travel] = [listedTopicId('work'), listedTopicId('travel')];
+    await storeTopics(store(), [work, travel]);
+    const id = await approvedQuestion([work]);
+    await setTopics(store(), id, [travel, travel, work], retention, schedulers, later(1));
+    expect(await topicsOf(id)).toEqual({ item: [travel, work], cards: [[travel, work]] });
+
+    await archiveItem(store(), id, retention, schedulers, later(2));
+    await setTopics(store(), id, [travel], retention, schedulers, later(3));
+    expect(await topicsOf(id)).toEqual({ item: [travel], cards: [[travel]] });
+    expect((await cardsOf(id)).answer?.suspended).toBe(true);
+
+    const word = await capturedAndApproved('recognize');
+    await setTopics(store(), word, [work], retention, schedulers, later(1));
+    expect(await topicsOf(word)).toEqual({ item: [ENGLISH.id], cards: [[ENGLISH.id]] });
   });
 
-  it('sets topics on an archived item’s cards too, which stay suspended', async () => {
-    const id = await capturedAndApproved('master');
-    await archiveItem(store(), id, retention, schedulers, later(1));
-    await storeTopics(store(), ['t1']);
-    await setTopics(store(), id, ['t1'], retention, schedulers, later(2));
-    const cards = Object.values(await cardsOf(id));
-    expect(cards.map((card) => [card.topicIds, card.suspended])).toEqual([
-      [['t1'], true],
-      [['t1'], true],
-    ]);
+  it('gives an approved word English with any change, whatever an earlier version stored', async () => {
+    const id = await capturedAndApproved('recognize');
+    await env().withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), `users/alice/items/${id}`), { topicIds: ['old'] });
+    });
+
+    await changeLevel(store(), id, 'master', retention, schedulers, later(1));
+
+    expect(await topicsOf(id)).toEqual({ item: [ENGLISH.id], cards: [[ENGLISH.id], [ENGLISH.id]] });
+  });
+
+  it('sets no topics on an item that was never approved', async () => {
+    const id = await captureItem(store(), { text: 'regard', source: 'text' }, NOW);
+    await expect(
+      setTopics(store(), id, [ENGLISH.id], retention, schedulers, later(1)),
+    ).rejects.toThrow('not approved yet');
+    expect((await item(id)).topicIds).toEqual([]);
   });
 
   it('replaces approved content, but only with content of the item’s kind', async () => {
@@ -532,8 +527,8 @@ describe('split', () => {
     const ids = await splitItem(store(), question, PARTS, 0, later(3));
 
     expect(await storedItem(store(), question)).toBeNull();
-    const inbox = await nextValue(itemsStream(store(), 'inbox'), (items) => items.length === 5);
-    expect(inbox.map((entry) => entry.id)).toEqual([newer, ...ids, older]);
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length === 5);
+    expect(inbox.map((entry) => entry.id)).toEqual([older, ...ids, newer]);
     expect(inbox.slice(1, 4)).toEqual(
       PARTS.map((text) =>
         expect.objectContaining({
@@ -551,6 +546,15 @@ describe('split', () => {
         }),
       ),
     );
+  });
+
+  it('fits the most parts a draft proposes between two lines of one paste', async () => {
+    const [question, next] = await captureMany(store(), ['Explain LLM serving', 'regard'], NOW);
+    const parts = Array.from({ length: LIST_LIMITS.split.max }, (_, n) => `Question ${n}?`);
+    const ids = await splitItem(store(), question as string, parts, 0, later(1));
+
+    const inbox = await nextValue(inboxStream(store()), (items) => items.length > parts.length);
+    expect(inbox.map((entry) => entry.id)).toEqual([...ids, next]);
   });
 
   it('keeps a part split again in the group of the parts it came from', async () => {
@@ -586,7 +590,7 @@ describe('split', () => {
     await redraft(store(), id, later(1));
     await expect(splitItem(store(), id, PARTS, 0, later(2))).rejects.toThrow(DraftChangedError);
     expect((await item(id)).text).toBe('Explain LLM serving');
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toHaveLength(1);
+    expect(await nextValue(inboxStream(store()))).toHaveLength(1);
 
     const kept = await capturedAndApproved();
     await expect(splitItem(store(), kept, PARTS, 0, later(2))).rejects.toThrow(NotInInboxError);
@@ -597,12 +601,11 @@ describe('split', () => {
     await expect(splitItem(store(), id, ['What is batching?', ' '], 0, later(1))).rejects.toEqual(
       new CaptureError('empty'),
     );
-    // Six is the most parts a draft proposes (LIST_LIMITS.split.max).
-    const seven = Array.from({ length: 7 }, (_, index) => `Question ${index + 1}?`);
+    const seven = Array.from({ length: LIST_LIMITS.split.max + 1 }, (_, n) => `Question ${n}?`);
     await expect(splitItem(store(), id, seven, 0, later(1))).rejects.toThrow(
       'A split has too many parts.',
     );
-    expect(await nextValue(itemsStream(store(), 'inbox'))).toMatchObject([{ id, status: 'inbox' }]);
+    expect(await nextValue(inboxStream(store()))).toMatchObject([{ id, status: 'inbox' }]);
   });
 });
 

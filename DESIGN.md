@@ -208,7 +208,7 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 
 ### Buttons
 
-- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area). A large button has 12 px of side padding on screens narrower than 360 px (22.5 rem) and 20 px from there, so two side by side, such as **Forgot** and **Remembered** or **Practise more** and **Done**, keep their whole labels down to 320 px. With 20 px they need about 340 px; the 12 px also covers phones from 340 to 359 px wide, on purpose, to leave room for differences in font rendering.
+- **Shape:** 12 px corners; large 52 px, medium 44 px, small 36 px (10 px corners, with an invisible extension to a 44 px hit area). A large button has 12 px of side padding on screens narrower than 360 px (22.5 rem) and 20 px from there, so two side by side, such as **Forgot** and **Remembered**, keep their whole labels down to 320 px. With 20 px they need about 340 px; the 12 px also covers phones from 340 to 359 px wide, on purpose, to leave room for differences in font rendering.
 - **Primary:** navy fill, white label. One per screen.
 - **Secondary:** white with a hairline outline. **Ghost:** text only. **Danger:** red, for deletes. **Shell:** for the navy frame.
 - **Hover / press:** colour shift on hover (150 ms); press scales to 0.98. Hover styles apply only where the pointer can hover (`@media (hover: hover)`): on a touch screen, a tapped control would keep them.
@@ -292,7 +292,9 @@ A part of a card that the AI just changed (Ask the AI, **Change the card**) gets
 
 ### Route line (signature)
 
-A horizontal metro line for a practice session. Each card is a stop: passed stops are filled navy, the current stop has a navy ring that grows in, the stops ahead are hollow. The navy line fills behind them as you go. Above 16 stops the dots become smaller. Screen readers get one summary label ("Card 8 of 11") instead of the dots.
+A horizontal metro line for a practice session. Each card is a stop: passed stops are filled navy, the current stop has a navy ring that grows in, the stops ahead are hollow. The navy line fills behind them as you go. Above 16 stops the dots become smaller. Above 20 they would touch on a phone, so only the two ends and the current stop are drawn, and the current stop travels along the line. Screen readers get one summary label ("Card 8 of 11") instead of the dots.
+
+The stops up to the end are the cards that were due when the session started. Practice goes on after them, so then the line has no end: one more stop always waits ahead, and the count says "Card 12" instead of "11 of 11".
 
 ## Motion
 

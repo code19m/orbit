@@ -8,17 +8,21 @@ import type { Topic } from '~/data/schemas';
 import { type SettingsChange, updateSettings } from '~/data/settings';
 import type { UserStore } from '~/data/store';
 import {
+  addTopic,
   countTopicItems,
   deleteTopic,
   renameTopic,
   TopicDeletedError,
   UnfinishedDeleteError,
 } from '~/data/topics';
+import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
+import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import type { DevicePrefs, VoiceChoices } from '~/platform';
 import { NOW } from '~/test/cards';
 import { FakeEventSource } from '~/test/fake-events';
+import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
 import { dismissToast, ToastRegion } from '~/ui';
 import { Settings } from './Settings';
@@ -27,6 +31,7 @@ vi.mock('~/data/settings', () => ({ updateSettings: vi.fn() }));
 vi.mock('~/data/export', () => ({ exportData: vi.fn() }));
 vi.mock('~/data/topics', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~/data/topics')>()),
+  addTopic: vi.fn(),
   renameTopic: vi.fn(),
   deleteTopic: vi.fn(),
   countTopicItems: vi.fn(),
@@ -71,6 +76,7 @@ interface Start {
   signOut?: () => Promise<void>;
   /** The voices saved on this device. */
   voices?: Partial<VoiceChoices>;
+  /** The topics the learner added; English is always there. */
   topics?: Topic[];
 }
 
@@ -81,7 +87,8 @@ function setup(start: Start = {}) {
   });
   const [online, setOnline] = createSignal(true);
   const [open, setOpen] = createSignal(true);
-  const [topics, setTopics] = createSignal<Topic[]>(start.topics ?? []);
+  const [added, setTopics] = createSignal<Topic[]>(start.topics ?? []);
+  const topics = createMemo(() => [ENGLISH, ...added()]);
   const [voices, setVoices] = createSignal<VoiceChoices>({
     us: undefined,
     uk: undefined,
@@ -149,6 +156,7 @@ function setup(start: Start = {}) {
 
 const group = (name: string) => screen.getByRole('region', { name });
 const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const target = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
 const aboutMe = () => screen.getByRole('textbox', { name: 'About me' }) as HTMLTextAreaElement;
 const languageNames = () =>
   within(screen.getByRole('list', { name: 'Translation languages, in order' }))
@@ -208,12 +216,12 @@ describe('Settings: saving', () => {
   it('shows the stored value again when a save fails', async () => {
     const { writes } = setup({ hold: true });
 
-    await userEvent.click(radio('20 min'));
-    expect(radio('20 min').checked).toBe(true);
+    await userEvent.click(radio('20'));
+    expect(radio('20').checked).toBe(true);
     writes[0]?.fail();
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(radio('10 min').checked).toBe(true);
+    expect(radio('10').checked).toBe(true);
     expect(within(group('Practice')).queryByText('Saved')).toBeNull();
   });
 
@@ -221,38 +229,43 @@ describe('Settings: saving', () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('5 min'));
-    await user.click(radio('20 min'));
-    await user.click(radio('0'));
+    await user.click(radio('5'));
+    await user.click(radio('20'));
+    await user.click(screen.getByRole('button', { name: 'Increase Recognize' }));
+    await user.click(screen.getByRole('button', { name: 'Increase Master' }));
     // The second write waits for the first, and carries every change made meanwhile.
-    expect(writes.map((write) => write.change)).toEqual([{ session: { minutes: 5 } }]);
-    expect(radio('20 min').checked).toBe(true);
+    expect(writes.map((write) => write.change)).toEqual([{ session: { newCards: 5 } }]);
+    expect(radio('20').checked).toBe(true);
 
     writes[0]?.land();
     await vi.waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]?.change).toEqual({ session: { minutes: 20, newCards: 0 } });
+    expect(writes[1]?.change).toEqual({
+      session: { newCards: 20 },
+      retention: { recognize: 0.86, master: 0.93 },
+    });
     // The first write's value is stored now, but the newer choice still shows.
-    expect(radio('20 min').checked).toBe(true);
-    expect(within(group('Practice')).queryByText('Saved')).toBeNull();
+    expect(radio('20').checked).toBe(true);
+    expect(within(group('Memory targets')).queryByText('Saved')).toBeNull();
 
     writes[1]?.land();
-    expect(await within(group('Practice')).findByText('Saved')).toBeTruthy();
-    expect(radio('20 min').checked).toBe(true);
-    expect(radio('0').checked).toBe(true);
+    expect(await within(group('Memory targets')).findByText('Saved')).toBeTruthy();
+    expect(radio('20').checked).toBe(true);
+    expect(target('Recognize').value).toBe('86%');
+    expect(target('Master').value).toBe('93%');
   });
 
   it('keeps a newer change when an older write fails', async () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('5 min'));
-    await user.click(radio('20 min'));
+    await user.click(radio('5'));
+    await user.click(radio('20'));
     writes[0]?.fail();
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     await vi.waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]?.change).toEqual({ session: { minutes: 20 } });
-    expect(radio('20 min').checked).toBe(true);
+    expect(writes[1]?.change).toEqual({ session: { newCards: 20 } });
+    expect(radio('20').checked).toBe(true);
   });
 
   it('shows a new theme at once, even while its write waits for an earlier one', async () => {
@@ -262,7 +275,7 @@ describe('Settings: saving', () => {
       within(group('Appearance')).getByText(/^Orbit (follows|stays)/).textContent;
     expect(description()).toBe('Orbit follows the light or dark setting of your device.');
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.click(radio('Dark'));
 
     expect(writes).toHaveLength(1);
@@ -282,7 +295,7 @@ describe('Settings: saving', () => {
     const { writes, showTheme, leave } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.click(radio('Dark'));
     leave();
     expect(showTheme).toHaveBeenLastCalledWith('dark');
@@ -300,13 +313,13 @@ describe('Settings: saving', () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.selectOptions(screen.getByRole('combobox', { name: 'UK voice' }), 'google-uk');
     expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
 
     writes[0]?.fail();
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(radio('10 min').checked).toBe(true);
+    expect(radio('10').checked).toBe(true);
     expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
   });
 
@@ -736,16 +749,18 @@ describe('Settings: pronunciation', () => {
 });
 
 describe('Settings: topics', () => {
-  const TRAVEL: Topic = { id: 't-travel', name: 'Travel', createdAt: NOW };
-  const UZBEK: Topic = { id: 't-uz', name: 'O‘zbek', createdAt: NOW };
-  const WORK: Topic = { id: 't-work', name: 'Work', createdAt: NOW };
+  const TRAVEL: Topic = { id: 'list-travel', name: 'Travel' };
+  const UZBEK: Topic = { id: 'list-uz', name: 'O‘zbek' };
+  const WORK: Topic = { id: 'list-work', name: 'Work' };
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
   // Hidden too: an open sheet hides the page from screen readers.
+  const topicList = () => screen.getByRole('list', { name: 'Your topics', hidden: true });
   const topicNames = () =>
-    within(screen.getByRole('list', { name: 'Your topics', hidden: true }))
+    within(topicList())
       .getAllByRole('listitem', { hidden: true })
-      .map((row) => row.textContent);
-  const EMPTY = 'No topics yet. You can give a card topics when you approve it.';
+      .map((row) => row.firstElementChild?.textContent);
+
+  const newTopic = () => screen.getByRole('textbox', { name: 'New topic' }) as HTMLInputElement;
 
   function deferred() {
     let settle = () => {};
@@ -758,20 +773,98 @@ describe('Settings: topics', () => {
   }
 
   beforeEach(() => {
+    vi.mocked(addTopic).mockResolvedValue();
     vi.mocked(countTopicItems).mockResolvedValue(12);
     vi.mocked(renameTopic).mockResolvedValue();
   });
 
-  it('lists the topics, and says how to get one when there are none', () => {
+  it('lists English, which stays as it is, then the topics that can be changed', () => {
     const { setTopics } = setup();
-    expect(within(group('Topics')).getByText(EMPTY)).toBeTruthy();
+    expect(topicNames()).toEqual(['English']);
+    expect(within(topicList()).getByText('Words and grammar')).toBeTruthy();
+    expect(within(topicList()).queryByRole('button')).toBeNull();
 
     setTopics([TRAVEL, WORK]);
     flush();
 
-    expect(topicNames()).toEqual(['Travel', 'Work']);
+    expect(topicNames()).toEqual(['English', 'Travel', 'Work']);
     expect(button('Rename Travel').disabled).toBe(false);
     expect(button('Delete Work').disabled).toBe(false);
+  });
+
+  it('adds a topic, says "Saved", and is ready for the next one', async () => {
+    blurWhenDisabled();
+    const { setOnline } = setup({ topics: [TRAVEL] });
+    const field = newTopic();
+    const add = button('Add topic');
+    expect(add.disabled).toBe(true);
+
+    vi.mocked(addTopic).mockRejectedValueOnce(new Error('unavailable'));
+    await userEvent.type(field, 'Databases');
+    await userEvent.click(add);
+    expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
+    expect(field.value).toBe('Databases');
+
+    // Pressed twice before the screen updates, it is still added once.
+    add.click();
+    add.click();
+    await vi.waitFor(() => expect(field.value).toBe(''));
+    expect(vi.mocked(addTopic).mock.calls).toEqual([
+      [expect.anything(), 'Databases', NOW],
+      [expect.anything(), 'Databases', NOW],
+    ]);
+    expect(within(group('Topics')).getByText('Saved')).toBeTruthy();
+    expect(document.activeElement).toBe(field);
+
+    setOnline(false);
+    flush();
+    await userEvent.type(field, 'Networks{Enter}');
+    expect(add.disabled).toBe(true);
+    expect(vi.mocked(addTopic)).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps words typed while a topic is saved for the next one', async () => {
+    setup();
+    const write = deferred();
+    vi.mocked(addTopic).mockReturnValueOnce(write.promise);
+    await userEvent.type(newTopic(), 'Databases{Enter}');
+    await userEvent.type(newTopic(), ' and more');
+    write.settle();
+
+    expect(await within(group('Topics')).findByText('Saved')).toBeTruthy();
+    expect(newTopic().value).toBe('Databases and more');
+  });
+
+  it('refuses a new topic that is on the list already, or one too many', async () => {
+    const { setTopics } = setup({ topics: [UZBEK] });
+    const refused = async (name: string) => {
+      await userEvent.clear(newTopic());
+      expect(within(group('Topics')).queryByRole('alert')).toBeNull();
+      await userEvent.type(newTopic(), `${name}{Enter}`);
+      return (await within(group('Topics')).findByRole('alert')).textContent;
+    };
+
+    expect(await refused("o'zbek")).toBe('You already have the topic O‘zbek.');
+    expect(await refused('ENGLISH')).toBe('You already have the topic English.');
+
+    setTopics(
+      Array.from({ length: LIMITS.topics - 1 }, (_, n) => ({
+        id: `list-${n}`,
+        name: `Topic ${n}`,
+      })),
+    );
+    flush();
+    expect(await refused('Databases')).toBe(
+      'You can have up to 20 topics. Delete one to add another.',
+    );
+    expect(vi.mocked(addTopic)).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(newTopic());
+
+    // Its reason is gone once the learner deletes one, and so is the message.
+    setTopics([TRAVEL]);
+    flush();
+    expect(within(group('Topics')).queryByRole('alert')).toBeNull();
+    expect(newTopic().value).toBe('Databases');
   });
 
   it('renames a topic, keeps the sheet when the save fails, and says "Saved"', async () => {
@@ -791,7 +884,11 @@ describe('Settings: topics', () => {
 
     await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(vi.mocked(renameTopic)).toHaveBeenLastCalledWith(expect.anything(), 't-travel', 'Trips');
+    expect(vi.mocked(renameTopic)).toHaveBeenLastCalledWith(
+      expect.anything(),
+      'list-travel',
+      'Trips',
+    );
     expect(vi.mocked(renameTopic)).toHaveBeenCalledTimes(2);
     expect(within(group('Topics')).getByText('Saved')).toBeTruthy();
     expect(document.activeElement).toBe(button('Rename Travel'));
@@ -815,7 +912,7 @@ describe('Settings: topics', () => {
     await userEvent.clear(field);
     expect(within(sheet).queryByRole('alert')).toBeNull();
     await userEvent.type(field, 'TRAVEL{Enter}');
-    expect(vi.mocked(renameTopic)).toHaveBeenCalledWith(expect.anything(), 't-travel', 'TRAVEL');
+    expect(vi.mocked(renameTopic)).toHaveBeenCalledWith(expect.anything(), 'list-travel', 'TRAVEL');
   });
 
   it('keeps the sheet of another topic open when an earlier rename is stored', async () => {
@@ -858,12 +955,10 @@ describe('Settings: topics', () => {
     setTopics([WORK]);
 
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('list', { name: 'Your topics' })),
-    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(topicList()));
     expect(screen.queryByText('Could not save. Try again.')).toBeNull();
 
-    // The delete sheet too; without topics, focus goes to the line that says there are none.
+    // The delete sheet too.
     await userEvent.click(button('Delete Work'));
     const ask = await screen.findByRole('dialog', { name: 'Delete the topic Work?' });
     await vi.waitFor(() =>
@@ -872,7 +967,7 @@ describe('Settings: topics', () => {
     setTopics([]);
 
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
+    await vi.waitFor(() => expect(document.activeElement).toBe(topicList()));
   });
 
   it('says what a delete does when the items cannot be counted', async () => {
@@ -925,7 +1020,7 @@ describe('Settings: topics', () => {
     expect(
       await within(sheet).findByText('12 items lose this topic. Their cards stay.'),
     ).toBeTruthy();
-    expect(vi.mocked(countTopicItems)).toHaveBeenCalledWith(expect.anything(), 't-travel');
+    expect(vi.mocked(countTopicItems)).toHaveBeenCalledWith(expect.anything(), 'list-travel');
     // It starts on Cancel, the choice that changes nothing.
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(within(sheet).getByRole('button', { name: 'Cancel' })),
@@ -934,7 +1029,7 @@ describe('Settings: topics', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
     expect(vi.mocked(deleteTopic)).toHaveBeenCalledWith(
       expect.anything(),
-      't-travel',
+      'list-travel',
       expect.any(Function),
     );
     report?.(0, 45);
@@ -948,10 +1043,10 @@ describe('Settings: topics', () => {
 
     expect(await screen.findByText('Topic deleted.')).toBeTruthy();
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(topicNames()).toEqual(['Work']);
+    expect(topicNames()).toEqual(['English', 'Work']);
     await vi.waitFor(() => expect(document.activeElement).toBe(button('Delete Work')));
 
-    // After the last topic, focus goes to the line that says there are none.
+    // After the last one, focus goes to the list: English cannot be deleted.
     vi.mocked(deleteTopic).mockImplementationOnce(async () => {
       setTopics([]);
     });
@@ -961,7 +1056,7 @@ describe('Settings: topics', () => {
       expect(document.activeElement).toBe(within(last).getByRole('button', { name: 'Cancel' })),
     );
     await userEvent.click(within(last).getByRole('button', { name: 'Delete topic' }));
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(EMPTY));
+    await vi.waitFor(() => expect(document.activeElement).toBe(topicList()));
   });
 
   it('keeps a topic that is not fully deleted, and counts its items again', async () => {
@@ -987,7 +1082,7 @@ describe('Settings: topics', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Delete topic' }));
     expect(await screen.findByText('Could not delete the topic. Try again.')).toBeTruthy();
     expect(screen.getByRole('dialog', { name: 'Delete the topic Travel?' })).toBeTruthy();
-    expect(topicNames()).toEqual(['Travel']);
+    expect(topicNames()).toEqual(['English', 'Travel']);
   });
 
   it('deletes once, however quickly Delete is pressed again', async () => {
@@ -1009,7 +1104,7 @@ describe('Settings: offline', () => {
   it('disables what saves or exports and says why; voices still work', async () => {
     speechWith([voice('samantha', 'en-US'), voice('alex', 'en-US')]);
     const { setOnline, prefs } = setup({
-      topics: [{ id: 't-travel', name: 'Travel', createdAt: NOW }],
+      topics: [{ id: 'list-travel', name: 'Travel' }],
     });
     setOnline(false);
     flush();

@@ -28,7 +28,7 @@ Orbit helps a learner keep what they learn, with as little time and effort as po
 
 1. **Capture.** Save a word, phrase, grammar rule or study question in about two seconds, without leaving what you are reading.
 2. **Process.** An AI teacher drafts a well-formed card: meanings, closest equivalents in the learner's languages, related forms, examples, or a key-point answer. The learner approves or adjusts it, and can talk to the AI about it.
-3. **Practise.** Every card comes back just before it would be forgotten (FSRS scheduling), in short sessions that start with one tap, for all topics or one.
+3. **Practise.** Every card comes back just before it would be forgotten (FSRS scheduling). One tap starts, for all topics or one, and practice goes on for as long as the learner likes.
 
 Success means two things. Items the learner chose to keep stay remembered at their target level. Capture never pulls the learner out of their reading.
 
@@ -47,7 +47,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Moving existing study notes in: paste a list of questions; each line becomes one item.
   - Hands busy or typing slow: tap the microphone in any text field and speak.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
-- **Practice moments.** A few free minutes. One tap starts a 10-minute session, optionally for one topic. *Practise more* continues.
+- **Practice moments.** A few free minutes, or an hour. One tap starts, optionally for one topic, and the learner stops at any card. The most urgent cards come first, so a short session is never wasted.
 - **Connectivity.** The learner studies where internet is available. Orbit assumes a connection and does not work offline.
 
 ## Capabilities and Constraints
@@ -58,13 +58,14 @@ Success means two things. Items the learner chose to keep stay remembered at the
 - Voice input in every text field: speak, check the transcript, save ([ADR 0012](docs/decisions/0012-voice-input-and-pronunciation.md)).
 - Pronunciation in American and British English, with IPA for both on the AI's cards. On a card the learner writes, IPA is optional.
 - Item kinds: **vocabulary** (word, phrase, idiom, phrasal verb), **grammar** (a rule) and **question** (a self-made study question).
-- Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level and set topics.
+- Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level, and set a question's topics. The oldest items come first.
 - Practice:
-  - A one-tap session builder: due cards first, then a few new cards, within the session length set in Settings. An optional topic filter.
+  - One button, at any time, with no length to choose: due cards first, then a few new cards at once, then cards that are not due yet ([ADR 0018](docs/decisions/0018-practice-without-a-length.md)). An optional topic filter.
   - Exercises that grow with memory strength: recognize, recall, fill the gap, use it in a sentence (AI-checked), apply a rule, answer a question.
   - Two-button grading: *Forgot* and *Remembered*.
+- Topics: one list. Words and grammar are always *English*; study questions get topics that the learner adds in Settings, and the AI only chooses from that list ([ADR 0019](docs/decisions/0019-topics-from-one-list.md)).
 - Library: search, filter by kind, topic, level and state; edit or archive.
-- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, session length and new cards per session, default accent and voices, theme, and renaming or deleting topics.
+- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, how many new cards to learn at once, default accent and voices, theme, and the list of topics.
 - Export of all data as JSON.
 
 **Constraints**

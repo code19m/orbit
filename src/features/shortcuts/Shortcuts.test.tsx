@@ -55,8 +55,6 @@ async function setup() {
       practice: {
         due: () => [card('a')],
         fresh: () => [],
-        estimate: () => () => 30,
-        refreshEstimate: () => {},
         schedulers: createMemo(async () => schedulers),
       },
       signOut: async () => {},
@@ -77,7 +75,7 @@ async function setup() {
       </AppContext>
     );
   });
-  await screen.findByText('1 card · about 1 min');
+  await screen.findByRole('button', { name: 'Start practice' });
   setListening(true);
   return { history, onCapture };
 }
@@ -92,7 +90,7 @@ function press(key: string, options: KeyboardEventInit = {}, target: EventTarget
 const field = () => screen.getByRole('textbox', { name: 'Add a word, phrase or question' });
 
 beforeEach(() => {
-  vi.mocked(cardsAhead).mockResolvedValue([]);
+  vi.mocked(cardsAhead).mockResolvedValue({ cards: [], next: undefined });
   vi.mocked(newCardsStream).mockReturnValue((next) => {
     next([]);
     return () => {};

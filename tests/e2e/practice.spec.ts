@@ -10,10 +10,11 @@ import {
   quickCapture,
   reachable,
   screenMessage,
-  sessionSize,
+  startPractice,
   startSession,
   summary,
   toast,
+  waitingCards,
   wholeLabel,
 } from './support/app';
 import { practiseElsewhere } from './support/emulator';
@@ -22,12 +23,12 @@ import { expect, expectAccessible, settle, test } from './support/fixtures';
 test('a captured word, rule and question are approved, then practised to the summary', async ({
   signedIn: page,
 }) => {
-  await quickCapture(page, 'serendipity');
-  await quickCapture(page, 'present perfect tense');
   await quickCapture(page, 'why is the sky blue?');
+  await quickCapture(page, 'present perfect tense');
+  await quickCapture(page, 'serendipity');
   await goTo(page, 'Inbox');
   await inboxRow(page, 'why is the sky blue?').click();
-  // Approve opens the item below, so they are approved newest first, and practised in that order.
+  // Approve opens the item below, so they are approved oldest first, and practised in that order.
   for (const title of ['why is the sky blue?', 'present perfect tense', 'serendipity']) {
     await expect(draftCard(page, title)).toBeVisible();
     await page.getByRole('button', { name: 'Approve' }).click();
@@ -36,7 +37,9 @@ test('a captured word, rule and question are approved, then practised to the sum
 
   // The word's two cards are siblings, so a session shows one of them.
   await goTo(page, 'Today');
-  await expect(sessionSize(page, 3)).toBeVisible();
+  await expect(waitingCards(page, 'New')).toHaveText('3');
+  await expect(waitingCards(page, 'Due')).toHaveText('0');
+  await expectAccessible(page);
   await startSession(page);
 
   const card = page.getByRole('article');
@@ -90,11 +93,11 @@ test.describe('with approved questions', () => {
     },
   });
 
-  test('Stop ends the session at once, and the cards not graded stay due', async ({
+  test('Stop ends the session at once, and the cards not graded still wait', async ({
     signedIn: page,
     isMobile,
   }) => {
-    await expect(sessionSize(page, 3)).toBeVisible();
+    await expect(waitingCards(page, 'New')).toHaveText('3');
     await startSession(page);
     // New cards come in the order they were approved.
     await expect(page.getByRole('article').getByText('why is the sky blue?')).toBeVisible();
@@ -108,7 +111,7 @@ test.describe('with approved questions', () => {
     await expect(summary(page)).toBeVisible();
     await expect(page.getByText('1 card. You remembered 1.')).toBeVisible();
     await page.getByRole('link', { name: 'Done' }).click();
-    await expect(sessionSize(page, 2)).toBeVisible();
+    await expect(waitingCards(page, 'New')).toHaveText('2');
   });
 
   test('without a connection, grading waits and says why, and a session starts once back online', async ({
@@ -138,7 +141,7 @@ test.describe('with approved questions', () => {
     await page.getByRole('link', { name: 'Done' }).click();
 
     await context.setOffline(true);
-    await page.getByRole('button', { name: 'Start' }).click();
+    await startPractice(page).click();
 
     await expect(screenMessage(page, 'Could not start the session.')).toBeVisible();
     await expect(screenMessage(page, 'Check your connection and try again.')).toBeVisible();
@@ -192,7 +195,6 @@ test.describe('with approved questions', () => {
       await page.getByRole('button', { name: 'Stop' }).click();
 
       await expect(summary(page)).toBeVisible();
-      expect(await wholeLabel(page.getByRole('button', { name: 'Practise more' }))).toBe(true);
       expect(await wholeLabel(page.getByRole('link', { name: 'Done' }))).toBe(true);
     });
   });

@@ -10,7 +10,9 @@ import {
   quickCapture,
   reachable,
   screenMessage,
+  startPractice,
   toast,
+  waitingCards,
 } from './support/app';
 import { discardElsewhere } from './support/emulator';
 import { expect, expectAccessible, test } from './support/fixtures';
@@ -27,11 +29,11 @@ test('an empty Inbox says how to fill it', async ({ signedIn: page }) => {
 test('approving opens the next item, then the list, and Today counts the new cards', async ({
   signedIn: page,
 }) => {
-  await quickCapture(page, 'serendipity');
   await quickCapture(page, 'why is the sky blue?');
+  await quickCapture(page, 'serendipity');
 
   await goTo(page, 'Inbox');
-  // Newest first; each row says the kind and the state of its draft.
+  // Oldest first; each row says the kind and the state of its draft.
   const rows = inboxList(page).getByRole('link');
   await expect(rows).toHaveText([
     /why is the sky blue\?\s*Question\s*Ready/,
@@ -49,18 +51,11 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(
     page.getByText('Explain or use it yourself. Reviews come more often.'),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'New topic' }).click();
-  const newTopic = page.getByRole('dialog', { name: 'New topic' });
-  await newTopic.getByRole('textbox', { name: 'Name' }).fill('Science');
-  await newTopic.getByRole('button', { name: 'Add topic' }).click();
-  await expect(newTopic).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Science', pressed: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Approve' }).click();
 
-  // The item below opens; the new topic is now one of the learner's, not chosen for this one.
+  // The item below opens.
   await expect(draftCard(page, 'serendipity')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Science', pressed: false })).toBeVisible();
   await page.getByRole('button', { name: 'Approve' }).click();
 
   await expect(page).toHaveURL(/\/inbox$/);
@@ -70,13 +65,9 @@ test('approving opens the next item, then the list, and Today counts the new car
   await expect(page).toHaveURL(/\/inbox$/);
 
   await goTo(page, 'Today');
-  await expect(page.getByText(/^2 cards · about \d+ min$/)).toBeVisible();
-  await expect(page.getByText('2 new', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  await expect(waitingCards(page, 'New')).toHaveText('2');
+  await expect(startPractice(page)).toBeVisible();
   await expectAccessible(page);
-  await page.getByRole('button', { name: 'Science' }).click();
-  await expect(page.getByText(/^1 card · about \d+ min$/)).toBeVisible();
-  await expect(page.getByText('1 new', { exact: true })).toBeVisible();
 });
 
 test('Discard opens the list, and Undo brings the item back', async ({ signedIn: page }) => {
@@ -187,8 +178,8 @@ test('the card is stored as the learner and the AI changed it, with the related 
   signedIn: page,
 }) => {
   // A second item, so that approving opens it, with the toast over its screen.
-  await quickCapture(page, 'ephemeral');
   await quickCapture(page, 'serendipity');
+  await quickCapture(page, 'ephemeral');
   await openInboxItem(page, 'serendipity');
   const draft = page.getByRole('region', { name: 'Draft' });
   const approve = page.getByRole('button', { name: 'Approve' });

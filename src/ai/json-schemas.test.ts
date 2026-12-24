@@ -58,13 +58,16 @@ function smallest(schema: Schema, key = ''): unknown {
   }
 }
 
-const proposal = (kind: (typeof ITEM_KINDS)[number] | null, languages: string[] = []) =>
-  proposalJsonSchema(kind, languages) as Schema;
+const proposal = (
+  kind: (typeof ITEM_KINDS)[number] | null,
+  languages: string[] = [],
+  topics: string[] = [],
+) => proposalJsonSchema(kind, languages, topics) as Schema;
 
 describe('JSON schemas for Gemini', () => {
   it('use only supported keywords', () => {
     const schemas = [
-      proposal(null, ['uz', 'ru']),
+      proposal(null, ['uz', 'ru'], ['English']),
       SENTENCE_CHECK_JSON_SCHEMA,
       ANSWER_JSON_SCHEMA,
       TRANSCRIPT_JSON_SCHEMA,
@@ -90,7 +93,21 @@ describe('JSON schemas for Gemini', () => {
     const schema = proposal(null);
 
     expect(schema.properties?.kind?.enum).toEqual([...ITEM_KINDS]);
-    expect(schema.required).toEqual(['kind', 'level', 'topics']);
+    expect(schema.required).toEqual(['kind', 'level']);
+  });
+
+  it('let a question choose topics from the list and no other; nothing else has topics', () => {
+    const list = ['English', 'Databases'];
+    const topics = (kind: Parameters<typeof proposal>[0], names = list) =>
+      proposal(kind, [], names).properties?.topics;
+
+    for (const kind of ['question', null] as const) {
+      expect(topics(kind)).toMatchObject({ minItems: 0, maxItems: 3, items: { enum: list } });
+      // An empty list of choices would be refused.
+      expect(topics(kind, [])).toBeUndefined();
+    }
+    expect(topics('vocab')).toBeUndefined();
+    expect(topics('grammar')).toBeUndefined();
   });
 
   it('require the content of a kind the learner chose, and offer no other', () => {

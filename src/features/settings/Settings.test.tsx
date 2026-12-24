@@ -149,6 +149,7 @@ function setup(start: Start = {}) {
 
 const group = (name: string) => screen.getByRole('region', { name });
 const radio = (name: string) => screen.getByRole('radio', { name }) as HTMLInputElement;
+const target = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
 const aboutMe = () => screen.getByRole('textbox', { name: 'About me' }) as HTMLTextAreaElement;
 const languageNames = () =>
   within(screen.getByRole('list', { name: 'Translation languages, in order' }))
@@ -208,12 +209,12 @@ describe('Settings: saving', () => {
   it('shows the stored value again when a save fails', async () => {
     const { writes } = setup({ hold: true });
 
-    await userEvent.click(radio('20 min'));
-    expect(radio('20 min').checked).toBe(true);
+    await userEvent.click(radio('20'));
+    expect(radio('20').checked).toBe(true);
     writes[0]?.fail();
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(radio('10 min').checked).toBe(true);
+    expect(radio('10').checked).toBe(true);
     expect(within(group('Practice')).queryByText('Saved')).toBeNull();
   });
 
@@ -221,38 +222,43 @@ describe('Settings: saving', () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('5 min'));
-    await user.click(radio('20 min'));
-    await user.click(radio('0'));
+    await user.click(radio('5'));
+    await user.click(radio('20'));
+    await user.click(screen.getByRole('button', { name: 'Increase Recognize' }));
+    await user.click(screen.getByRole('button', { name: 'Increase Master' }));
     // The second write waits for the first, and carries every change made meanwhile.
-    expect(writes.map((write) => write.change)).toEqual([{ session: { minutes: 5 } }]);
-    expect(radio('20 min').checked).toBe(true);
+    expect(writes.map((write) => write.change)).toEqual([{ session: { newCards: 5 } }]);
+    expect(radio('20').checked).toBe(true);
 
     writes[0]?.land();
     await vi.waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]?.change).toEqual({ session: { minutes: 20, newCards: 0 } });
+    expect(writes[1]?.change).toEqual({
+      session: { newCards: 20 },
+      retention: { recognize: 0.86, master: 0.93 },
+    });
     // The first write's value is stored now, but the newer choice still shows.
-    expect(radio('20 min').checked).toBe(true);
-    expect(within(group('Practice')).queryByText('Saved')).toBeNull();
+    expect(radio('20').checked).toBe(true);
+    expect(within(group('Memory targets')).queryByText('Saved')).toBeNull();
 
     writes[1]?.land();
-    expect(await within(group('Practice')).findByText('Saved')).toBeTruthy();
-    expect(radio('20 min').checked).toBe(true);
-    expect(radio('0').checked).toBe(true);
+    expect(await within(group('Memory targets')).findByText('Saved')).toBeTruthy();
+    expect(radio('20').checked).toBe(true);
+    expect(target('Recognize').value).toBe('86%');
+    expect(target('Master').value).toBe('93%');
   });
 
   it('keeps a newer change when an older write fails', async () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('5 min'));
-    await user.click(radio('20 min'));
+    await user.click(radio('5'));
+    await user.click(radio('20'));
     writes[0]?.fail();
 
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
     await vi.waitFor(() => expect(writes).toHaveLength(2));
-    expect(writes[1]?.change).toEqual({ session: { minutes: 20 } });
-    expect(radio('20 min').checked).toBe(true);
+    expect(writes[1]?.change).toEqual({ session: { newCards: 20 } });
+    expect(radio('20').checked).toBe(true);
   });
 
   it('shows a new theme at once, even while its write waits for an earlier one', async () => {
@@ -262,7 +268,7 @@ describe('Settings: saving', () => {
       within(group('Appearance')).getByText(/^Orbit (follows|stays)/).textContent;
     expect(description()).toBe('Orbit follows the light or dark setting of your device.');
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.click(radio('Dark'));
 
     expect(writes).toHaveLength(1);
@@ -282,7 +288,7 @@ describe('Settings: saving', () => {
     const { writes, showTheme, leave } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.click(radio('Dark'));
     leave();
     expect(showTheme).toHaveBeenLastCalledWith('dark');
@@ -300,13 +306,13 @@ describe('Settings: saving', () => {
     const { writes } = setup({ hold: true });
     const user = userEvent.setup();
 
-    await user.click(radio('20 min'));
+    await user.click(radio('20'));
     await user.selectOptions(screen.getByRole('combobox', { name: 'UK voice' }), 'google-uk');
     expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
 
     writes[0]?.fail();
     expect(await screen.findByText('Could not save. Try again.')).toBeTruthy();
-    expect(radio('10 min').checked).toBe(true);
+    expect(radio('10').checked).toBe(true);
     expect(within(group('Pronunciation')).getByText('Saved')).toBeTruthy();
   });
 

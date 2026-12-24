@@ -30,7 +30,7 @@ import styles from './Gallery.module.css';
 /** Development-only page that shows every ui component, for visual and keyboard checks. */
 export default function Gallery() {
   const [topic, setTopic] = createSignal('All topics');
-  const [minutes, setMinutes] = createSignal<'5' | '10' | '20'>('10');
+  const [newCards, setNewCards] = createSignal<'0' | '5' | '10'>('10');
   const [accent, setAccent] = createSignal<'us' | 'uk'>('us');
   const [kind, setKind] = createSignal<'auto' | 'vocab' | 'grammar' | 'question'>('auto');
   const [text, setText] = createSignal('');
@@ -112,15 +112,15 @@ export default function Gallery() {
             </For>
           </ChipRow>
           <SegmentedControl
-            label="Session length"
-            description="Due cards come first; new cards fill the time left."
+            label="New cards at once"
+            description="0 turns new cards off."
             options={[
-              { value: '5', label: '5 min' },
-              { value: '10', label: '10 min' },
-              { value: '20', label: '20 min' },
+              { value: '0', label: '0' },
+              { value: '5', label: '5' },
+              { value: '10', label: '10' },
             ]}
-            value={minutes()}
-            onChange={setMinutes}
+            value={newCards()}
+            onChange={setNewCards}
           />
           <SegmentedControl
             label="Accent"
@@ -173,7 +173,6 @@ export default function Gallery() {
               <RouteLine total={11} done={done()} current label={`Card ${done() + 1} of 11`} />
               <div class={styles.meta}>
                 <span>Card {done() + 1} of 11</span>
-                <span>about 4 min left</span>
               </div>
             </div>
           </Surface>
@@ -193,7 +192,9 @@ export default function Gallery() {
               Next
             </Button>
           </div>
-          <RouteLine total={24} done={0} label="24 cards" />
+          <RouteLine total={20} done={12} current label="Card 13 of 20" />
+          <RouteLine total={120} done={45} current label="Card 46 of 120" />
+          <RouteLine total={120} done={3} current label="Card 4 of 120" />
         </section>
 
         <section class={styles.section}>

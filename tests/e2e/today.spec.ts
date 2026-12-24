@@ -1,4 +1,4 @@
-import { navigation, quickCapture, quickCaptureField, toast } from './support/app';
+import { navigation, quickCapture, quickCaptureField, startPractice, toast } from './support/app';
 import { expect, expectAccessible, test } from './support/fixtures';
 
 test('a new learner sees what to do first, and no Inbox row', async ({ signedIn: page }) => {
@@ -6,7 +6,7 @@ test('a new learner sees what to do first, and no Inbox row', async ({ signedIn:
   await expect(
     page.getByText('Capture something to learn, then approve its card in the Inbox.'),
   ).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start' })).toHaveCount(0);
+  await expect(startPractice(page)).toHaveCount(0);
   await expect(page.getByRole('main').getByRole('link')).toHaveCount(0);
   await expectAccessible(page);
 });

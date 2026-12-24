@@ -10,14 +10,14 @@ import {
   Show,
   Switch,
 } from 'solid-js';
-import { cardsAhead } from '~/data/cards';
+import { cardsAhead, NEW_CARDS_LIMIT } from '~/data/cards';
 import { captureItem, removeItem } from '~/data/items';
 import { draftStatus } from '~/domain/draft';
 import { LIMITS } from '~/domain/model';
 import { letterOf, needsConnection, ownsKeys, SAVE_FAILED, UNDO_FAILED } from '~/features/common';
 import { useApp } from '~/features/context';
 import { InboxRow } from '~/features/inbox';
-import { buildPlan, createFreshCards } from '~/features/practice';
+import { countWaiting, createFreshCards, orderCards } from '~/features/practice';
 import { VoiceTextField } from '~/features/voice';
 import {
   Button,
@@ -37,55 +37,64 @@ import styles from './Today.module.css';
 
 const CAPTURE_HINT = 'The AI drafts a card from what you save. Check it in the Inbox.';
 
+/** How many of the Inbox's items Today shows; the panel links to the rest. */
+const INBOX_ROWS = 4;
+
 /** True when a key press is typing, not a shortcut (screens.md §1, Focus and keyboard). */
 function isTyping(event: KeyboardEvent): boolean {
   return event.metaKey || event.ctrlKey || event.altKey || ownsKeys(event);
 }
 
-/** Today (screens.md §4): start a session, capture, and see what waits in the Inbox. */
+/** Today (screens.md §4): start practice, capture, and see what waits in the Inbox. */
 export function Today() {
   return (
     <div class={styles.page}>
-      <SessionPanel />
+      <PracticePanel />
       <CapturePanel />
       <InboxPanel />
     </div>
   );
 }
 
-function SessionPanel() {
+function PracticePanel() {
   const app = useApp();
   const navigate = useNavigate();
   const [topicId, setTopicId] = createSignal<string | undefined>(undefined);
 
   const fresh = createFreshCards(app, topicId);
-  const plan = createMemo(() =>
-    buildPlan({
+  const order = createMemo(() =>
+    orderCards({
       cards: [...app.practice.due(), ...fresh()],
       topicId: topicId(),
       now: app.clock(),
-      session: app.settings().session,
-      estimate: app.practice.estimate(),
+      newCards: app.settings().session.newCards,
       schedulers: app.practice.schedulers(),
     }),
   );
-  const empty = () => plan().cards.length === 0;
-  // New cards wait, but the learner set new cards per session to 0.
+  const waiting = createMemo(() => countWaiting(order()));
+  // Practice also shows cards that are not due yet, so it can start when the learner has any
+  // card. The lists hold only some of them: without one there, a single card is read to know.
+  const noneListed = createMemo(() => order().length === 0);
+  const startable = createMemo((): boolean | Promise<boolean> => {
+    if (!noneListed()) return true;
+    return cardsAhead(app.store, app.now(), { topicId: topicId(), max: 1 }).then(
+      (cards) => cards.length > 0,
+    );
+  });
+  // New cards wait, but the learner turned them off.
   const newCardsOff = () => app.settings().session.newCards === 0 && fresh().length > 0;
-  const href = (ahead: boolean) => {
-    const query = new URLSearchParams();
-    const id = topicId();
-    if (id !== undefined) query.set('topic', id);
-    if (ahead) query.set('ahead', '1');
-    const search = query.toString();
-    return search ? `/practice?${search}` : '/practice';
+  /** "7", or "50+" when the list of new cards is cut: more of them wait. */
+  const freshCount = () => {
+    const count = waiting().fresh;
+    return count > 0 && fresh().length >= NEW_CARDS_LIMIT ? `${count}+` : count;
   };
 
   const start = () => {
-    if (!empty()) navigate(href(false));
+    const id = topicId();
+    if (startable()) navigate(id === undefined ? '/practice' : `/practice?topic=${id}`);
   };
 
-  // Enter or S starts the session, unless the learner is typing (screens.md §10). Enter on a
+  // Enter or S starts practice, unless the learner is typing (screens.md §10). Enter on a
   // focused button or link is that control's own action.
   const onKey = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || isTyping(event)) return;
@@ -95,19 +104,18 @@ function SessionPanel() {
       start();
     }
   };
-  // Listens only while there is a session to start: before the plan is known, a key press
-  // has nothing to start.
+  // Listens only while practice can start: before that is known, a key press starts nothing.
   createEffect(
-    () => !empty(),
-    (startable) => {
-      if (!startable) return;
+    () => startable(),
+    (ready) => {
+      if (!ready) return;
       document.addEventListener('keydown', onKey);
       return () => document.removeEventListener('keydown', onKey);
     },
   );
 
   return (
-    <Panel title="Practice" class={styles.session}>
+    <Panel title="Practice" class={styles.practice}>
       <Show when={app.topics().length > 0}>
         <ChipRow label="Topic" scroll>
           <Chip pressed={topicId() === undefined} onClick={() => setTopicId(undefined)}>
@@ -123,60 +131,54 @@ function SessionPanel() {
         </ChipRow>
       </Show>
 
-      <div class={styles.summary} aria-busy={isPending(() => plan()) ? 'true' : undefined}>
-        <Show
-          when={!empty()}
-          fallback={
-            <Loading fallback={<Skeleton width="60%" height="var(--text-title)" />}>
-              <NothingDue topicId={topicId()} newCardsOff={newCardsOff()} href={href(true)} />
-            </Loading>
-          }
-        >
-          <Stats>
-            <Stat label="Due" value={plan().due} />
-            <Stat label="New" value={plan().fresh} />
-            <Stat label="Time" value={plan().minutes} unit="min" />
-          </Stats>
-          <Button class={styles.start} shortcut="S" onClick={start}>
-            Start
-          </Button>
-        </Show>
+      <div class={styles.start} aria-busy={isPending(() => startable()) ? 'true' : undefined}>
+        <Loading fallback={<StartSkeleton />}>
+          <Show
+            when={startable()}
+            fallback={<NoCards inTopic={topicId() !== undefined} newCardsOff={newCardsOff()} />}
+          >
+            <Stats>
+              <Stat label="Due" value={waiting().due} />
+              <Stat label="New" value={freshCount()} />
+            </Stats>
+            <Button class={styles.action} shortcut="S" onClick={start}>
+              Start practice
+            </Button>
+          </Show>
+        </Loading>
       </div>
     </Panel>
   );
 }
 
-/**
- * Nothing to start in the filter. "Practise ahead" when some cards are not due yet; else why
- * not, and a first step. One card is read to know, again when the topic changes.
- */
-function NothingDue(props: { topicId: string | undefined; newCardsOff: boolean; href: string }) {
-  const app = useApp();
-  const anyAhead = createMemo(async () => {
-    // Read before the first await, so that a topic change reads again.
-    const topicId = props.topicId;
-    const cards = await cardsAhead(app.store, app.now(), { topicId, max: 1 });
-    return cards.length > 0;
-  });
+/** The numbers and the button on their way, in their shape. */
+function StartSkeleton() {
+  return (
+    <>
+      <Skeleton width="var(--width-phrase)" height="var(--size-button)" />
+      <Skeleton height="var(--size-button)" class={styles.action} />
+    </>
+  );
+}
+
+/** Nothing to practise in the filter: why, and a first step. */
+function NoCards(props: { inTopic: boolean; newCardsOff: boolean }) {
   return (
     <Switch>
-      <Match when={anyAhead()}>
-        <p class={styles.title}>Nothing is due.</p>
-        <p class={styles.mix}>Practise ahead reviews the cards you are closest to forgetting.</p>
-        <ButtonLink block variant="secondary" href={props.href} class={styles.start}>
-          Practise ahead
+      <Match when={props.newCardsOff}>
+        <p class={styles.title}>New cards are off.</p>
+        <ButtonLink variant="secondary" href="/settings" class={styles.action}>
+          Open Settings
         </ButtonLink>
       </Match>
-      <Match when={props.newCardsOff}>
-        <p class={styles.title}>Nothing is due.</p>
-        <p class={styles.mix}>New cards are turned off. You can turn them on in Settings.</p>
-      </Match>
-      <Match when={props.topicId !== undefined}>
+      <Match when={props.inTopic}>
         <p class={styles.title}>No cards in this topic yet.</p>
       </Match>
       <Match when={true}>
-        <p class={styles.title}>No cards yet.</p>
-        <p class={styles.mix}>Capture something to learn, then approve its card in the Inbox.</p>
+        <div>
+          <p class={styles.title}>No cards yet.</p>
+          <p class={styles.next}>Capture something to learn, then approve its card in the Inbox.</p>
+        </div>
       </Match>
     </Switch>
   );
@@ -259,10 +261,7 @@ function CapturePanel() {
   );
 }
 
-/** How many of the Inbox's items Today shows; the panel links to the rest. */
-const INBOX_ROWS = 4;
-
-/** The Inbox's first items, to check right from here. Hidden while the Inbox is empty. */
+/** The Inbox's first items, to open right from here. Hidden while the Inbox is empty. */
 function InboxPanel() {
   const app = useApp();
   const first = createMemo(() => app.inbox().slice(0, INBOX_ROWS));

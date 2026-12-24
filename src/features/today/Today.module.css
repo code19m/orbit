@@ -1,36 +1,65 @@
+/*
+ * Today (screens.md §4). Phones: one column, practice first. From 64 rem, practice and the Inbox
+ * share the wide column and the capture field stands beside them.
+ */
 .page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  max-width: var(--width-reading);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "practice"
+    "capture"
+    "inbox";
+  gap: var(--page-gap);
 }
 
-.session {
-  /* The card's padding, which the topic chips scroll under to reach its edges (ChipRow). */
-  --chip-row-bleed: var(--space-5);
+@media (min-width: 64rem) {
+  .page {
+    grid-template-columns: minmax(0, 1fr) var(--width-aside);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+      "practice capture"
+      "inbox capture";
+    align-items: start;
+  }
+}
+
+.practice {
+  /* The panel's padding, which the topic chips scroll under to reach its edges (ChipRow). */
+  --chip-row-bleed: var(--panel-padding);
+  grid-area: practice;
+}
+
+.capture {
+  grid-area: capture;
+}
+
+.inbox {
+  grid-area: inbox;
+}
+
+/* The numbers, and the button that starts with them: below on phones, beside where it fits. */
+.start {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  padding: var(--chip-row-bleed);
-}
-
-.summary {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
   transition: opacity var(--duration-quick) var(--ease-smooth-out);
 }
 
-.summary[aria-busy="true"] {
+.start[aria-busy="true"] {
   opacity: var(--opacity-disabled);
 }
 
-.size {
-  font-size: var(--text-headline);
-  font-weight: var(--weight-strong);
-  line-height: var(--leading-tight);
-  letter-spacing: var(--tracking-display);
-  font-variant-numeric: tabular-nums;
+@media (min-width: 40rem) {
+  .start {
+    flex-direction: row;
+    align-items: end;
+    justify-content: space-between;
+    margin-top: var(--space-2);
+  }
+
+  .action {
+    flex: 0 1 var(--width-action);
+  }
 }
 
 .title {
@@ -39,24 +68,10 @@
   letter-spacing: var(--tracking-tight);
 }
 
-.mix {
+.next {
+  max-width: var(--width-reading);
+  margin-top: var(--space-1);
   color: var(--color-ink-2);
-  font-variant-numeric: tabular-nums;
-}
-
-.start {
-  margin-top: var(--space-4);
-}
-
-.capture {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.heading {
-  font-size: var(--text-title);
-  letter-spacing: var(--tracking-tight);
 }
 
 .captureForm {
@@ -73,4 +88,12 @@
 /* Lines up with the 48 px field next to it. */
 .save {
   min-height: var(--size-control);
+}
+
+/* In the side column the field takes the whole line, and Save goes below it. */
+@media (min-width: 64rem) {
+  .captureForm {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }

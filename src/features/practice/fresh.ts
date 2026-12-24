@@ -11,7 +11,7 @@ const NO_CARDS: Source<Card[]> = (next) => {
 };
 
 /**
- * The first page of new cards a session chooses from, for Today and Practice alike. A topic's
+ * The first page of new cards that practice chooses from, for Today and Practice alike. A topic's
  * new cards come from their own query, because the app-wide list holds only the oldest ones.
  */
 export function createFreshCards(

@@ -1,3 +1,3 @@
 export { createFreshCards } from './fresh';
+export { countWaiting, type OrderInput, orderCards, type Waiting } from './order';
 export { Practice } from './Practice';
-export { buildPlan, mixLabel, type Plan, type PlanInput, sizeLabel } from './plan';

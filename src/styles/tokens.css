@@ -132,6 +132,7 @@
   --width-sheet: 35rem;
   --width-menu: 13rem;
   --width-hint: 17rem;
+  --width-action: 15rem; /* a primary button beside other content */
   --width-panel: 27rem; /* one short form in the middle of the window, such as sign-in */
   --width-prose-short: 32ch; /* empty-state sentence */
   --width-phrase: 6em; /* a short phrase on a line of text ("Due in 5 days"), while it loads */

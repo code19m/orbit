@@ -83,7 +83,11 @@ export default defineConfig({
     }),
   ],
   resolve: {
-    alias: { '~': fileURLToPath(new URL('./src', import.meta.url)) },
+    alias: {
+      '~': fileURLToPath(new URL('./src', import.meta.url)),
+      // Firestore brings it in for a kind of query that Orbit does not have.
+      re2js: fileURLToPath(new URL('./src/data/no-patterns.ts', import.meta.url)),
+    },
   },
   build: {
     // Keep licence comments (/*! ... */): the icon set's ISC and MIT notices must ship.

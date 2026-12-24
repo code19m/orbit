@@ -11,7 +11,7 @@ import { CaptureSheet } from '~/features/capture';
 import { AppContext } from '~/features/context';
 import { LibraryProvider } from '~/features/library-session';
 import { Shortcuts } from '~/features/shortcuts';
-import type { DevicePrefs } from '~/platform';
+import type { Connection, DevicePrefs } from '~/platform';
 import { clearToasts } from '~/ui';
 import { startDrafting } from './drafting';
 import { Frame } from './Frame';
@@ -35,9 +35,9 @@ export interface SignedInProps {
   /** Fixed for this app: another account gets a new one. */
   uid: string;
   account: Accessor<Account>;
-  online: Accessor<boolean>;
+  connection: Connection;
   prefs: DevicePrefs;
-  banners: () => JSX.Element;
+  banners: (unsaved?: Accessor<number>) => JSX.Element;
   children?: JSX.Element;
 }
 
@@ -49,7 +49,7 @@ export default function SignedIn(props: SignedInProps) {
     firebase: props.firebase,
     uid: props.uid,
     account: props.account,
-    online: props.online,
+    connection: props.connection,
     prefs: props.prefs,
     ai: createAi(),
     showTheme: (theme) => setShownTheme(theme),
@@ -75,7 +75,7 @@ export default function SignedIn(props: SignedInProps) {
         account={props.account()}
         inboxCount={readyCount}
         onCapture={capture}
-        banners={props.banners()}
+        banners={props.banners(app.unsaved)}
       >
         {/* The Library's listeners stay open while signed in (architecture.md §3, reads). */}
         <LibraryProvider>

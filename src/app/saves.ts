@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, onCleanup } from 'solid-js';
+import { type Accessor, createEffect, createSignal, onCleanup } from 'solid-js';
 import { type Action, laneOf, parseEntry, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
 import { capturedItem, DraftChangedError, NotInInboxError, relatedItems } from '~/data/items';
@@ -30,8 +30,10 @@ export interface SavesInput {
 export interface Saves {
   /** Resolves to false when the server refused the action, which a toast explains. */
   save: (action: Action, at?: Date) => Promise<boolean>;
-  /** Waits until everything is saved, at most `ms`; resolves to whether it is. */
-  settled: (ms: number) => Promise<boolean>;
+  /** How many actions the server does not have yet. */
+  unsaved: Accessor<number>;
+  /** Waits until everything is saved, at most `ms`; resolves to how many actions are not. */
+  settled: (ms: number) => Promise<number>;
   /** The items in the Inbox, oldest first. */
   inbox: ListChange<Item>;
   /** Practised cards; one graded here is among them, whenever it is due. */
@@ -55,6 +57,7 @@ interface Overlay<T, C> {
 export function createSaves(input: SavesInput): Saves {
   /** The lists on screen: each hears what was saved, then that something changed. */
   const lists = new Set<{ saved: (entry: Entry<Action>) => void; show: () => void }>();
+  const [unsaved, setUnsaved] = createSignal(0);
 
   const outbox = createOutbox<Action>({
     device: input.device,
@@ -80,6 +83,7 @@ export function createSaves(input: SavesInput): Saves {
       explain(entry.action, error);
     },
     changed() {
+      setUnsaved(outbox.waiting().length);
       for (const list of lists) list.show();
     },
     now: input.now,
@@ -162,11 +166,11 @@ export function createSaves(input: SavesInput): Saves {
 
   return {
     save: outbox.add,
-    settled: (ms) =>
-      Promise.race([
-        outbox.settled().then(() => true),
-        new Promise<boolean>((done) => setTimeout(() => done(false), ms)),
-      ]),
+    unsaved,
+    async settled(ms) {
+      await Promise.race([outbox.settled(), new Promise((done) => setTimeout(done, ms))]);
+      return outbox.waiting().length;
+    },
     inbox: overlay(INBOX),
     due: overlay(DUE),
     fresh: overlay(FRESH),

@@ -1,8 +1,8 @@
 import { createRouter, useLocation } from '@solidjs/router';
 import type { JSX } from '@solidjs/web';
-import { Errored, Loading, lazy, Show } from 'solid-js';
+import { type Accessor, Errored, Loading, lazy, Show } from 'solid-js';
 import { readConfig } from '~/data/config';
-import { createDevicePrefs, createOnline } from '~/platform';
+import { createConnection, createDevicePrefs } from '~/platform';
 import { Banner, Button, ToastRegion } from '~/ui';
 import { Frame } from './Frame';
 import { routes } from './routes';
@@ -21,19 +21,26 @@ const SetupNeeded = lazy(() => import('./SetupNeeded'));
 
 const Router = createRouter({ routes });
 
+/** How many changes this device keeps until it can save them. */
+const toSave = (count: number) =>
+  count > 0 ? `${count} ${count === 1 ? 'change' : 'changes'} to save` : undefined;
+
 export function App(props: { update?: UpdateState | undefined }) {
   if (Gallery && new URLSearchParams(location.search).has('gallery')) return <Gallery />;
   return <Router>{(route) => <Root update={props.update}>{route.children}</Root>}</Router>;
 }
 
 function Root(props: { update?: UpdateState | undefined; children?: JSX.Element }) {
-  const online = createOnline();
+  const connection = createConnection();
   const prefs = createDevicePrefs();
   const config = readConfig(import.meta.env);
   const location = useLocation();
 
-  /** The notices under the header (screens.md §2). Never the update during practice. */
-  const banners = () => (
+  /**
+   * The notices under the header (screens.md §2). Never the update during practice. `unsaved`
+   * counts the learner's changes that wait for the server.
+   */
+  const banners = (unsaved?: Accessor<number>) => (
     <>
       <Show when={props.update?.ready() && location.pathname !== '/practice'}>
         <Banner
@@ -47,9 +54,9 @@ function Root(props: { update?: UpdateState | undefined; children?: JSX.Element 
           A new version of Orbit is ready.
         </Banner>
       </Show>
-      <Show when={!online()}>
-        <Banner icon="wifi-off">
-          No connection. Orbit will continue when you are back online.
+      <Show when={!connection.online()}>
+        <Banner icon="wifi-off" value={toSave(unsaved?.() ?? 0)}>
+          No connection
         </Banner>
       </Show>
     </>
@@ -81,7 +88,7 @@ function Root(props: { update?: UpdateState | undefined; children?: JSX.Element 
             </Frame>
           }
         >
-          <Gate config={ready} online={online} prefs={prefs} banners={banners}>
+          <Gate config={ready} connection={connection} prefs={prefs} banners={banners}>
             {props.children}
           </Gate>
         </Loading>

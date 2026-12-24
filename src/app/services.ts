@@ -2,6 +2,7 @@ import { type Accessor, createMemo, onCleanup, resolve, untrack } from 'solid-js
 import type { AiClient } from '~/ai/client';
 import { type Account, signOut } from '~/data/auth';
 import { dueCardsStream, newCardsStream } from '~/data/cards';
+import { firestoreServer } from '~/data/connection';
 import { createCopies, listOf, type Seen } from '~/data/copies';
 import type { Services } from '~/data/firebase';
 import { inboxStream } from '~/data/items';
@@ -14,7 +15,7 @@ import { parseTopicList, topicsStream } from '~/data/topics';
 import { createSchedulers } from '~/domain/scheduler';
 import { parseSettings } from '~/domain/settings';
 import { type AppServices, UnsavedError } from '~/features/context';
-import type { DevicePrefs } from '~/platform';
+import type { Connection, DevicePrefs } from '~/platform';
 import { createClock, endOfDay } from './clock';
 import { createSaves } from './saves';
 
@@ -22,7 +23,7 @@ export interface ServicesInput {
   firebase: Services;
   uid: string;
   account: Accessor<Account>;
-  online: Accessor<boolean>;
+  connection: Connection;
   prefs: DevicePrefs;
   ai: AiClient;
   showTheme: AppServices['showTheme'];
@@ -30,12 +31,19 @@ export interface ServicesInput {
   openItem: (itemId: string) => void;
 }
 
+export interface SignedInServices extends AppServices {
+  /** How many of the learner's changes the server does not have yet. */
+  unsaved: Accessor<number>;
+}
+
 /**
  * The signed-in app's shared state (features/context). Its listeners stay open while the
  * account is signed in, so moving between screens reads nothing again.
  */
-export function createAppServices(input: ServicesInput): AppServices {
+export function createAppServices(input: ServicesInput): SignedInServices {
   const store: UserStore = { db: input.firebase.db, uid: input.uid };
+  const { online } = input.connection;
+  onCleanup(input.connection.follow(firestoreServer(store)));
   const now = () => new Date();
   const clock = createClock(now);
 
@@ -48,7 +56,7 @@ export function createAppServices(input: ServicesInput): AppServices {
     store,
     device: input.firebase.device,
     now,
-    online: input.online,
+    online,
     schedulers: () => resolve(schedulers),
     openItem: input.openItem,
   });
@@ -88,20 +96,23 @@ export function createAppServices(input: ServicesInput): AppServices {
     copies,
     now,
     clock,
-    online: input.online,
+    online,
     prefs: input.prefs,
     ai: input.ai,
     settings: valueOnly(settings),
     showTheme: input.showTheme,
     save: saves.save,
+    unsaved: saves.unsaved,
     topics: valueOnly(topics),
     inbox: valueOnly(inbox),
     practice: { due: valueOnly(due), fresh: valueOnly(fresh), items, schedulers },
     synced: createMemo(() => seen.every((list) => list().live) || NEVER),
-    async signOut() {
+    async signOut(anyway = false) {
       // Signing out removes what this device keeps, so what waits is saved first.
-      const saved = await saves.settled(untrack(input.online) ? SIGN_OUT_WAIT_MS : 0);
-      if (!saved) throw new UnsavedError();
+      if (!anyway) {
+        const unsaved = await saves.settled(untrack(online) ? SIGN_OUT_WAIT_MS : 0);
+        if (unsaved > 0) throw new UnsavedError(unsaved);
+      }
       await signOut(input.firebase);
     },
   };

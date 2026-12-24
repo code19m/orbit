@@ -392,10 +392,10 @@ describe('changes that wait', () => {
     const answer = answers();
     const saves = setup({ inbox: [inboxItem('a')], copies: true, values });
     await vi.waitFor(() => expect(saves.inbox()).toEqual(['new']));
-    expect(await saves.settled(0)).toBe(false);
+    expect(await saves.settled(0)).toBe(2);
     await answer.accept();
     await answer.accept();
-    expect(await saves.settled(0)).toBe(true);
+    expect(await saves.settled(0)).toBe(0);
     expect(values.size).toBe(0);
   });
 

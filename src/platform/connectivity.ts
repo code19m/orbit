@@ -1,34 +1,113 @@
 import { type Accessor, createSignal, getOwner, onCleanup } from 'solid-js';
 
-/** The parts of `window` that connectivity reads. Tests pass a fake. */
-export interface OnlineWindow {
+/** The parts of `window` that a connection reads. Tests pass a fake. */
+export interface ConnectionWindow {
   readonly navigator: { readonly onLine: boolean };
+  readonly document: {
+    readonly visibilityState: DocumentVisibilityState;
+    addEventListener(type: 'visibilitychange', listener: () => void): void;
+    removeEventListener(type: 'visibilitychange', listener: () => void): void;
+  };
   addEventListener(type: 'online' | 'offline', listener: () => void): void;
   removeEventListener(type: 'online' | 'offline', listener: () => void): void;
 }
 
+/** The server that the app needs, as whatever talks to it sees it. */
+export interface Server {
+  /** Calls `tell` each time it can or cannot be reached any more, until the result is called. */
+  follow: (tell: (reached: boolean) => void) => () => void;
+  /** Tries to reach it now, not after the pause that follows a failed try. */
+  reconnect: () => void;
+}
+
+export interface Connection {
+  /** False while the server cannot be reached, as far as the app can tell. */
+  online: Accessor<boolean>;
+  /** Asks this server from now on, until the returned function is called. */
+  follow: (server: Server) => () => void;
+}
+
+/** How long the server may take for its first answer. */
+const FIRST_ANSWER_MS = 10_000;
+/** How long a dropped connection may take to come back before the app says that it is gone. */
+const DROP_MS = 2_000;
+
 /**
- * True while the browser reports a connection. It drives the "No connection" banner and disables
- * saving and AI actions, so no write waits in memory (architecture §7).
+ * Whether the app has a connection. It drives the "No connection" banner, and decides what waits
+ * for one (architecture §7).
  *
- * `false` can be wrong: on Windows behind a VPN or a firewall, browsers can report no connection
- * while the network works. So treat it as a hint for the banner: block only what ADR 0008 names
- * (writes and AI calls), and never hide content or stop reading data because of it.
+ * The browser knows only whether the device has a network. It reports one behind the login page
+ * of a hotel's Wi-Fi, and where there is no signal; behind some VPNs on Windows it reports none
+ * while the network works. So its word counts only until the server that the app follows has
+ * given its own. The two agree on one thing: when neither has a connection, it is gone at once.
  *
- * `app/` creates one instance and shares it through context. Under an owner, the listeners go
- * when the owner is disposed. Without one, they last as long as the page.
+ * `app/` creates one instance and shares it. Under an owner, the listeners go when the owner is
+ * disposed. Without one, they last as long as the page.
  */
-export function createOnline(win: OnlineWindow = window): Accessor<boolean> {
-  const [online, setOnline] = createSignal(win.navigator.onLine);
-  const goOnline = () => setOnline(true);
-  const goOffline = () => setOnline(false);
-  win.addEventListener('online', goOnline);
-  win.addEventListener('offline', goOffline);
+export function createConnection(win: ConnectionWindow = window): Connection {
+  // Following starts while the app is created, and may change what shows.
+  const [online, setOnline] = createSignal(win.navigator.onLine, { ownedWrite: true });
+  let server: Server | undefined;
+  /** What the server said last; undefined before its first answer. */
+  let reached: boolean | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const show = (value: boolean) => {
+    clearTimeout(timer);
+    setOnline(value);
+  };
+  /** Shows that the connection is gone, unless something new is known before `ms` have passed. */
+  const showLostAfter = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => setOnline(false), ms);
+  };
+
+  const update = () => {
+    if (reached === true) show(true);
+    else if (!win.navigator.onLine) show(false);
+    else if (reached === false) showLostAfter(DROP_MS);
+    else {
+      show(true);
+      if (server) showLostAfter(FIRST_ANSWER_MS);
+    }
+  };
+
+  // Phones cut the connection of an app in the background. The learner who comes back should
+  // not wait for the next try, which can be a minute away.
+  const onVisibility = () => {
+    if (win.document.visibilityState !== 'visible' || reached !== false) return;
+    server?.reconnect();
+    update();
+  };
+
+  win.addEventListener('online', update);
+  win.addEventListener('offline', update);
+  win.document.addEventListener('visibilitychange', onVisibility);
   if (getOwner()) {
     onCleanup(() => {
-      win.removeEventListener('online', goOnline);
-      win.removeEventListener('offline', goOffline);
+      clearTimeout(timer);
+      win.removeEventListener('online', update);
+      win.removeEventListener('offline', update);
+      win.document.removeEventListener('visibilitychange', onVisibility);
     });
   }
-  return online;
+
+  return {
+    online,
+    follow(next) {
+      server = next;
+      reached = undefined;
+      update();
+      const stop = next.follow((value) => {
+        reached = value;
+        update();
+      });
+      return () => {
+        stop();
+        server = undefined;
+        reached = undefined;
+        update();
+      };
+    },
+  };
 }

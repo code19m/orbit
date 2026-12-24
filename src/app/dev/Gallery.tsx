@@ -76,7 +76,9 @@ export default function Gallery() {
         <span class={styles.brand}>Orbit</span>
         <IconButton icon="search" label="Search" variant="shell" />
       </header>
-      <Banner icon="wifi-off">No connection. Saving and AI are paused.</Banner>
+      <Banner icon="wifi-off" value="3 changes to save">
+        No connection
+      </Banner>
 
       <div class={styles.content}>
         <Switch label="Dark theme" checked={dark()} onChange={toggleTheme} />

@@ -28,7 +28,7 @@ export interface AppServices {
   now: () => Date;
   /** The time, updated every minute, for what changes as time passes (due cards). */
   clock: Accessor<Date>;
-  /** False while the browser reports no connection: writes and AI calls wait (ADR 0008). */
+  /** False while the server cannot be reached: some changes, and the AI, then wait (ADR 0020). */
   online: Accessor<boolean>;
   prefs: DevicePrefs;
   /** Gemini, or the deterministic fake in tests (`VITE_AI=fake`). */
@@ -58,15 +58,15 @@ export interface AppServices {
   synced: Accessor<true>;
   /**
    * Signs out, which removes what this device keeps. Rejects with {@link UnsavedError} when the
-   * learner's last changes cannot be saved first.
+   * learner's last changes cannot be saved first, unless they choose to lose them: `anyway`.
    */
-  signOut: () => Promise<void>;
+  signOut: (anyway?: boolean) => Promise<void>;
 }
 
-/** Signing out would lose changes that wait for a connection. */
+/** Signing out would lose changes that the server does not have yet. */
 export class UnsavedError extends Error {
-  constructor() {
-    super('Some changes are not saved yet.');
+  constructor(readonly count: number) {
+    super(`Changes not saved yet: ${count}`);
     this.name = 'UnsavedError';
   }
 }

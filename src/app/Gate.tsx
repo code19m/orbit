@@ -13,14 +13,14 @@ import type { DataConfig } from '~/data/config';
 import { connect } from '~/data/firebase';
 import { live } from '~/data/live';
 import { NoAccess, SignIn } from '~/features/auth';
-import type { DevicePrefs } from '~/platform';
+import type { Connection, DevicePrefs } from '~/platform';
 import SignedIn from './SignedIn';
 
 export interface GateProps {
   config: DataConfig;
-  online: Accessor<boolean>;
+  connection: Connection;
   prefs: DevicePrefs;
-  banners: () => JSX.Element;
+  banners: (unsaved?: Accessor<number>) => JSX.Element;
   children?: JSX.Element;
 }
 
@@ -63,7 +63,7 @@ export default function Gate(props: GateProps) {
             uid={signedInUid}
             // Set whenever uid is: both come from the same signed-in session.
             account={account as Accessor<Account>}
-            online={props.online}
+            connection={props.connection}
             prefs={props.prefs}
             banners={props.banners}
           >
@@ -83,7 +83,7 @@ export default function Gate(props: GateProps) {
             await signIn(firebase);
           }}
           failure={failure()}
-          online={props.online}
+          online={props.connection.online}
         />
       </Match>
     </Switch>

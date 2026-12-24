@@ -295,6 +295,13 @@ export async function storeApproved(
   return ids;
 }
 
+/** How many grades the server has of the learner. */
+export async function storedGrades(learner: Learner): Promise<number> {
+  const reviews = `${DOCUMENTS}/users/${learner.uid}/reviews?pageSize=100`;
+  const { documents = [] } = (await call(reviews, { headers: OWNER })) as { documents?: unknown[] };
+  return documents.length;
+}
+
 /**
  * Another device grades one of the item's cards now, writing what `recordReview` in
  * src/data/reviews.ts writes: the card's next schedule and the memory target it used, and the

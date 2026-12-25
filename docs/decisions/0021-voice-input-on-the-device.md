@@ -33,19 +33,19 @@ With the engine that Orbit ships, spoken live. The words alone and most sentence
 
 | What was said | Result |
 |---|---|
-| Uzbek, 12 sentences read by people | 14% of the words wrong |
+| Uzbek, 12 sentences read by people | 13% of the words wrong |
 | Uzbek, 30 sentences | None wrong |
 | Uzbek, 119 words and short phrases | 116 right |
 | Russian, 32 sentences | 5% of the words wrong |
 | Russian, 60 single words | 40 right |
-| Uzbek with English in it, 16 sentences | 9% of the words wrong |
+| Uzbek with English in it, 16 sentences | 8% of the words wrong |
 | A sentence in one language and then one in another, half a second or less between them, 96 pairs | 5% of the words wrong, no sentence missing |
-| English, 64 sentences | 7% of the words wrong |
-| English, 120 phrases | 97 right |
-| English, 320 single words | 200 right |
-| English in an Uzbek voice, 30 sentences | 28% of the words wrong |
+| English, 64 sentences | 6% of the words wrong |
+| English, 120 phrases | 96 right |
+| English, 320 single words | 202 right |
+| English in an Uzbek voice, 30 sentences | 26% of the words wrong, no sentence missing |
 | English in an Uzbek voice, 30 single words | 14 right |
-| A long "uhh" or "hmm" before, in or after a sentence, 104 recordings | 15% of the words wrong. 28 got a word or two that nobody said, such as "oh" |
+| A long "uhh" or "hmm" before, in or after a sentence, 104 recordings | 16% of the words wrong. 31 got one to three words that nobody said, such as "oh" |
 | 80 noises, such as a cough, a laugh or a door | No words |
 
 ## Alternatives considered

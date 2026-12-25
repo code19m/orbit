@@ -230,6 +230,10 @@ describe('insertHeard', () => {
     expect(chinese('堆', 'Heap.', '')).toBe('堆 heap.');
     expect(chinese('コーヒー', 'を飲みます。', '')).toBe('コーヒーを飲みます。');
     expect(chinese('「はい」', 'と言いました。', '')).toBe('「はい」と言いました。');
+    expect(chinese('他常常说“谢谢”', '明天见。', '')).toBe('他常常说“谢谢”明天见。');
+    expect(chinese('他常常说', '“谢谢”。', '')).toBe('他常常说“谢谢”。');
+    expect(chinese('', '他说 “谢谢” 明天见。', '')).toBe('他说“谢谢”明天见。');
+    expect(put('He said “yes”', 'Then he left.')).toBe('He said “yes” then he left.|');
   });
 
   it('puts each entry of a list on a line of its own', () => {
@@ -295,6 +299,10 @@ describe('insertHeard', () => {
       'My sister is taller than I.',
       'We live in the U.S.',
       'It is very far.',
+    ]);
+    expect(lines('He fought in World War I. It ended in 1918.')).toEqual([
+      'He fought in World War I.',
+      'It ended in 1918.',
     ]);
   });
 

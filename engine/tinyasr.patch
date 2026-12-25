@@ -388,7 +388,7 @@ index d9b2588..05c0db4 100644
          if serial_dec { crate::par::serial(search) } else { search() }
      }
 diff --git a/src/session.rs b/src/session.rs
-index 21ba657..e1fd02c 100644
+index 21ba657..be09a7a 100644
 --- a/src/session.rs
 +++ b/src/session.rs
 @@ -11,6 +11,7 @@
@@ -549,7 +549,7 @@ index 21ba657..e1fd02c 100644
              key.push_str(&w.text);
              key.push(' ');
          }
-@@ -363,45 +409,64 @@ impl<'m> Session<'m> {
+@@ -363,45 +409,59 @@ impl<'m> Session<'m> {
          // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
          // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
          let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
@@ -580,11 +580,8 @@ index 21ba657..e1fd02c 100644
 +        let langs = [&[self.lang], also].concat();
 +        let look = |p: i64, q: i64| look_in(&langs, p, q);
 +        let open = self.open0 / FR;
-+        let mut all = pass(&x, &map, self.lang).0;
-+        if all.is_empty() && (open..b).filter(|&f| voiced(f)).count() >= BLANK {
-+            all = look_in(also, open, b);
-+        }
-+        let all = fill(all, open, b, &voiced, &look);
++        let first = or_else(pass(&x, &map, self.lang).0, open, b, &voiced, &|p, q| look_in(also, p, q));
++        let all = fill(first, open, b, &voiced, &look);
 +        let samples = samples.get();
          let secs = match (t0, self.now()) {
              (Some(a), Some(b)) => b - a,
@@ -625,9 +622,7 @@ index 21ba657..e1fd02c 100644
 -        }
 +        let new: Vec<W> = all.into_iter().filter(|w| w.t >= o0).collect();
 +        let wrote = !new.is_empty();
-+        // a word that is corrected can begin two characters earlier than what it was before
-+        let apart = if self.m.asr.langs[self.lang].no_spaces() { 0.4 } else { 0.1 };
-+        let open = kept(&prev, new, &self.sure, self.heard, apart);
++        let open = kept(&prev, new, &self.sure, self.heard, self.m.asr.langs[self.lang].no_spaces());
          if wrote {
              self.heard = self.frames(a, b).1.iter().filter(|v| **v).count();
          }
@@ -637,7 +632,7 @@ index 21ba657..e1fd02c 100644
          self.prev_ends = core::mem::replace(&mut self.open_ends, ends);
          self.open = open;
          self.full_at = b * FR;
-@@ -431,9 +496,13 @@ impl<'m> Session<'m> {
+@@ -431,9 +491,13 @@ impl<'m> Session<'m> {
          self.ended = is_end(&self.open[n - 1].w, &self.m.asr.langs[self.lang]);
          let start = n.saturating_sub(3);
          self.last_frozen = self.open[start..n].iter().map(|w| (w.te, norm(&w.w))).collect();
@@ -653,7 +648,7 @@ index 21ba657..e1fd02c 100644
          self.ctx_len = ctx;
          self.trim();
      }
-@@ -444,24 +513,23 @@ impl<'m> Session<'m> {
+@@ -444,24 +508,23 @@ impl<'m> Session<'m> {
              self.freeze(ws.len(), self.pos, 0);
              return;
          }
@@ -693,7 +688,7 @@ index 21ba657..e1fd02c 100644
              }
          }
      }
-@@ -484,9 +552,7 @@ impl<'m> Session<'m> {
+@@ -484,9 +547,7 @@ impl<'m> Session<'m> {
          let Some(last) = self.open.last_mut() else {
              // nothing said (a noise the VAD took for speech): done with this audio, as in file mode; left in the open
              // region, it would be decoded again with the next sentence, and the model writes words on it
@@ -704,7 +699,7 @@ index 21ba657..e1fd02c 100644
              return;
          };
          if !is_end(&last.w, &self.m.asr.langs[self.lang]) {
-@@ -621,9 +687,114 @@ impl<'m> Session<'m> {
+@@ -621,9 +682,127 @@ impl<'m> Session<'m> {
      }
  }
  
@@ -716,6 +711,17 @@ index 21ba657..e1fd02c 100644
 +    (t / 0.04).round() as i64
 +}
 +
++/// Whether so much is said from frame `a` to `b` that there must be a word in it.
++fn spoken(a: i64, b: i64, voiced: &dyn Fn(i64) -> bool) -> bool {
++    (a..b).filter(|&f| voiced(f)).count() >= BLANK
++}
++
++/// `ws`, the words a pass over the frames from `a` to `b` wrote, or when there are none although someone spoke, those of the
++/// `other` one.
++fn or_else(ws: Vec<W>, a: i64, b: i64, voiced: &dyn Fn(i64) -> bool, other: &dyn Fn(i64, i64) -> Vec<W>) -> Vec<W> {
++    if ws.is_empty() && spoken(a, b, voiced) { other(a, b) } else { ws }
++}
++
 +/// `ws`, the words a pass over the frames from `a` to `b` wrote, with those that a `look` at each stretch of speech it wrote
 +/// nothing for finds there. In a language mode with several languages the model can go blank on a whole sentence after one
 +/// in another language; alone, it hears it.
@@ -723,7 +729,7 @@ index 21ba657..e1fd02c 100644
 +    if ws.is_empty() {
 +        return ws;
 +    }
-+    let blank = |a: i64, b: i64| (a..b).filter(|&f| voiced(f)).count() >= BLANK;
++    let blank = |a: i64, b: i64| spoken(a, b, voiced);
 +    let frame = |t: f64| at_frame(t).clamp(a, b);
 +    let mut out: Vec<W> = Vec::with_capacity(ws.len());
 +    let mut from = a;
@@ -776,12 +782,14 @@ index 21ba657..e1fd02c 100644
 +}
 +
 +/// The open words once a re-decode has written `new`; `prev` were open before it. It never takes away words that two in a row
-+/// wrote (`sure`): those `apart` seconds before its first word stay. A word only one of them wrote goes: over the first
++/// wrote (`sure`): those before its first word stay. In a language with `no_spaces`, where each character is a word, a first one
++/// that is new can correct two before it: 会議 to 海外. A word only one of them wrote goes: over the first
 +/// moments of a sound the model often guesses words nobody said, and the next re-decode, hearing more, writes others. One
 +/// that writes nothing at all says nothing about them (the model goes blank on some short sentences): they stay, if they
 +/// came from enough speech (`heard` frames).
-+fn kept(prev: &[W], new: Vec<W>, sure: &[W], heard: usize, apart: f64) -> Vec<W> {
-+    let t1 = new.first().map_or(f64::INFINITY, |w| w.t - apart);
++fn kept(prev: &[W], new: Vec<W>, sure: &[W], heard: usize, no_spaces: bool) -> Vec<W> {
++    let apart = |w: &W| if no_spaces && !near(w, prev) { 0.4 } else { 0.1 };
++    let t1 = new.first().map_or(f64::INFINITY, |w| w.t - apart(w));
 +    let stays = |w: &W| w.tw < t1 && !near(w, &new) && (near(w, sure) || (new.is_empty() && heard >= HEARD));
 +    let mut open: Vec<W> = prev.iter().filter(|w| stays(w)).cloned().collect();
 +    open.extend(new);
@@ -822,7 +830,7 @@ index 21ba657..e1fd02c 100644
  pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
      let n = fr.len() / FR as usize;
      let voiced = |i: usize| v.get(i).copied().unwrap_or(false);
-@@ -642,7 +813,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
+@@ -642,7 +821,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
          }
          let lead = first.is_none_or(|f| i < f);
          for k in i..j {
@@ -831,7 +839,7 @@ index 21ba657..e1fd02c 100644
              if ok || (j == n && k - i < 20) {
                  keep.push(k);
              }
-@@ -706,4 +877,144 @@ mod tests {
+@@ -706,4 +885,156 @@ mod tests {
              assert!(!open_end(w, &km), "{w}");
          }
      }
@@ -901,16 +909,19 @@ index 21ba657..e1fd02c 100644
 +    #[test]
 +    fn words_that_stay() {
 +        let (prev, new) = (said("Решение@0.4-1.2 it@1.6-1.8"), "it@1.6-1.9 works@2.0-2.4");
-+        assert_eq!(text(&kept(&prev, said(new), &prev[..1], 0, 0.1)), "Решение it works");
-+        assert_eq!(text(&kept(&prev, said(new), &[], 99, 0.1)), "it works");
-+        assert_eq!(text(&kept(&prev, vec![], &[], HEARD, 0.1)), "Решение it");
-+        assert_eq!(text(&kept(&prev, vec![], &[], HEARD - 1, 0.1)), "");
++        assert_eq!(text(&kept(&prev, said(new), &prev[..1], 0, false)), "Решение it works");
++        assert_eq!(text(&kept(&prev, said(new), &[], 99, false)), "it works");
++        assert_eq!(text(&kept(&prev, vec![], &[], HEARD, false)), "Решение it");
++        assert_eq!(text(&kept(&prev, vec![], &[], HEARD - 1, false)), "");
 +        // what the new one wrote itself, or something else at that time, is not there twice
-+        assert_eq!(text(&kept(&prev, said("решение,@0.5-1.3 it@1.6-1.9"), &prev, 99, 0.1)), "решение, it");
-+        assert_eq!(text(&kept(&prev, said("Vision@0.4-1.3 it@1.6-1.9"), &prev, 99, 0.1)), "Vision it");
++        assert_eq!(text(&kept(&prev, said("решение,@0.5-1.3 it@1.6-1.9"), &prev, 99, false)), "решение, it");
++        assert_eq!(text(&kept(&prev, said("Vision@0.4-1.3 it@1.6-1.9"), &prev, 99, false)), "Vision it");
 +        // nor is a character of the word that the new one corrects
 +        let prev = said("今@1-1 日@1.2-1.2 会@1.8-1.8 議@2-2");
-+        assert_eq!(text(&kept(&prev, said("海@1.96-1.96 外@2.1-2.1"), &prev, 99, 0.4)), "今 日 海 外");
++        assert_eq!(text(&kept(&prev, said("海@1.96-1.96 外@2.1-2.1"), &prev, 99, true)), "今 日 海 外");
++        // but the ones before a character that was there already are
++        let prev = said("今@1-1 天@1.1-1.1 我@1.3-1.3 们@1.4-1.4 开@1.6-1.6 始@1.8-1.8");
++        assert_eq!(text(&kept(&prev, said("开@1.6-1.6 始@1.8-1.8"), &prev, 99, true)), "今 天 我 们 开 始");
 +    }
 +
 +    /// Silence is likelier than the short words that the model writes for a hum. It can be for others too: a sentence, or a
@@ -922,6 +933,15 @@ index 21ba657..e1fd02c 100644
 +        assert!(guess("Ha.@1.2-1.4", "Then@0.2-0.8 it@3-3.1"));
 +        assert!(!guess("Решение.@1.2-1.9", "Then@0.2-0.8 резина@1.3-1.8 it@3-3.1"));
 +        assert!(!guess("Если@1-1.2 бы@1.3-1.4 я@1.5-1.5 знал,@1.6-1.8 я@2-2 бы@2.1-2.2 сказал.@2.3-2.9", ""));
++    }
++
++    /// A pass that wrote nothing for someone who spoke is followed by one in the other language. A short sound is no speech.
++    #[test]
++    fn nothing_written() {
++        let heard = |ws: &str, secs: f64| text(&or_else(said(ws), 0, at_frame(secs), &|f| f >= 10, &|p, q| said(&format!("other@{p}-{q}"))));
++        assert_eq!(heard("", 1.2), "other");
++        assert_eq!(heard("", 1.16), "");
++        assert_eq!(heard("Ha.@0.4-0.6", 1.2), "Ha.");
 +    }
 +
 +    /// Speech that the session's language is silent on, or only guesses at, is heard in the other one. No more passes than

@@ -166,12 +166,14 @@ const ALWAYS_CAPITAL = new Set(
 const MARKS_BEFORE = /^[\s"'“”„«»‹›‘’¿¡([{–—-]+/u;
 const MARKS_AFTER = /[\s"'“”„«»‹›‘’.,;:!?…)\]}–—。、，！？；：،؛؟۔।॥-]+$/u;
 
-/** A letter or a mark of Chinese or Japanese, which have no spaces. */
+/** A letter or a mark of Chinese or Japanese, which have no spaces: the last one, and the first. */
 const WIDE = '[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}，！？：；（）]';
-const ENDS_WIDE = new RegExp(`${WIDE}$`, 'u');
-const BEGINS_WIDE = new RegExp(`^${WIDE}`, 'u');
+const WIDE_END = `${WIDE}[”’]?`;
+const WIDE_START = `[“‘]?${WIDE}`;
+const ENDS_WIDE = new RegExp(`${WIDE_END}$`, 'u');
+const BEGINS_WIDE = new RegExp(`^${WIDE_START}`, 'u');
 /** The engine leaves some between sentences. */
-const SPACE_BESIDE_WIDE = new RegExp(`\\s+(?=${WIDE})|(${WIDE})\\s+`, 'gu');
+const SPACE_BESIDE_WIDE = new RegExp(`\\s+(?=${WIDE_START})|(${WIDE_END})\\s+`, 'gu');
 
 /** The space between two sentences. None starts with a small letter: "at 5 p.m. tomorrow". */
 const BETWEEN_SENTENCES = /([.!?…؟۔।])\s+(?![\s\p{Ll}])|([。！？])\s*(?=\S)/gu;
@@ -183,10 +185,11 @@ function shortens(before: string, after: string): boolean {
   const afterName = /[^.!?…\s]\s+\p{Lu}[\p{L}\p{M}'-]*\s\p{L}+$/u.test(before);
   // "in St. Petersburg", but "on Main St. It"
   if (/(?:^|\s)St$/.test(before)) return !afterName;
-  // "J. K. Rowling" and "is John F. Kennedy", but "take vitamin C. It"
+  // "J. K. Rowling" and "is John F. Kennedy", but "take vitamin C. It" and "in World War I. It"
   return (
     /(?:^|[.!?…]\s)\p{Lu}$/u.test(before) ||
-    (/\s\p{Lu}$/u.test(before) && (afterName || /^\p{Lu}\./u.test(after)))
+    (/\s\p{Lu}$/u.test(before) &&
+      ((afterName && !before.endsWith('I')) || /^\p{Lu}\./u.test(after)))
   );
 }
 

@@ -4,7 +4,22 @@ import { type Accent, SPEECH_RATE_RANGE } from '~/domain/settings';
 /** The BCP 47 language tag each accent is spoken in (ADR 0012). */
 export const ACCENT_LANG: Readonly<Record<Accent, string>> = { us: 'en-US', uk: 'en-GB' };
 
+/** The best sounding first. */
 export type VoicesByAccent = Readonly<Record<Accent, readonly SpeechSynthesisVoice[]>>;
+
+/**
+ * Voices that Apple's systems list among the real ones and that nobody can learn a word from:
+ * jokes, such as bells and a pipe organ, and old robotic ones. Some have their
+ * language after the name: "Eddy (English (US))".
+ */
+const NOT_FOR_LEARNING = new Set(
+  `Albert,Bad News,Bahh,Bells,Boing,Bubbles,Cellos,Deranged,Eddy,Flo,Fred,Good News,Grandma,Grandpa,
+  Hysterical,Jester,Junior,Kathy,Organ,Pipe Organ,Princess,Ralph,Reed,Rocko,Sandy,Shelley,Superstar,
+  Trinoids,Whisper,Wobble,Zarvox`.split(/,\s*/),
+);
+
+/** The names say which voices sound the most like a person: "Ava (Premium)", "Zoe (Enhanced)". */
+const BEST = [/\b(?:premium|natural)\b/i, /\benhanced\b/i];
 
 /** The parts of `speechSynthesis` that the voice list reads. Tests pass a fake. */
 export interface VoiceSource {
@@ -107,9 +122,9 @@ export function createVoices(source?: VoiceSource): Accessor<VoicesByAccent> {
 }
 
 /**
- * The voice to use for one accent: the saved one while the device still has it, else a local
- * voice (it works offline and starts at once), else the first. `undefined` means the device has no
- * voice for this accent, so its play button should hide.
+ * The voice to use for one accent, from a list with the best first: the saved one while the
+ * device still has it, else a local voice (it works offline and starts at once), else the first.
+ * `undefined` means the device has no voice for this accent, so its play button should hide.
  */
 export function chooseVoice(
   voices: readonly SpeechSynthesisVoice[],
@@ -189,6 +204,9 @@ function browserSpeech(): SpeechHost {
 }
 
 /**
+ * The voices of one accent, the best first. Those that are not for learning count only when the
+ * device has no other.
+ *
  * Matches `en-GB`, `en_GB`, `EN-gb` and longer tags such as `en-GB-x-rp`, but not plain `en`.
  * Firefox for Android names the language with three letters, as in `eng-GB-f000`.
  */
@@ -197,13 +215,19 @@ function voicesFor(
   accent: Accent,
 ): readonly SpeechSynthesisVoice[] {
   const want = ACCENT_LANG[accent].toLowerCase();
-  return voices.filter((voice) => {
+  const spoken = voices.filter((voice) => {
     const tag = voice.lang
       .replaceAll('_', '-')
       .toLowerCase()
       .replace(/^eng(?=-|$)/, 'en');
     return tag === want || tag.startsWith(`${want}-`);
   });
+  const real = spoken.filter(({ name }) => !NOT_FOR_LEARNING.has(name.replace(/ \(.*$/, '')));
+  const rank = ({ name }: SpeechSynthesisVoice) => {
+    const place = BEST.findIndex((mark) => mark.test(name));
+    return place < 0 ? BEST.length : place;
+  };
+  return (real.length > 0 ? real : spoken).toSorted((a, b) => rank(a) - rank(b));
 }
 
 function clampRate(rate: number): number {

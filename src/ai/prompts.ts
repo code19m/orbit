@@ -124,15 +124,3 @@ export function checkPrompt(request: CheckRequest): string {
     quoted("The learner's sentence", request.sentence),
   ].join('\n\n');
 }
-
-export const TRANSCRIBE_SYSTEM = `You transcribe a short voice clip exactly as spoken.
-Leave out filler sounds and false starts, such as "um", "uh", "ээ" and "hmm".
-Keep each language as spoken; never translate. English stays English, Uzbek is written in Latin script, Russian in Cyrillic.
-Add normal punctuation. Do not add anything that was not said. If nothing was said, return an empty text.`;
-
-export function transcribePrompt(languages: readonly LanguageCode[]): string {
-  const others = languages.map(languageName);
-  return others.length
-    ? `The speaker may mix English with ${others.join(' and ')}.`
-    : 'The speaker speaks English.';
-}

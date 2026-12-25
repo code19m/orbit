@@ -9,6 +9,7 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { CardEditor, focusFirstIssue } from './CardEditor';
 
 interface Options {
@@ -20,6 +21,7 @@ interface Options {
 function setup(start: CardContent, options: Options = {}) {
   const app = {
     ai: {} as AiClient,
+    voice: noVoice,
     online: () => true,
     settings: () => ({
       ...DEFAULT_SETTINGS,

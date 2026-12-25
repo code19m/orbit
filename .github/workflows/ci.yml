@@ -67,6 +67,11 @@ jobs:
           java-version: "21"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # The speech model that voice.spec.ts speaks to: 36 MB that only change with this file.
+      - uses: actions/cache@v6
+        with:
+          path: tests/e2e/.voice-models
+          key: voice-models-${{ hashFiles('src/platform/speech-input/models.ts') }}
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v7
         if: failure()

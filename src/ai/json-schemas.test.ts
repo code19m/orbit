@@ -2,12 +2,7 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 import { CONTENT_SCHEMAS, ProposalSchema, SentenceCheckSchema } from '~/domain/content';
 import { ITEM_KINDS } from '~/domain/model';
-import {
-  ANSWER_JSON_SCHEMA,
-  proposalJsonSchema,
-  SENTENCE_CHECK_JSON_SCHEMA,
-  TRANSCRIPT_JSON_SCHEMA,
-} from './json-schemas';
+import { ANSWER_JSON_SCHEMA, proposalJsonSchema, SENTENCE_CHECK_JSON_SCHEMA } from './json-schemas';
 
 type Schema = { properties?: Record<string, Schema>; required?: string[]; items?: Schema } & Record<
   string,
@@ -70,7 +65,6 @@ describe('JSON schemas for Gemini', () => {
       proposal(null, ['uz', 'ru'], ['English']),
       SENTENCE_CHECK_JSON_SCHEMA,
       ANSWER_JSON_SCHEMA,
-      TRANSCRIPT_JSON_SCHEMA,
     ];
     for (const schema of schemas) {
       expect([...keywords(schema as Schema)].filter((key) => !KEYWORDS.has(key))).toEqual([]);

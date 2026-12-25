@@ -20,6 +20,7 @@ import { VOCAB } from '~/test/content';
 import { noCopies, noItems } from '~/test/device';
 import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { ToastRegion } from '~/ui';
 import { Today } from './Today';
 
@@ -89,6 +90,7 @@ function setup(start: Start = {}) {
       online,
       prefs: {} as DevicePrefs,
       ai: {} as AiClient,
+      voice: noVoice,
       settings,
       showTheme: () => {},
       save,

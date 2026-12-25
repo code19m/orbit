@@ -85,8 +85,18 @@
   }
 }
 
-/* Recording: the only place red fills a control. */
-.recording {
+/* Listening: the only place red fills a control. The ring shows that the microphone hears, and
+   grows no wider than the edge of the field around it. */
+.listening {
   background: var(--color-danger);
   color: var(--color-on-danger);
+  box-shadow: 0 0 0 calc(var(--level, 0) * var(--space-1))
+    color-mix(in srgb, var(--color-danger) 40%, transparent);
+  transition-property: background-color, color, transform, box-shadow;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listening {
+    box-shadow: none;
+  }
 }

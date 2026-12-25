@@ -119,6 +119,7 @@ export function PasteMany(props: PasteManyProps) {
     <form id={props.formId} class={styles.form} onSubmit={(event) => props.state.save(event)}>
       <VoiceTextField
         label="Items"
+        writes="entries"
         multiline
         rows={8}
         value={props.state.text()}

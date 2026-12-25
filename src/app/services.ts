@@ -15,7 +15,7 @@ import { parseTopicList, topicsStream } from '~/data/topics';
 import { createSchedulers, type Schedulers } from '~/domain/scheduler';
 import { parseSettings } from '~/domain/settings';
 import { type AppServices, UnsavedError } from '~/features/context';
-import type { Connection, DevicePrefs } from '~/platform';
+import { type Connection, createVoiceInput, type DevicePrefs } from '~/platform';
 import { createClock, endOfDay } from './clock';
 import { createSaves, type Saves } from './saves';
 
@@ -90,6 +90,7 @@ export function createAppServices(input: ServicesInput): SignedInServices {
   const schedulers = createMemo(() => loadSchedulers());
 
   const synced = createMemo(() => seen.every((list) => list().live));
+  const settingsNow = valueOnly(settings);
 
   return {
     account: input.account,
@@ -100,7 +101,8 @@ export function createAppServices(input: ServicesInput): SignedInServices {
     online,
     prefs: input.prefs,
     ai: input.ai,
-    settings: valueOnly(settings),
+    voice: createVoiceInput(() => settingsNow().translationLanguages),
+    settings: settingsNow,
     showTheme: input.showTheme,
     save: saves.save,
     keeps: device.works,

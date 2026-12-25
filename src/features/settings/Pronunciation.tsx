@@ -22,7 +22,8 @@ import type { Saver } from './saver';
 const ACCENT_NAMES: Readonly<Record<Accent, string>> = { us: 'US', uk: 'UK' };
 const ACCENT_OPTIONS = ACCENTS.map((accent) => ({ value: accent, label: ACCENT_NAMES[accent] }));
 
-const FROM_THIS_DEVICE = 'Voices come from this device, and your choice is saved on it only.';
+const FROM_THIS_DEVICE =
+  "Voices come from this device, and your choice is saved on it only. The device's speech settings may have more natural ones to add.";
 const ADD_A_VOICE = "You can add a voice in the device's speech settings.";
 
 /** What Play a sample says. */

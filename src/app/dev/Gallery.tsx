@@ -115,7 +115,7 @@ export default function Gallery() {
           </div>
           <div class={styles.row}>
             <IconButton icon="mic" label="Speak instead of typing" variant="soft" round />
-            <IconButton icon="stop" label="Stop recording" variant="recording" round />
+            <IconButton icon="stop" label="Stop listening" variant="listening" level={0.6} round />
             <IconButton icon="volume" label="Play US pronunciation" />
             <Menu
               label="More actions"

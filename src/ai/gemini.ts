@@ -2,16 +2,14 @@ import {
   type AI,
   AIError,
   AIErrorCode,
-  type Content,
   FinishReason,
   type GenerateContentResponse,
   GoogleAIBackend,
   getAI,
   getGenerativeModel,
-  type Part,
 } from 'firebase/ai';
 import { type AiClient, AiError, type AiFailure } from './client';
-import { createAiClient, type Generate, type RequestPart } from './core';
+import { createAiClient, type Generate } from './core';
 
 /**
  * The model for every operation (architecture.md §5): the current Flash-Lite-class model,
@@ -86,11 +84,6 @@ export function toAiError(error: unknown, signal?: AbortSignal): unknown {
   return new AiError('failed', { cause: error });
 }
 
-const toPart = (part: RequestPart): Part =>
-  'text' in part
-    ? { type: 'text', text: part.text }
-    : { type: 'inlineData', inlineData: part.inlineData };
-
 /**
  * Runs a request until it answers, is cancelled or takes too long. The SDK can do that too, but
  * only for the call to Gemini: before it, the request waits for an App Check token, which may
@@ -125,7 +118,7 @@ async function inTime<T>(
  */
 export function createGeminiClient(model: string = AI_MODEL): AiClient {
   let ai: AI | undefined;
-  const generate: Generate = async ({ system, parts, schema, signal }) => {
+  const generate: Generate = async ({ system, prompt, schema, signal }) => {
     try {
       // Limited-use tokens (ADR 0005): each request gets a fresh token, which App Check's
       // replay protection then accepts only once.
@@ -138,9 +131,7 @@ export function createGeminiClient(model: string = AI_MODEL): AiClient {
         systemInstruction: system,
         generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
       });
-      const contents: Content[] = [{ role: 'user', parts: parts.map(toPart) }];
-      const ask = (limit: AbortSignal) =>
-        generative.generateContent({ contents }, { signal: limit });
+      const ask = (limit: AbortSignal) => generative.generateContent(prompt, { signal: limit });
       return (await inTime(ask, signal)).response.text();
     } catch (error) {
       throw toAiError(error, signal);

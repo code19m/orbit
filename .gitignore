@@ -1,6 +1,7 @@
 # Dependencies and build output
 node_modules/
 dist/
+!/engine/dist/
 dev-dist/
 *.tsbuildinfo
 
@@ -9,6 +10,7 @@ coverage/
 playwright-report/
 test-results/
 blob-report/
+/tests/e2e/.voice-models/
 
 # Environment (per-deployment config; see .env.example)
 .env

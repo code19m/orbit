@@ -12,6 +12,7 @@ import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
 import { noCopies } from '~/test/device';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { clearToasts, ToastRegion } from '~/ui';
 import { ShareTarget } from './ShareTarget';
 
@@ -59,6 +60,7 @@ function open(start: { online?: boolean } = {}) {
       online,
       prefs: {} as DevicePrefs,
       ai: {} as AiClient,
+      voice: noVoice,
       settings: () => DEFAULT_SETTINGS,
       topics: () => [],
       inbox: () => [],

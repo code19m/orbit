@@ -183,7 +183,3 @@ export const SENTENCE_CHECK_JSON_SCHEMA: JsonSchema = object(
 );
 
 export const ANSWER_JSON_SCHEMA: JsonSchema = object({ answer: string() });
-
-export const TRANSCRIPT_JSON_SCHEMA: JsonSchema = object({
-  text: string('Exactly what was said. Empty when nothing was said.'),
-});

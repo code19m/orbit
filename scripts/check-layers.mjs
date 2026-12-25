@@ -34,8 +34,11 @@ const RULES = {
     layers: ['styles'],
     packages: ['@fontsource/noto-sans', '@fontsource-variable/golos-text'],
   },
-  // Shared test helpers; fixtures take the shapes of domain and data types.
-  test: { layers: ['test', 'domain', 'data'], packages: ['solid-js', '@solidjs/web', 'vitest'] },
+  // Shared test helpers; fixtures take the shapes of domain, data and platform types.
+  test: {
+    layers: ['test', 'domain', 'data', 'platform'],
+    packages: ['solid-js', '@solidjs/web', 'vitest'],
+  },
 };
 
 /** Only this layer may import the package, whatever RULES say elsewhere. Most specific first. */
@@ -46,6 +49,12 @@ const EXCLUSIVE = [
 
 /** Packages wrapped by a single module (ADR 0006: only the scheduler knows ts-fsrs). */
 const SINGLE_FILE = [{ pkg: 'ts-fsrs', file: 'src/domain/scheduler.ts' }];
+
+/**
+ * The one place outside src/ that code may import from, and the only layer that may: the built
+ * speech engine, which has a licence of its own (ADR 0021).
+ */
+const ENGINE = { folder: join(ROOT, 'engine'), only: 'platform' };
 
 /** Packages any test file may import, in addition to its layer's packages. */
 const TEST_PACKAGES = [
@@ -192,6 +201,7 @@ for (const file of walk(SRC)) {
 
     if (target) {
       if (!target.startsWith(SRC + sep)) {
+        if (target.startsWith(ENGINE.folder + sep) && layer === ENGINE.only) continue;
         violations.push(`${rel}: imports "${spec}" from outside src/`);
         continue;
       }

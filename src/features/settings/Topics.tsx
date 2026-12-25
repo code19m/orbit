@@ -271,6 +271,7 @@ function AddTopic(props: { saver: Saver }) {
     <form class={styles.add} onSubmit={add}>
       <VoiceTextField
         label="New topic"
+        writes="name"
         hideLabel
         placeholder="New topic"
         value={name()}

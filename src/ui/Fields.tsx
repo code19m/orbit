@@ -15,8 +15,10 @@ export interface FieldProps {
   label: string;
   /** Help beside the label: a `Hint`. */
   hint?: JSX.Element | undefined;
-  /** A short value, or a small button, at the end of the line. */
+  /** A short value, a small button, or a value and the button that acts on it. */
   children: JSX.Element;
+  /** What went wrong with it: a line that is as wide as the row. */
+  message?: JSX.Element | undefined;
 }
 
 /** A row of `Fields` for what is not a form control: a value, or a button about the label. */
@@ -27,6 +29,7 @@ export function Field(props: FieldProps) {
         <span class={styles.label}>{props.label}</span>
       </LabelRow>
       <div class={styles.end}>{props.children}</div>
+      {props.message}
     </div>
   );
 }

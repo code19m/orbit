@@ -45,7 +45,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Reading on the phone: select text, then share it to Orbit from any app.
   - Watching or reading on the laptop: a quick-add field, reachable with ⌘K.
   - Moving existing study notes in: paste a list of questions; each line becomes one item.
-  - Hands busy or typing slow: tap the microphone in any text field and speak.
+  - Hands busy or typing slow: tap the microphone in a text field and speak English, Uzbek or Russian, also in one sentence.
 - **Processing moments.** Whenever the learner has attention to spare. Drafts are already generated, so approving a card can take one tap.
 - **Practice moments.** A few free minutes, or an hour. One tap starts, optionally for one topic, and the learner stops at any card. The most urgent cards come first, so a short session is never wasted.
 - **Connectivity.** The learner studies where internet is available, on a phone whose connection comes and goes. Capturing, checking drafts that are ready and practising never wait for it. The rest needs a connection.
@@ -55,7 +55,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
 **v1 capabilities**
 
 - Capture: quick add, Android share target, paste many, optional context sentence and source.
-- Voice input in every text field: speak, check the transcript, save ([ADR 0012](docs/decisions/0012-voice-input-and-pronunciation.md)).
+- Voice input in text fields: speak, see the words come, check them, save. The device writes them down itself, after one download, so it also works without a connection ([ADR 0021](docs/decisions/0021-voice-input-on-the-device.md)).
 - Pronunciation in American and British English, with IPA for both on the AI's cards. On a card the learner writes, IPA is optional.
 - Item kinds: **vocabulary** (word, phrase, idiom, phrasal verb), **grammar** (a rule) and **question** (a self-made study question).
 - Inbox: each new item gets an AI draft. The learner can approve, edit, re-draft, ask the AI, change the kind, pick related items to learn too, choose a level, and set a question's topics. The oldest items come first.
@@ -65,7 +65,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
   - Two-button grading: *Forgot* and *Remembered*.
 - Topics: one list. Words and grammar are always *English*; study questions get topics that the learner adds in Settings, and the AI only chooses from that list ([ADR 0019](docs/decisions/0019-topics-from-one-list.md)).
 - Library: search, filter by kind, topic, level and state; edit or archive.
-- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, how many new cards to learn at once, default accent and voices, theme, and the list of topics.
+- Settings: translation languages (default Uzbek and Russian, ordered, configurable), *About me* for personalised examples, memory targets per level, how many new cards to learn at once, default accent and voices, voice input, theme, and the list of topics.
 - Export of all data as JSON.
 
 **Constraints**
@@ -83,7 +83,7 @@ Success means two things. Items the learner chose to keep stay remembered at the
 
 - **Name:** Orbit. Items circle back to you, a little further out each time.
 - **Voice:** plain, calm, precise English, in short sentences a non-native reader understands on the first read. No hype, exclamation marks, emoji or guilt. Explain a term the first time it appears.
-- **License:** open source under MIT.
+- **License:** open source. Orbit's own code is under MIT. The app as it is built is under the GPL, version 3 or later, because its speech engine is ([ADR 0021](docs/decisions/0021-voice-input-on-the-device.md)).
 
 ## Evidence on Hand
 

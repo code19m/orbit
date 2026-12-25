@@ -334,6 +334,8 @@ export function Step(props: StepProps) {
 
         <Show when={showsField()}>
           <VoiceTextField
+            hears="en"
+            writes={exercise() === 'fill-gap' ? 'phrase' : 'text'}
             label={exercise() === 'use-it' ? 'Your sentence' : 'Your answer'}
             description={
               exercise() === 'apply' ? 'Optional. You can also answer in your head.' : undefined

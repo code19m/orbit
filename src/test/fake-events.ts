@@ -1,5 +1,5 @@
 /**
- * A minimal event source for fakes of browser objects (window, speechSynthesis, MediaRecorder).
+ * A minimal event source for fakes of browser objects (window, speechSynthesis).
  * It keeps its listeners visible, so a test can fire events and check that cleanup removed them.
  * `Events` maps each event type to the event object its listeners receive.
  */

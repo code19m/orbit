@@ -26,12 +26,13 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices } from '~/features/context';
 import { LET_GO_AFTER_MS, LibraryProvider, PAGE_SIZE } from '~/features/library-session';
-import type { DevicePrefs } from '~/platform';
+import type { DevicePrefs, VoiceInput } from '~/platform';
 import { card, minutes, NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { noCopies, noItems } from '~/test/device';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
+import { createFakeVoice, noVoice } from '~/test/voice';
 import { ToastRegion } from '~/ui';
 import { Library } from './Library';
 import styles from './Library.module.css';
@@ -165,6 +166,8 @@ interface Start {
   topics?: Topic[];
   /** Settles when the topics listener first reports; until then, reading the topics waits. */
   topicsReady?: Promise<void>;
+  /** Voice input; without it no field has a microphone, as in jsdom. */
+  voice?: VoiceInput;
 }
 
 function setup(start: Start = {}) {
@@ -203,6 +206,7 @@ function setup(start: Start = {}) {
         setVoice: () => {},
       } as DevicePrefs,
       ai: {} as AiClient,
+      voice: start.voice ?? noVoice,
       settings: () => DEFAULT_SETTINGS,
       showTheme: () => {},
       topics: listed,
@@ -1796,23 +1800,17 @@ describe('Library item: Edit', () => {
     expect(description(button('Edit card'))).toBe('Changing this item needs a connection.');
   });
 
-  it('has the microphone in every field', async () => {
-    vi.stubGlobal('MediaRecorder', class {});
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: () => Promise.reject(new Error('Not in tests.')) },
-    });
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-      Reflect.deleteProperty(navigator, 'mediaDevices');
-    });
-    setup({ path: '/library/regard', items: [regard()] });
+  it('has the microphone in every field but the two that hold IPA signs', async () => {
+    const { voice } = createFakeVoice();
+    setup({ path: '/library/regard', items: [regard()], voice });
     await openEdit(userEvent.setup());
 
     const fields = screen.getAllByRole('textbox');
+    const silent = screen.getAllByRole('textbox', { name: /pronunciation$/ });
     expect(fields.length).toBeGreaterThan(10);
+    expect(silent).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Speak instead of typing' })).toHaveLength(
-      fields.length,
+      fields.length - silent.length,
     );
   });
 });

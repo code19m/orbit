@@ -1,5 +1,6 @@
 export { saveCapture, savedHere } from './capture';
 export { letterOf, ownsKeys } from './keys';
+export { languageName } from './languages';
 export {
   AI_MESSAGES,
   aiMessage,

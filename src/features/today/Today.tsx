@@ -257,6 +257,7 @@ function CapturePanel() {
       <form class={styles.captureForm} onSubmit={save}>
         <VoiceTextField
           label="Add a word, phrase or question"
+          writes="entry"
           hideLabel
           placeholder="Word or question"
           value={text()}

@@ -11,18 +11,21 @@ import {
 } from 'solid-js';
 import {
   type GrammarContent,
+  type LanguageCode,
   LIST_LIMITS,
   type QuestionContent,
   TEXT_LIMITS,
   type VocabContent,
 } from '~/domain/content';
 import { type CardContent, type ContentCheck, checkContent } from '~/domain/edit';
+import type { Writing } from '~/domain/voice';
+import { languageName } from '~/features/common';
 import { useApp } from '~/features/context';
 import { VoiceTextField } from '~/features/voice';
 import { Disclosure, ListEditor, Switch as Toggle } from '~/ui';
 import styles from './CardEditor.module.css';
 import view from './CardView.module.css';
-import { languageName, useEditLanguages } from './languages';
+import { useEditLanguages } from './languages';
 
 const MAX = TEXT_LIMITS;
 const SIZE = LIST_LIMITS;
@@ -158,12 +161,21 @@ interface FieldProps {
   description?: string | undefined;
   required?: boolean | undefined;
   class?: string | undefined;
+  /** The one language of the field, if it has one (VoiceTextField). */
+  hears?: LanguageCode | undefined;
+  /** What the field holds, for what is spoken into it. Default: text. */
+  writes?: Writing | undefined;
+  /** Without a microphone: nobody can speak what it holds. */
+  silent?: boolean | undefined;
 }
 
 function Field(props: FieldProps) {
   const editor = useContext(Editor);
   return (
     <VoiceTextField
+      hears={props.hears}
+      writes={props.writes}
+      silent={props.silent}
       label={props.label}
       hideLabel={props.hideLabel}
       value={props.value ?? ''}
@@ -229,6 +241,8 @@ function SentenceList(props: {
   onChange: (items: string[]) => void;
   size: { min: number; max: number };
   max: number;
+  hears?: LanguageCode | undefined;
+  writes?: Writing | undefined;
 }) {
   const editor = useContext(Editor);
   return (
@@ -257,6 +271,8 @@ function SentenceList(props: {
             value={text()}
             onChange={set}
             max={props.max}
+            hears={props.hears}
+            writes={props.writes}
           />
         )}
       </ListEditor>
@@ -310,6 +326,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
       <div class={styles.fields}>
         <Field
           path="term"
+          hears="en"
+          writes="phrase"
           label="Word or phrase"
           value={props.content.term}
           onChange={(term) => set({ term })}
@@ -318,6 +336,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         />
         <Field
           path="register"
+          hears="en"
+          writes="phrase"
           label="Register"
           description="Such as formal or informal. Leave it empty when neutral."
           value={props.content.register}
@@ -327,6 +347,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
         <div class={styles.pair}>
           <Field
             path="ipa.us"
+            silent
             label="American pronunciation"
             class={styles.ipa}
             value={props.content.ipa.us}
@@ -335,6 +356,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
           />
           <Field
             path="ipa.uk"
+            silent
             label="British pronunciation"
             class={styles.ipa}
             value={props.content.ipa.uk}
@@ -372,6 +394,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
               <>
                 <Field
                   path={`${path()}.partOfSpeech`}
+                  hears="en"
+                  writes="phrase"
                   label="Part of speech"
                   value={sense().partOfSpeech}
                   onChange={(partOfSpeech) => setSense({ ...sense(), partOfSpeech })}
@@ -380,6 +404,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
                 />
                 <Field
                   path={`${path()}.definition`}
+                  hears="en"
                   label="Meaning in simple English"
                   multiline
                   rows={2}
@@ -393,6 +418,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
                     <div class={styles.language}>
                       <Field
                         path={`${path()}.translations.${code}.text`}
+                        hears={code}
+                        writes="phrase"
                         label={languageName(code)}
                         value={sense().translations[code]?.text}
                         onChange={(text) => translate(code, { text })}
@@ -422,6 +449,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
       <Group title="Examples">
         <SentenceList
           path="examples"
+          hears="en"
           label="Examples"
           entry="Example"
           addLabel="Add an example"
@@ -451,6 +479,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
             <>
               <Field
                 path={`family.${index()}.term`}
+                hears="en"
+                writes="phrase"
                 label="Word or phrase"
                 value={member().term}
                 onChange={(term) => setMember({ ...member(), term })}
@@ -503,6 +533,7 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
             <>
               <Field
                 path={`gaps.${index()}.sentence`}
+                hears="en"
                 label="Sentence"
                 description="Write ___ where the answer goes."
                 multiline
@@ -514,6 +545,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
               />
               <Field
                 path={`gaps.${index()}.answer`}
+                hears="en"
+                writes="phrase"
                 label="Answer"
                 value={gap().answer}
                 onChange={(answer) => setGap({ ...gap(), answer })}
@@ -526,6 +559,8 @@ function VocabEditor(props: { content: VocabContent; onChange: (content: VocabCo
                 </p>
                 <SentenceList
                   path={`gaps.${index()}.alternatives`}
+                  hears="en"
+                  writes="phrase"
                   label="Other accepted answers"
                   entry="Other answer"
                   addLabel="Add another answer"
@@ -560,6 +595,8 @@ function GrammarEditor(props: {
       <div class={styles.fields}>
         <Field
           path="title"
+          hears="en"
+          writes="name"
           label="Title"
           value={props.content.title}
           onChange={(title) => set({ title })}
@@ -578,6 +615,8 @@ function GrammarEditor(props: {
         />
         <Field
           path="pattern"
+          hears="en"
+          writes="phrase"
           label="Pattern"
           value={props.content.pattern}
           onChange={(pattern) => set({ pattern })}
@@ -589,6 +628,7 @@ function GrammarEditor(props: {
       <Group title="Examples">
         <SentenceList
           path="examples"
+          hears="en"
           label="Examples"
           entry="Example"
           addLabel="Add an example"
@@ -617,6 +657,7 @@ function GrammarEditor(props: {
           {(code) => (
             <Field
               path={`translations.${code}`}
+              hears={code}
               label={languageName(code)}
               multiline
               rows={1}
@@ -650,6 +691,7 @@ function GrammarEditor(props: {
             <>
               <Field
                 path={`prompts.${index()}.prompt`}
+                hears="en"
                 label="Prompt"
                 multiline
                 rows={1}
@@ -660,6 +702,7 @@ function GrammarEditor(props: {
               />
               <Field
                 path={`prompts.${index()}.answer`}
+                hears="en"
                 label="Answer"
                 multiline
                 rows={1}

@@ -1,0 +1,56 @@
+# The speech engine
+
+Turns speech into text in the browser, for Orbit's voice input ([ADR 0021](../docs/decisions/0021-voice-input-on-the-device.md)). It is [TinyASR](https://github.com/dkaraush/tinyasr), Telegram's speech recognition, compiled to WebAssembly. How Orbit uses it: [architecture.md §8](../docs/architecture.md#8-platform-features).
+
+The built files are in `dist/`, so nobody needs this folder to work on Orbit.
+
+| File | What it is |
+|---|---|
+| `dist/engine-relaxed.wasm` | The engine, for browsers with relaxed SIMD |
+| `dist/engine.wasm` | The same for browsers without it. A little slower, and now and then it writes another word |
+| `dist/words.txt` | The English words the engine leans on |
+| `src/lib.rs` | The few calls that `src/platform/speech-input/engine.ts` makes |
+| `tinyasr.patch` | What Orbit changes in TinyASR |
+| `build.sh` | Builds the two engines. It names the commit of TinyASR |
+| `words.mjs` | Writes the word list |
+| `LICENSE.txt` | The licences. They ship with the app, and Settings shows them |
+
+The speech models are not here. The browser downloads them (`src/platform/speech-input/models.ts`).
+
+## Build
+
+```bash
+./build.sh       # needs git and rustup; about a minute
+node words.mjs   # needs npm and tar
+```
+
+Both write the same bytes on every machine, so a change of `dist/` shows that something in it changed. (`words.mjs` takes the names of countries and languages from Node, so another version of Node may add a few.)
+
+## What the patch changes
+
+What it writes:
+
+- **A word list** (`src/words.rs`). A word in the letters a to z that is not on the list costs something in the search, so the engine writes "afford" rather than "aford". Where a model hears English beside Uzbek, Uzbek words in those letters are looked up too. The cost is low enough that they stay as they are.
+- **How sure it is** (`Word.lp`): what the model gave the words, without what the list took away. Orbit compares it when several models hear the same words.
+- **No words lost to silence.** The model often takes a word said alone for silence. So silence must be clearly likelier before the engine writes nothing.
+- **No words from silence.** The end of the audio is not read again when only silence came since the last time. The model writes words like "Xöp" for it.
+- **Less quiet before the first word:** 0.7 seconds of it at most, not 1. With more, single words come out wrong more often.
+
+While someone speaks, the engine reads the last seconds again and again, as later words tell more about the ones before (`src/session.rs`):
+
+- **A second look.** When the model reads two sentences in different languages at once, it can leave one of them out. Speech of 0.8 seconds or more that no word was written for is read once more, alone.
+- **Words stay.** Two readings in a row that wrote the same word are enough to keep it when the next one leaves out the start.
+- **It lets go at the end of a sentence**, not in the middle of one: 1.5 seconds after it, when two readings agree on it. After 20 seconds any end of a sentence will do, or else the longest pause.
+- **It keeps up.** On a slow device the engine reads less often, but at least once in 10 seconds of speech. Without this limit each reading grew longer than the last.
+- **How long it has been quiet** (`Session::quiet`), so that Orbit can stop by itself.
+
+## Update TinyASR
+
+1. Put the new commit into `build.sh`, and adapt `tinyasr.patch` until it applies and TinyASR's own tests pass with it (`cargo test` in `target/tinyasr`).
+2. If the models changed, put their new addresses, sizes and hashes into `models.ts`. Learners then download them again.
+3. Build, and run `pnpm test:e2e tests/e2e/voice.spec.ts`, which speaks to the real model.
+4. Compare what it hears before and after, with recordings of single words and of sentences in each language. A change that helps one can harm another.
+
+## Licence
+
+This folder is under the GNU General Public License, version 3 or later, as TinyASR and its models are. The rest of Orbit is under MIT, which may be combined with it. The app that contains both is under the GPL as a whole. So whoever gives others a copy of it, changed or not, must offer them its source too. A website that runs it gives a copy to every visitor. `LICENSE.txt` says where the source is: change the addresses there when it is another one.

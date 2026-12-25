@@ -2,4 +2,7 @@
 *.woff2 binary
 *.png binary
 *.ico binary
+*.wasm binary
+*.wav binary
+engine/dist/** linguist-generated=true -diff
 pnpm-lock.yaml linguist-generated=true -diff

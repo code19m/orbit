@@ -18,21 +18,6 @@ export {
   type PrefsWindow,
   type VoiceChoices,
 } from './prefs';
-export {
-  blobToBase64,
-  type Clip,
-  isRecordingSupported,
-  MAX_RECORDING_MS,
-  type MediaRecorderLike,
-  type Microphone,
-  pickMimeType,
-  type RecorderHost,
-  type Recording,
-  RecordingError,
-  type RecordingFailure,
-  type RecordOptions,
-  startRecording,
-} from './recorder';
 export { insistOnScript } from './script';
 export {
   ACCENT_LANG,
@@ -48,3 +33,13 @@ export {
   type VoiceSource,
   type VoicesByAccent,
 } from './speech';
+export { ListenError, type ListenFailure } from './speech-input/errors';
+export {
+  createVoiceInput,
+  type Heard,
+  type Listening,
+  VOICE_LICENCES_URL,
+  type VoiceFiles,
+  type VoiceInput,
+  type VoiceListenOptions,
+} from './speech-input/voice-input';

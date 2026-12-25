@@ -14,7 +14,7 @@ test.use({ permissions: ['microphone'], launchOptions: SPEAKING });
 test('what is said comes into the field as it is spoken, each language in its own letters', async ({
   signedIn: page,
 }) => {
-  // Nine seconds of speech, twice, and a model of 36 MB.
+  // Ten seconds of speech, twice, and a model of 36 MB.
   test.slow();
   await serveSpeechModel(page);
   const field = quickCaptureField(page);
@@ -34,10 +34,10 @@ test('what is said comes into the field as it is spoken, each language in its ow
   await expect(field).toHaveValue(/surpassed/);
   await expect(form.getByText('Listening')).toBeVisible();
   await expectAccessible(page);
-  // It ends by itself when nobody goes on.
+  // It ends by itself when nobody goes on. The long "aah" before the question has left nothing.
   await expect(form.getByText('Listening')).toBeHidden({ timeout: 60_000 });
   await expect(field).toHaveValue(
-    /^Has never been surpassed\. Bu Martellining .+ yil ichidagi beshinchi .+ Как это работает\?$/,
+    /^Has never been surpassed\. Bu Martellining \S+ yil ichidagi beshinchi \S+ Как это работает\?$/,
   );
   await field.press('Enter');
   await goTo(page, 'Inbox');

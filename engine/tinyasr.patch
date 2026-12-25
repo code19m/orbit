@@ -25,16 +25,10 @@ index 4d4f8cc..98da649 100644
          ];
          let got = events_json(&ev);
 diff --git a/src/file.rs b/src/file.rs
-index d761668..4b3151c 100644
+index d761668..56f30f9 100644
 --- a/src/file.rs
 +++ b/src/file.rs
-@@ -12,11 +12,12 @@
- use alloc::string::String;
- use alloc::vec::Vec;
- 
--use crate::model::Token;
-+use crate::model::{SILENT, Token};
- 
+@@ -17,6 +17,7 @@ use crate::model::Token;
  use crate::session::{CAP, FR, PAD, SR, close, compress, longest_pause, open_end};
  use crate::text::{W, balance_quotes, cap, end_mark, heard_until, is_end, show_quotes, spans, trim_trail, units, words};
  use crate::vad::{CHUNK, VadState};
@@ -88,11 +82,11 @@ index d761668..4b3151c 100644
 +            let guide = guide(self.words, &self.ctx_graph);
              let (tk, map) = match pre {
 -                Some((map, (enc, te))) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, cg), map),
-+                Some((map, (enc, te))) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, guide, SILENT), map),
++                Some((map, (enc, te))) => (self.m.asr.search(&enc, te, self.lang, self.beam, false, guide).0, map),
                  None => {
                      let (x, map) = compress(self.audio_slice(a, b), self.vf_slice(a, b), a as i64);
 -                    (self.m.asr.full(&x, self.lang, self.beam, false, cg), map)
-+                    (self.m.asr.full(&x, self.lang, self.beam, false, guide, SILENT), map)
++                    (self.m.asr.full(&x, self.lang, self.beam, false, guide).0, map)
                  }
              };
              let tk: Vec<Token> = if map.is_empty() {
@@ -148,7 +142,7 @@ index 1928d30..bfd867d 100644
      pub fn set_para(&mut self, para: Option<&[u8]>) -> Result<(), &'static str> {
          self.para = match para {
 diff --git a/src/model.rs b/src/model.rs
-index d9b2588..6ab6ccf 100644
+index d9b2588..3d59071 100644
 --- a/src/model.rs
 +++ b/src/model.rs
 @@ -18,6 +18,7 @@ use crate::compat::F32Ext;
@@ -164,9 +158,9 @@ index d9b2588..6ab6ccf 100644
  const TDT_MAX_SYM: usize = 5;
  
 -/// One beam-search hypothesis: decoder state, total log-probability, tokens, context graph state.
-+/// How much likelier than any words silence has to be, as a log-probability, for a beam search to write nothing (its
-+/// `silent`). The model often finds silence a little likelier for a word said alone; for a noise, much likelier.
-+pub const SILENT: f32 = 4.0;
++/// How much likelier than any words silence has to be, as a log-probability, for a beam search to write nothing. The model
++/// often finds silence a little likelier for a word said alone; for a noise, much likelier.
++const SILENT: f32 = 4.0;
 +
 +/// One beam-search hypothesis: decoder state, total log-probability, tokens, guide state.
  #[derive(Clone)]
@@ -189,7 +183,39 @@ index d9b2588..6ab6ccf 100644
  }
  
  struct DecConv2 {
-@@ -2144,7 +2158,7 @@ impl Model {
+@@ -1386,8 +1400,9 @@ pub enum Units {
+ 
+ impl LangInfo {
+     pub(crate) fn new(code: &str) -> LangInfo {
+-        LangInfo { code: code.into(), code0: crate::compat::cat2(code, "\0"), full_stop: '.', quotes: None, own: String::new(), units: Units::Word,
+-                   ends: String::new(), trim: String::new() }
++        // the Japanese model writes as the Chinese one does, but its file does not say so
++        let (full_stop, units, ends, trim) = if code.split('-').next() == Some("ja") { ('。', Units::Char, "。", "、") } else { ('.', Units::Word, "", "") };
++        LangInfo { code: code.into(), code0: crate::compat::cat2(code, "\0"), full_stop, quotes: None, own: String::new(), units, ends: ends.into(), trim: trim.into() }
+     }
+ }
+ 
+@@ -1426,7 +1441,7 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
+         .map(|k| {
+             let code = w.text.get(&crate::compat::cat_idx("lang.", k, "")).filter(|c| !c.is_empty()).ok_or(SETTING)?;
+             let mut l = LangInfo::new(code);
+-            l.full_stop = one(k, "full_stop").unwrap_or('.');
++            l.full_stop = one(k, "full_stop").unwrap_or(l.full_stop);
+             l.quotes = w.text.get(&crate::compat::cat_idx("lang.", k, ".quotes")).and_then(|q| {
+                 let mut c = q.chars();
+                 Some((c.next()?, c.next()?))
+@@ -1443,8 +1458,8 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
+                 Some(_) => return Err("model file: unknown lang.K.units"),
+                 None => {}
+             }
+-            l.ends = w.text.get(&crate::compat::cat_idx("lang.", k, ".ends")).cloned().unwrap_or_default();
+-            l.trim = w.text.get(&crate::compat::cat_idx("lang.", k, ".trim")).cloned().unwrap_or_default();
++            l.ends = w.text.get(&crate::compat::cat_idx("lang.", k, ".ends")).cloned().unwrap_or(l.ends);
++            l.trim = w.text.get(&crate::compat::cat_idx("lang.", k, ".trim")).cloned().unwrap_or(l.trim);
+             Ok(l)
+         })
+         .collect()
+@@ -2144,7 +2159,7 @@ impl Model {
          hyps: &mut Vec<Hyp>,
          frame0: u32,
          beam: usize,
@@ -198,7 +224,7 @@ index d9b2588..6ab6ccf 100644
      ) {
          for h in hyps.iter_mut() {
              self.ensure_lang(&mut h.dec, lang);
-@@ -2166,11 +2180,11 @@ impl Model {
+@@ -2166,11 +2181,11 @@ impl Model {
                  let lse = crate::kernels::log_sum_exp(logit, m);
                  for (k, &v) in logit.iter().enumerate() {
                      let mut score = hy.logp + v - lse;
@@ -214,7 +240,7 @@ index d9b2588..6ab6ccf 100644
                      }
                      if cand.len() < beam || score.total_cmp(&cand.last().unwrap().0).is_gt() {
                          let pos = cand.iter().position(|c| score.total_cmp(&c.0).is_gt()).unwrap_or(cand.len());
-@@ -2188,8 +2202,9 @@ impl Model {
+@@ -2188,8 +2203,9 @@ impl Model {
                  let mut hy = hyps[hi].clone();
                  hy.logp = score;
                  if id != 0 {
@@ -226,16 +252,26 @@ index d9b2588..6ab6ccf 100644
                      }
                      hy.toks.push(Token { id, frame: frame0 + i as u32, logp: lp });
                      hy.pending = true;
-@@ -2216,7 +2231,8 @@ impl Model {
+@@ -2216,8 +2232,8 @@ impl Model {
          t: usize,
          lang: usize,
          beam: usize,
 -        ctx: Option<&crate::context::ContextGraph>,
+-    ) -> Vec<Token> {
 +        guide: Option<&dyn Guide>,
-+        silent: f32,
-     ) -> Vec<Token> {
++    ) -> (Vec<Token>, bool) {
          let ep = self.joiner.enc.apply(enc, t);
          let mut ihc = IhCache::default();
+         let (out, ids) = &self.joiner.out[lang];
+@@ -2240,7 +2256,7 @@ impl Model {
+         let mut buckets: Vec<Vec<Hyp>> = (0..t).map(|_| Vec::new()).collect();
+         let mut done: Vec<Hyp> = Vec::new();
+         if t == 0 {
+-            return Vec::new();
++            return (Vec::new(), false);
+         }
+         let mut lt: Vec<f32> = Vec::new();
+         let mut ld: Vec<f32> = Vec::new();
 @@ -2284,11 +2300,12 @@ impl Model {
                      let kk = beam.min(lt.len());
                      top.clear();
@@ -266,7 +302,7 @@ index d9b2588..6ab6ccf 100644
                              }
                              nh.toks.push(Token { id, frame: i as u32, logp: lt[k] });
                              nh.pending = true;
-@@ -2345,20 +2363,26 @@ impl Model {
+@@ -2345,20 +2363,27 @@ impl Model {
                  if i + 1 >= t { push(&mut done, hy) } else { push(&mut buckets[i + 1], hy) }
              }
          }
@@ -277,8 +313,7 @@ index d9b2588..6ab6ccf 100644
 +                h.finish(g);
              }
          }
--        Model::best(&done)
-+        Model::best(&done, silent)
+         Model::best(&done)
      }
  
      fn start_beam(&self, lang: usize) -> Vec<Hyp> {
@@ -289,39 +324,44 @@ index d9b2588..6ab6ccf 100644
 -    fn best(hyps: &[Hyp]) -> Vec<Token> {
 -        hyps.iter().max_by(|a, b| a.logp.total_cmp(&b.logp)).map(|h| h.toks.clone()).unwrap_or_default()
 +    /// The likeliest text, its log-probability (without what the guide added) shared out among its tokens: a token's own
-+    /// one is that of the frame where one of many paths wrote it. Writing nothing has to be likelier by `silent` than
-+    /// writing words.
-+    fn best(hyps: &[Hyp], silent: f32) -> Vec<Token> {
-+        let score = |h: &Hyp| if h.toks.is_empty() { h.logp - silent } else { h.logp };
-+        let Some(h) = hyps.iter().max_by(|a, b| score(a).total_cmp(&score(b))) else { return Vec::new() };
++    /// one is that of the frame where one of many paths wrote it. Writing nothing has to be likelier by [`SILENT`] than
++    /// writing words; second, whether it was likelier at all.
++    fn best(hyps: &[Hyp]) -> (Vec<Token>, bool) {
++        let score = |h: &Hyp| if h.toks.is_empty() { h.logp - SILENT } else { h.logp };
++        let Some(h) = hyps.iter().max_by(|a, b| score(a).total_cmp(&score(b))) else { return (Vec::new(), false) };
 +        let logp = (h.logp - h.guided) / h.toks.len() as f32;
-+        h.toks.iter().map(|t| Token { logp, ..*t }).collect()
++        let doubt = hyps.iter().any(|o| o.toks.is_empty() && o.logp > h.logp);
++        (h.toks.iter().map(|t| Token { logp, ..*t }).collect(), doubt)
      }
  
      /// TDT greedy (tdt_decode.py): after a token or blank the frame pointer moves on by the predicted duration (a blank
-@@ -2407,9 +2431,9 @@ impl Model {
+@@ -2406,11 +2431,11 @@ impl Model {
+     /// (RNN-T: modified_beam_search; TDT: over tokens and durations), else greedy. `serial_dec`: the search runs on
      /// this thread alone (the encoder still on all): its steps are small, and the other threads sleep through it
      /// instead of spinning between them (live re-decodes on a phone: ~10% fewer cycles, words ~7 ms later). The same
-     /// results either way.
+-    /// results either way.
 -    pub fn full(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool, ctx: Option<&crate::context::ContextGraph>) -> Vec<Token> {
-+    pub fn full(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool, guide: Option<&dyn Guide>, silent: f32) -> Vec<Token> {
++    /// results either way. Second, whether writing nothing was likelier than these words.
++    pub fn full(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool, guide: Option<&dyn Guide>) -> (Vec<Token>, bool) {
          match self.encode_audio(audio, lang) {
 -            Some((enc, te)) => self.search(&enc, te, lang, beam, serial_dec, ctx),
-+            Some((enc, te)) => self.search(&enc, te, lang, beam, serial_dec, guide, silent),
-             None => Vec::new(),
+-            None => Vec::new(),
++            Some((enc, te)) => self.search(&enc, te, lang, beam, serial_dec, guide),
++            None => (Vec::new(), false),
          }
      }
-@@ -2425,20 +2449,20 @@ impl Model {
+ 
+@@ -2425,23 +2450,23 @@ impl Model {
      }
  
      /// The decoding of an encoder output (`te` frames): beam search, or greedy for `beam` 1.
 -    pub fn search(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool, ctx: Option<&crate::context::ContextGraph>) -> Vec<Token> {
-+    pub fn search(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool, guide: Option<&dyn Guide>, silent: f32) -> Vec<Token> {
++    pub fn search(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool, guide: Option<&dyn Guide>) -> (Vec<Token>, bool) {
          let search = || {
              if beam > 1 {
                  if let Some(dur) = &self.dur {
 -                    return self.beam_tdt(dur, enc, te, lang, beam, ctx);
-+                    return self.beam_tdt(dur, enc, te, lang, beam, guide, silent);
++                    return self.beam_tdt(dur, enc, te, lang, beam, guide);
                  }
                  let mut hyps = self.start_beam(lang);
 -                self.beam_rnnt(enc, te, lang, &mut hyps, 0, beam, ctx);
@@ -333,13 +373,16 @@ index d9b2588..6ab6ccf 100644
 +                        h.finish(g);
                      }
                  }
--                return Model::best(&hyps);
-+                return Model::best(&hyps, silent);
+                 return Model::best(&hyps);
              }
              let mut dec = Decoding::new(self, lang);
-             self.greedy(enc, te, lang, &mut dec, 0)
+-            self.greedy(enc, te, lang, &mut dec, 0)
++            (self.greedy(enc, te, lang, &mut dec, 0), false)
+         };
+         if serial_dec { crate::par::serial(search) } else { search() }
+     }
 diff --git a/src/session.rs b/src/session.rs
-index 21ba657..851f0dc 100644
+index 21ba657..ef040b9 100644
 --- a/src/session.rs
 +++ b/src/session.rs
 @@ -11,13 +11,15 @@
@@ -349,7 +392,7 @@ index 21ba657..851f0dc 100644
 +use core::cell::Cell;
  
 -use crate::model::Token;
-+use crate::model::{SILENT, Token};
++use crate::model::{Token, Units};
  
  #[cfg(not(feature = "std"))]
  use crate::compat::F64Ext;
@@ -359,25 +402,29 @@ index 21ba657..851f0dc 100644
  use crate::{Event, Models, Options, Word};
  
  pub(crate) const SR: i64 = 16000;
-@@ -33,10 +35,17 @@ pub(crate) const PAD: i64 = 6;
+@@ -33,10 +35,21 @@ pub(crate) const PAD: i64 = 6;
  /// re-decode, so this is how soon the right word shows. A slow device re-decodes less often: the gap after each one is
  /// twice its time (at most ~1/3 of real time).
  const REFRESH: i64 = 5120;
-+/// The longest such gap (10 s of audio), unless the re-decode took longer still. Without it, the ones of a slow device grow
-+/// with the speech: a re-decode hears all of it since the one before.
++/// The longest such gap (10 s of audio). Without it, the ones of a slow device grow with the speech: a re-decode hears all
++/// of it since the one before.
 +const MAX_GAP: f64 = (CAP / 2) as f64;
++/// A gap (5 s of audio) that is too long to read a sentence twice before it is over.
++const LONG_GAP: f64 = (CAP / 4) as f64;
  /// Frames of speech (0.2 s) a re-decode waits for when a sound begins.
  const ONSET: usize = 5;
  /// Frames of speech (0.4 s) behind words that stay when the next re-decode writes nothing.
  const HEARD: usize = 10;
 +/// Frames of speech (0.8 s) without a word that a re-decode hears once more. Between two words it writes there are up to 14.
 +const BLANK: usize = 20;
++/// Letters of a text that is no guess. The model writes up to 13 for a hum.
++const TOLD: usize = 16;
 +/// Nothing was written for this long (8 s of audio): what is there is no speech in this language, or no speech.
 +const NOTHING: i64 = 2 * CTX;
  /// Audio a re-decode must have heard after a sentence end it writes before that sentence is frozen (s).
  const SURE: f64 = 1.5;
  /// Re-decoded length that forces a cut at the longest pause.
-@@ -83,11 +92,12 @@ pub struct Session<'m> {
+@@ -83,11 +96,12 @@ pub struct Session<'m> {
      skip_stream: bool, // second-pass only (enabled dynamically when falling behind)
      stream_secs: f64,  // cumulative wall time spent in stream.accept()
      stream_aud: i64,   // cumulative samples passed to stream.accept()
@@ -391,7 +438,7 @@ index 21ba657..851f0dc 100644
  }
  
  impl<'m> Session<'m> {
-@@ -140,6 +150,7 @@ impl<'m> Session<'m> {
+@@ -140,6 +154,7 @@ impl<'m> Session<'m> {
              last_frozen: Vec::new(),
              committed: Vec::new(),
              ctx_graph: None,
@@ -399,7 +446,7 @@ index 21ba657..851f0dc 100644
          })
      }
  
-@@ -162,11 +173,21 @@ impl<'m> Session<'m> {
+@@ -162,11 +177,21 @@ impl<'m> Session<'m> {
          self.ctx_graph = self.m.asr.build_context_phrases(self.lang, phrases, score);
      }
  
@@ -421,7 +468,7 @@ index 21ba657..851f0dc 100644
      /// Feed 16 kHz audio (any length); returns what changed.
      pub fn push(&mut self, x: &[f32]) -> Vec<Event> {
          let m = self.m;
-@@ -205,7 +226,10 @@ impl<'m> Session<'m> {
+@@ -205,7 +230,10 @@ impl<'m> Session<'m> {
          if !self.skip_stream {
              self.stream.finish();
          }
@@ -433,16 +480,37 @@ index 21ba657..851f0dc 100644
          self.close_last();
          self.commit(true);
          self.stoks.clear();
-@@ -239,7 +263,7 @@ impl<'m> Session<'m> {
+@@ -239,11 +267,17 @@ impl<'m> Session<'m> {
          let mut ws: Vec<W> = ws.iter().zip(texts).map(|(w, text)| W { w: text, ..w.clone() }).collect();
          ws = units(ws, self.m.asr.langs[self.lang].units);
          let sp = spans(&ws, from, |f| usize::try_from(f - f0).ok().and_then(|i| self.vf.get(i).copied()));
 -        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join }).collect()
 +        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, lp: w.lp }).collect()
++    }
++
++    /// The words of a pass. Chinese has no spaces: there, each character is one, or all of it would be a single word that
++    /// cannot be over before the speaker is.
++    fn words(&self, tk: &[Token]) -> Vec<W> {
++        units(words(&self.m.asr.pieces, tk, 0.0), self.m.asr.langs[self.lang].units)
      }
  
      fn stream_words(&self) -> Vec<W> {
-@@ -333,7 +357,7 @@ impl<'m> Session<'m> {
+-        words(&self.m.asr.pieces, &self.stoks, 0.0)
++        self.words(&self.stoks)
+     }
+ 
+     /// Frames [a, b) of the kept buffer, with their voiced flags. Clamped: at a sentence end the current frame's
+@@ -272,7 +306,8 @@ impl<'m> Session<'m> {
+         self.aud0 += k as i64 * FR;
+         // stream tokens before that too, up to a word start (the words after it come out the same)
+         let first = |t: &Token| t.frame as i64 * FR >= keep;
+-        let word = |t: &Token| self.m.asr.pieces.get(t.id as usize).is_some_and(|p| p.starts_with('▁'));
++        let any = self.m.asr.langs[self.lang].units == Units::Char;
++        let word = |t: &Token| any || self.m.asr.pieces.get(t.id as usize).is_some_and(|p| p.starts_with('▁'));
+         if let Some(j) = self.stoks.iter().position(first).and_then(|i| (1..=i).rev().find(|&j| word(&self.stoks[j]))) {
+             self.stoks.drain(..j);
+             self.ntok = self.ntok.saturating_sub(j);
+@@ -333,7 +368,7 @@ impl<'m> Session<'m> {
              w.text = close(&w.text, false, lang);
          }
          let mut key = String::new();
@@ -451,21 +519,22 @@ index 21ba657..851f0dc 100644
              key.push_str(&w.text);
              key.push(' ');
          }
-@@ -363,45 +387,56 @@ impl<'m> Session<'m> {
+@@ -363,45 +398,55 @@ impl<'m> Session<'m> {
          // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
          // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
          let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
 -        let tk = self.m.asr.full(&x, self.lang, beam, true, self.ctx_graph.as_ref());
 +        let samples = Cell::new(0);
-+        let pass = |x: &[f32], map: &[i64], silent: f32| {
++        let pass = |x: &[f32], map: &[i64]| {
 +            samples.set(samples.get() + x.len());
-+            let tk = self.m.asr.full(x, self.lang, beam, true, guide(self.words, &self.ctx_graph), silent);
++            let (tk, doubt) = self.m.asr.full(x, self.lang, beam, true, guide(self.words, &self.ctx_graph));
 +            // output frames are 40 ms = one input frame: back to the original timeline
 +            let tk: Vec<Token> = tk.iter().map(|t| Token { frame: map[(t.frame as usize).min(map.len() - 1)] as u32, ..*t }).collect();
-+            words(&self.m.asr.pieces, &tk, 0.0)
++            (self.words(&tk), doubt)
 +        };
 +        let f0 = self.aud0 / FR;
 +        let voiced = |f: i64| self.vf.get((f - f0) as usize).is_some_and(|v| *v);
++        let shown = if self.skip_stream { self.open.clone() } else { self.stream_words() };
 +        let look = |p: i64, q: i64| {
 +            let (y, map) = {
 +                let (fr, v) = self.frames(p, q);
@@ -475,12 +544,10 @@ index 21ba657..851f0dc 100644
 +            if samples.get() + y.len() > 3 * x.len() {
 +                return Vec::new();
 +            }
-+            // a hum is speech without words too, and the model guesses at it. A word said alone may be less likely than
-+            // silence, but then the stream has mostly heard something there as well
-+            let live = self.stream_words().iter().any(|w| (p..q).contains(&at_frame(w.t)));
-+            pass(&y, &map, if live { SILENT } else { 0.0 })
++            let (ws, doubt) = pass(&y, &map);
++            if doubt && is_guess(&ws, p, q, &shown) { Vec::new() } else { ws }
 +        };
-+        let all = fill(pass(&x, &map, SILENT), self.open0 / FR, b, &voiced, &look);
++        let all = fill(pass(&x, &map).0, self.open0 / FR, b, &voiced, &look);
 +        let samples = samples.get();
          let secs = match (t0, self.now()) {
              (Some(a), Some(b)) => b - a,
@@ -501,7 +568,7 @@ index 21ba657..851f0dc 100644
 -        // output frames are 40 ms = one input frame: back to the original timeline
 -        let tk: Vec<Token> = tk.iter().map(|t| Token { frame: map[(t.frame as usize).min(map.len() - 1)] as u32, ..*t }).collect();
 -        let all = words(&self.m.asr.pieces, &tk, 0.0);
-+        self.gap = gap(mult, secs * SR as f64);
++        self.gap = (mult * secs * SR as f64).min(MAX_GAP);
          let prev = core::mem::take(&mut self.open);
          // the left context's own words are dropped
          let o0 = self.open0 as f64 / SR as f64 - 0.02;
@@ -531,7 +598,7 @@ index 21ba657..851f0dc 100644
          self.prev_ends = core::mem::replace(&mut self.open_ends, ends);
          self.open = open;
          self.full_at = b * FR;
-@@ -431,9 +466,13 @@ impl<'m> Session<'m> {
+@@ -431,9 +476,13 @@ impl<'m> Session<'m> {
          self.ended = is_end(&self.open[n - 1].w, &self.m.asr.langs[self.lang]);
          let start = n.saturating_sub(3);
          self.last_frozen = self.open[start..n].iter().map(|w| (w.te, norm(&w.w))).collect();
@@ -547,7 +614,7 @@ index 21ba657..851f0dc 100644
          self.ctx_len = ctx;
          self.trim();
      }
-@@ -444,24 +483,24 @@ impl<'m> Session<'m> {
+@@ -444,24 +493,23 @@ impl<'m> Session<'m> {
              self.freeze(ws.len(), self.pos, 0);
              return;
          }
@@ -563,12 +630,11 @@ index 21ba657..851f0dc 100644
 +        let at = |j: usize| between(&ws[j], &ws[j + 1]);
 +        // the last sentence end that the next sentence has already followed, once the re-decode heard SURE of audio after
 +        // it and the one before wrote it there too (one over a short stretch can end a sentence at a pause that more
-+        // audio shows to go on; the open text is on screen either way). Past CAP, the one before need not have
++        // audio shows to go on; the open text is on screen either way). Past CAP, or when the next one is far off, the one
++        // before need not have
 +        let long = self.dec_len > CAP;
-+        let heard = self.full_at as f64 / SR as f64 - SURE;
-+        let twice = |w: &W| self.prev_ends.iter().any(|(tw, p)| (tw - w.tw).abs() < 0.12 && *p == norm(&w.w));
-+        let over = |w: &W| is_end(&w.w, &self.m.asr.langs[self.lang]) && w.te <= heard && (long || twice(w));
-+        if let Some(j) = (0..ws.len().saturating_sub(1)).rev().find(|&j| over(&ws[j])) {
++        let before = (!long && self.gap <= LONG_GAP).then_some(&self.prev_ends[..]);
++        if let Some(j) = last_end(ws, &self.m.asr.langs[self.lang], self.full_at as f64 / SR as f64 - SURE, before) {
              let cut = at(j);
              self.freeze(j + 1, cut, SR);
 -            return;
@@ -588,7 +654,7 @@ index 21ba657..851f0dc 100644
              }
          }
      }
-@@ -484,9 +523,7 @@ impl<'m> Session<'m> {
+@@ -484,9 +532,7 @@ impl<'m> Session<'m> {
          let Some(last) = self.open.last_mut() else {
              // nothing said (a noise the VAD took for speech): done with this audio, as in file mode; left in the open
              // region, it would be decoded again with the next sentence, and the model writes words on it
@@ -599,7 +665,7 @@ index 21ba657..851f0dc 100644
              return;
          };
          if !is_end(&last.w, &self.m.asr.langs[self.lang]) {
-@@ -621,9 +658,92 @@ impl<'m> Session<'m> {
+@@ -621,9 +667,104 @@ impl<'m> Session<'m> {
      }
  }
  
@@ -626,9 +692,11 @@ index 21ba657..851f0dc 100644
 +        let to = ws.get(i).map_or(b, |w| frame(w.t));
 +        if blank(from, to) {
 +            // the word before can still sound and the one after have begun: from a pause to a pause, where there are any
-+            let start = |f: i64| (f + 1..to).find(|&f| !voiced(f)).filter(|&p| blank(p, to)).unwrap_or((f + 3).min(to));
++            // nearby
++            let near = BLANK as i64;
++            let start = |f: i64| (f + 1..to.min(f + near)).find(|&f| !voiced(f)).filter(|&p| blank(p, to)).unwrap_or((f + 3).min(to));
 +            let p = if i > 0 { start(from) } else { from };
-+            let end = |f: i64| (p..f).rfind(|&f| !voiced(f)).filter(|&q| blank(p, q)).unwrap_or((f - 2).max(p));
++            let end = |f: i64| (p.max(f - near)..f).rfind(|&f| !voiced(f)).filter(|&q| blank(p, q)).unwrap_or((f - 2).max(p));
 +            let q = if i < ws.len() { end(to) } else { to };
 +            let more = fill(look(p, q), p, q, voiced, look);
 +            // the mark of the word before can come as late as after this stretch
@@ -645,10 +713,12 @@ index 21ba657..851f0dc 100644
 +    out
 +}
 +
-+/// Samples of new audio to wait for after a re-decode that took as long as `took` of them. Never fewer than those: a device
-+/// that re-decodes more slowly than people speak would fall further and further behind.
-+fn gap(mult: f64, took: f64) -> f64 {
-+    (mult * took).min(MAX_GAP).max(1.1 * took)
++/// Whether `ws`, which a second look found in the frames from `p` to `q` although silence was likelier, are only a guess. A
++/// hum is speech without words too, and the model writes "Ha, ha." or "Come on." for it. A word said alone can be less
++/// likely than silence as well, but then it was mostly heard there before, and is among the words `shown` so far.
++fn is_guess(ws: &[W], p: i64, q: i64, shown: &[W]) -> bool {
++    let letters = ws.iter().flat_map(|w| w.w.chars()).filter(|c| c.is_alphanumeric()).count();
++    letters < TOLD && !shown.iter().any(|w| (p..q).contains(&at_frame(w.t)))
 +}
 +
 +/// Whether `l` has the word `w`, at about the same time.
@@ -669,9 +739,17 @@ index 21ba657..851f0dc 100644
 +    open
 +}
 +
-+/// The sample in the middle between two words.
++/// The last word that ends a sentence, at `to` (s) at the latest, and has another one after it. If `before` is given, the
++/// sentence ends of the re-decode before, it must be among them.
++fn last_end(ws: &[W], lang: &crate::model::LangInfo, to: f64, before: Option<&[(f64, String)]>) -> Option<usize> {
++    let again = |w: &W| before.is_none_or(|b| b.iter().any(|(tw, p)| (tw - w.tw).abs() < 0.12 && *p == norm(&w.w)));
++    (0..ws.len().saturating_sub(1)).rev().find(|&j| is_end(&ws[j].w, lang) && ws[j].te <= to && again(&ws[j]))
++}
++
++/// The sample in the middle between two words. A mark after the first one may be written as late as the second one begins,
++/// and a word begins to sound up to 0.4 s before it is written.
 +fn between(a: &W, b: &W) -> i64 {
-+    ((a.te + b.t) / 2.0 * SR as f64).round() as i64
++    ((a.tw + b.t) / 2.0 * SR as f64).round() as i64
 +}
 +
 +/// Where to cut words with no sentence end among them, once a re-decode up to sample `to` was too long: how many of them are
@@ -695,7 +773,7 @@ index 21ba657..851f0dc 100644
  pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
      let n = fr.len() / FR as usize;
      let voiced = |i: usize| v.get(i).copied().unwrap_or(false);
-@@ -642,7 +762,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
+@@ -642,7 +783,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
          }
          let lead = first.is_none_or(|f| i < f);
          for k in i..j {
@@ -704,18 +782,17 @@ index 21ba657..851f0dc 100644
              if ok || (j == n && k - i < 20) {
                  keep.push(k);
              }
-@@ -706,4 +826,98 @@ mod tests {
+@@ -706,4 +847,118 @@ mod tests {
              assert!(!open_end(w, &km), "{w}");
          }
      }
 +
-+    /// "word@start-end": the times of its first and last letter (s).
++    /// "word@start-end" or "word.@start-end-mark": the times of its first and last letter, and of the mark after it (s).
 +    fn said(words: &str) -> Vec<W> {
 +        let word = |s: &str| {
 +            let (w, at) = s.split_once('@').unwrap();
-+            let (t, te) = at.split_once('-').unwrap();
-+            let (t, te) = (t.parse().unwrap(), te.parse().unwrap());
-+            W { w: w.into(), t, te, tw: te, ..W::default() }
++            let at: Vec<f64> = at.split('-').map(|t| t.parse().unwrap()).collect();
++            W { w: w.into(), t: at[0], tw: at[1], te: at[at.len() - 1], ..W::default() }
 +        };
 +        words.split_whitespace().map(word).collect()
 +    }
@@ -747,8 +824,10 @@ index 21ba657..851f0dc 100644
 +        // before the first word, and between two
 +        let (words, looks) = filled("b@1.4-1.8 d@3.4-3.8", 4.0, &[(1.1, 1.3), (2.0, 2.1), (3.1, 3.3)], "a@0.2-0.6 c@2.4-2.8");
 +        assert_eq!((words.as_str(), looks), ("a b c d", vec![(0.0, 1.28), (2.0, 3.28)]));
-+        // without a pause there
++        // without a pause there, or with one that is far from both words
 +        assert_eq!(filled("a@0.2-0.6 c@2.4-2.8", 3.0, &[], "b@1.2-1.6"), ("a b c".into(), vec![(0.72, 2.32)]));
++        let (words, looks) = filled("a@0.2-0.6 d@4.4-4.8", 5.0, &[(2.4, 2.6)], "b@1.2-2.2 c@2.8-4.2");
++        assert_eq!((words.as_str(), looks), ("a b c d", vec![(0.72, 4.32)]));
 +    }
 +
 +    /// Words may take their time: up to 0.8 s of speech between two of them is not heard again. Nor is anything after a
@@ -782,14 +861,33 @@ index 21ba657..851f0dc 100644
 +        assert_eq!(text(&kept(&prev, said("Vision@0.4-1.3 it@1.6-1.9"), &prev, 99)), "Vision it");
 +    }
 +
-+    /// The gap after a re-decode is a few times as long as it took, but not so long that the next one has too much to hear;
-+    /// and on any device long enough to keep up.
++    /// Silence is likelier than the short words that the model writes for a hum. It can be for others too: a sentence, or a
++    /// word that was already heard there.
 +    #[test]
-+    fn gaps_between_re_decodes() {
-+        let secs = |s: f64| s * SR as f64;
-+        assert_eq!(gap(2.0, secs(1.5)), secs(3.0));
-+        assert_eq!(gap(2.0, secs(8.0)), MAX_GAP);
-+        assert!(gap(1.5, secs(12.0)) > secs(12.0));
++    fn guesses_at_a_hum() {
++        let guess = |ws: &str, shown: &str| is_guess(&said(ws), at_frame(1.0), at_frame(3.0), &said(shown));
++        assert!(guess("Ha,@1.2-1.4 ha,@1.6-1.8 ha.@2-2.2", ""));
++        assert!(guess("Ha.@1.2-1.4", "Then@0.2-0.8 it@3-3.1"));
++        assert!(!guess("Решение.@1.2-1.9", "Then@0.2-0.8 резина@1.3-1.8 it@3-3.1"));
++        assert!(!guess("Если@1-1.2 бы@1.3-1.4 я@1.5-1.5 знал,@1.6-1.8 я@2-2 бы@2.1-2.2 сказал.@2.3-2.9", ""));
++    }
++
++    /// The last sentence end is one that the re-decode before wrote too. On a slow device there is no time for two.
++    #[test]
++    fn sentence_ends() {
++        let (ws, en) = (said("One.@0.2-0.6 Two.@1-1.6 Three.@2-2.6 Four.@3-3.6"), LangInfo::new("en"));
++        let ends = |ws: &str| said(ws).iter().map(|w| (w.tw, norm(&w.w))).collect::<Vec<_>>();
++        assert_eq!(last_end(&ws, &en, 9.0, Some(&ends("One.@0.2-0.6 Two.@1-1.5 Tree.@2-2.6 Four.@3-3.6"))), Some(1));
++        assert_eq!(last_end(&ws, &en, 9.0, Some(&ends("One@0.2-0.9"))), None);
++        assert_eq!(last_end(&ws, &en, 9.0, None), Some(2));
++        assert_eq!(last_end(&ws, &en, 2.5, None), Some(1));
++    }
++
++    /// The cut between two sentences is in the pause, not where the full stop was written.
++    #[test]
++    fn cut_after_a_sentence() {
++        let ws = said("тебе.@0.8-1.2-2.12 If@2.2-2.2");
++        assert_eq!(between(&ws[0], &ws[1]), (1.7 * SR as f64) as i64);
 +    }
 +
 +    /// Words with no sentence end among them, once too many.
@@ -804,7 +902,7 @@ index 21ba657..851f0dc 100644
 +    }
  }
 diff --git a/src/text.rs b/src/text.rs
-index 6359e55..9e2f6e3 100644
+index 6359e55..d515373 100644
 --- a/src/text.rs
 +++ b/src/text.rs
 @@ -8,8 +8,8 @@ use alloc::vec::Vec;
@@ -836,15 +934,46 @@ index 6359e55..9e2f6e3 100644
          }
      }
      out
-@@ -160,7 +160,7 @@ fn char_units(w: W, out: &mut Vec<W>) {
+@@ -158,9 +158,10 @@ fn char_units(w: W, out: &mut Vec<W>) {
+     let time = |bt: usize| w.ts.iter().rev().find(|(o, _)| *o <= bt).map_or(w.t, |x| x.1);
+     for (k, &(x, y)) in cl.iter().enumerate() {
          let (b0, b1) = (ch[x].0, ch[y - 1].0);
++        let bw = ch[x..y].iter().rev().find(|c| c.1.is_alphanumeric()).map_or(b0, |c| c.0);
          let end = if y < ch.len() { ch[y].0 } else { w.w.len() };
-         let (t, te) = (time(b0), time(b1));
+-        let (t, te) = (time(b0), time(b1));
 -        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: w.lp, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
-+        out.push(W { w: w.w[b0..end].into(), t, te, tw: te, lp: if k > 0 { 0.0 } else { w.lp }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
++        let (t, te, tw) = (time(b0), time(b1), time(bw));
++        out.push(W { w: w.w[b0..end].into(), t, te, tw, lp: if k > 0 { 0.0 } else { w.lp }, ts: alloc::vec![(0, t)], join: k > 0 || w.join });
      }
  }
  
+@@ -332,6 +333,18 @@ mod tests {
+         assert_eq!(bq("сказал « да"), "сказал да");
+     }
+ 
++    /// Chinese has no spaces: each character is a unit, with the mark after it and the times of both.
++    #[test]
++    fn chinese_units() {
++        let ts = alloc::vec![(0, 0.4), (6, 0.8), (9, 1.6), (12, 1.8)];
++        let once = units(alloc::vec![W { w: "工作？明天".into(), t: 0.4, te: 1.8, tw: 1.8, ts, ..W::default() }], Units::Char);
++        let seen = |ws: &[W]| ws.iter().map(|w| (w.w.clone(), w.t, w.join)).collect::<Vec<_>>();
++        let unit = |w: &str, t, join| (String::from(w), t, join);
++        assert_eq!(seen(&once), [unit("工", 0.4, false), unit("作？", 0.4, true), unit("明", 1.6, true), unit("天", 1.8, true)]);
++        assert_eq!((once[1].tw, once[1].te), (0.4, 0.8));
++        assert_eq!(seen(&units(once.clone(), Units::Char)), seen(&once));
++    }
++
+     #[test]
+     fn caps() {
+         assert_eq!(cap("20th"), "20th");
+@@ -342,5 +355,7 @@ mod tests {
+         zh.ends = "。？！".into();
+         zh.trim = "，、；：".into();
+         assert!(is_end("好的。", &zh) && !is_end("好的。", &ru) && trim_trail("然后，", &zh) == "然后");
++        let ja = LangInfo::new("ja");
++        assert!(is_end("ます。", &ja) && is_end("か?", &ja) && trim_trail("今日、", &ja) == "今日" && end_mark(&ja) == '。');
+     }
+ }
 diff --git a/src/tinypar.rs b/src/tinypar.rs
 index d4dd3a7..09b3d6a 100644
 --- a/src/tinypar.rs

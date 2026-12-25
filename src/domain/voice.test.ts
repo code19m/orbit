@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { type Ear, earsFor, type FieldText, insertHeard, voiceModels, writeDown } from './voice';
+import {
+  type Ear,
+  earsFor,
+  type FieldText,
+  insertHeard,
+  voiceModels,
+  type Writing,
+  writeDown,
+} from './voice';
 
 const UZBEK: Ear = { model: 'uz', mode: 'uz-Latin-Russian', english: true };
 const ENGLISH: Ear = { model: 'uz', mode: 'en', english: true };
@@ -142,6 +150,22 @@ describe('writeDown', () => {
     expect(write('Stop. Wait.')).toBe('Stop. Wait.');
   });
 
+  it('knows the full stop of Hindi and of Urdu', () => {
+    expect(writeDown('किताब।', ear('hi-mr-ur', 'hi-Deva'), 'phrase')).toBe('किताब');
+    expect(writeDown('کتاب۔', ear('hi-mr-ur', 'ur'), 'entry')).toBe('کتاب');
+    expect(writeDown('کتاب۔ سیب۔', ear('hi-mr-ur', 'ur'), 'entries')).toBe('کتاب\nسیب');
+  });
+
+  it('leaves no space in Chinese and Japanese', () => {
+    expect(writeDown('我不明白。 明天我们 开始。', ear('zh', 'zh-Hans'), 'text')).toBe(
+      '我不明白。明天我们开始。',
+    );
+    expect(writeDown('わかりません。 パンを 買います。 ok', ear('ja', 'ja'), 'text')).toBe(
+      'わかりません。パンを買います。ok',
+    );
+    expect(writeDown('내일 만나요. 네.', ear('ko', 'ko'), 'text')).toBe('내일 만나요. 네.');
+  });
+
   it('writes a name with its capital and without a full stop', () => {
     expect(writeDown('Machine learning.', ENGLISH, 'name')).toBe('Machine learning');
   });
@@ -189,6 +213,14 @@ describe('insertHeard', () => {
     expect(put('', 'One.', '\nTwo.')).toBe('One.|\nTwo.');
   });
 
+  it('fits between Chinese words without a space', () => {
+    const chinese = (before: string, heard: string, after: string) =>
+      insertHeard(heard, ear('zh', 'zh-Hans'), 'text', { before, after })?.value;
+    expect(chinese('我不明白。', '明天开始。', '')).toBe('我不明白。明天开始。');
+    expect(chinese('我', '不明白。', '这条规则')).toBe('我不明白这条规则');
+    expect(chinese('heap', '堆。', '')).toBe('heap 堆。');
+  });
+
   it('puts each entry of a list on a line of its own', () => {
     expect(put('postpone', 'Put off.', '', 'entries')).toBe('postpone\nput off|');
     expect(put('postpone\n', 'Put off.', '', 'entries')).toBe('postpone\nput off|');
@@ -213,15 +245,39 @@ describe('insertHeard', () => {
       'It starts at five p.m. tomorrow.',
       'She moved to the U.S.  last year.',
     ]);
+    expect(lines('Is Java vs. Python a good question? Yes.')).toEqual([
+      'Is Java vs. Python a good question?',
+      'yes',
+    ]);
     expect(
       lines(
-        'J. K. Rowling wrote it. My sister is taller than I. We live in the U.S. My brother does too.',
+        'I live in St. Petersburg. St. Petersburg is cold. The bank is on Main St. It is very new.',
       ),
     ).toEqual([
-      'J. K. Rowling wrote it.',
+      'I live in St. Petersburg.',
+      'St. Petersburg is cold.',
+      'The bank is on Main St.',
+      'It is very new.',
+    ]);
+  });
+
+  it('takes a single letter for an initial only where a name begins', () => {
+    const lines = (heard: string) => writeDown(heard, ENGLISH, 'entries').split('\n');
+    expect(lines('J. K. Rowling wrote it. It was written by J. K. Rowling. А. С. Пушкин.')).toEqual(
+      ['J. K. Rowling wrote it.', 'It was written by J. K. Rowling.', 'А. С. Пушкин.'],
+    );
+    expect(lines('What is plan B? What is Big O? What is a heap?')).toEqual([
+      'What is plan B?',
+      'What is Big O?',
+      'What is a heap?',
+    ]);
+    expect(
+      lines('I take vitamin C. My sister is taller than I. We live in the U.S. It is very far.'),
+    ).toEqual([
+      'I take vitamin C.',
       'My sister is taller than I.',
       'We live in the U.S.',
-      'My brother does too.',
+      'It is very far.',
     ]);
   });
 
@@ -235,16 +291,34 @@ describe('insertHeard', () => {
   });
 
   it('takes the place of what is selected in an entry, and stays in its line', () => {
-    const replace = (before: string, heard: string, after: string) => {
-      const written = insertHeard(heard, ENGLISH, 'entries', { before, after, selected: true });
+    const replace = (before: string, selected: string, after: string, heard: string) => {
+      const written = insertHeard(heard, ENGLISH, 'entries', { before, after, selected });
       return written && shown(written);
     };
-    expect(replace('put off the ', 'Meeting.', '\nbanana')).toBe('put off the meeting|\nbanana');
-    expect(replace('', 'Delay.', ' the meeting')).toBe('delay| the meeting');
-    expect(replace('apple\n', 'Cherry. What is a heap?', '\nbanana')).toBe(
+    expect(replace('put off the ', 'party', '\nbanana', 'Meeting.')).toBe(
+      'put off the meeting|\nbanana',
+    );
+    expect(replace('', 'put off', ' the meeting', 'Delay.')).toBe('delay| the meeting');
+    expect(replace('apple\n', 'pear', '\nbanana', 'Cherry. What is a heap?')).toBe(
       'apple\ncherry\nWhat is a heap?|\nbanana',
     );
-    expect(replace('', 'Cherry.', '')).toBe('cherry|');
+    expect(replace('', 'pear', '', 'Cherry.')).toBe('cherry|');
+  });
+
+  it('keeps the line break of a line that was selected as a whole', () => {
+    const replace = (writes: Writing, before: string, selected: string, after: string) => {
+      const written = insertHeard('Banana.', ENGLISH, writes, { before, after, selected });
+      return written && shown(written);
+    };
+    for (const writes of ['entries', 'text'] as const) {
+      const banana = writes === 'text' ? 'Banana.' : 'banana';
+      const between = `apple\n${banana}|\ncherry`;
+      expect(replace(writes, 'apple\n', 'pear\n', 'cherry')).toBe(between);
+      expect(replace(writes, 'apple', '\npear', '\ncherry')).toBe(between);
+      expect(replace(writes, 'apple', '\npear\nplum\n', 'cherry')).toBe(between);
+    }
+    // Nothing but the break was selected.
+    expect(replace('entries', 'apple', '\n', 'cherry')).toBe('apple\nbanana|\ncherry');
   });
 
   it('goes on with a name as it was heard', () => {

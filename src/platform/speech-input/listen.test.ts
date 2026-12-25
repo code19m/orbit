@@ -160,6 +160,22 @@ describe('createListener', () => {
     await expect(listening.done).resolves.toEqual({ text: 'Salom', ear: EAR });
   });
 
+  it('says so when the microphone goes away before a word was said', async () => {
+    const { start, hear, unplug, say } = setup();
+    // After a cough, which are no words.
+    const coughed = start();
+    await opened();
+    hear();
+    unplug();
+    say({ heard: { text: '', ear: EAR } });
+    await expect(coughed.done).rejects.toMatchObject({ reason: 'busy' });
+    // After no sound at all.
+    const quiet = start();
+    await opened();
+    unplug();
+    await expect(quiet.done).rejects.toMatchObject({ reason: 'busy' });
+  });
+
   it('forgets what was said when it is cancelled', async () => {
     const { start, close, asked, say, hear } = setup();
     const listening = start();

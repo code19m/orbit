@@ -38,10 +38,12 @@ What it writes:
 
 While someone speaks, the engine reads the last seconds again and again, as later words tell more about the ones before (`src/session.rs`):
 
-- **A second look.** When the model reads two sentences in different languages at once, it can leave one of them out. Speech of 0.8 seconds or more that no word was written for is read once more, alone. A long "uhh" looks the same, and the model guesses words for it. So here words count only when they are likelier than silence, or when the quick first text, which comes while the sound does, had a word there too. The second looks after one reading hear at most twice what it heard.
+- **A second look.** When the model reads two sentences in different languages at once, it can leave one of them out. Speech of 0.8 seconds or more that no word was written for is read once more, alone. A long "uhh" looks the same, and the model guesses "Ha, ha." or "Come on." for it. So what is less likely than silence there counts only when it has 16 letters or more, or when a word was heard there before. The second looks after one reading hear at most twice what it heard.
 - **Words stay.** Two readings in a row that wrote the same word are enough to keep it when the next one leaves out the start.
-- **It lets go at the end of a sentence**, not in the middle of one: 1.5 seconds after it, when two readings agree on it. After 20 seconds any end of a sentence will do, or else the longest pause. When nothing was written for the last 8 seconds, all but the last 4 are over.
-- **It catches up.** After each reading the engine waits for twice as much new speech as the reading took, so a slow device reads less often. Each one also hears what was said since the last, so without a limit they grew longer and longer. Now it waits for 10 seconds at most, or, when the reading itself took longer than that, for a little more than it took.
+- **It lets go at the end of a sentence**, not in the middle of one: 1.5 seconds after it, when two readings agree on it, or one on a device that needs more than 5 seconds to the next. After 20 seconds any end of a sentence will do, or else the longest pause. When nothing was written for the last 8 seconds, all but the last 4 are over.
+- **It cuts in the pause.** The model often writes a full stop only when the next word begins. Half-way between the full stop and that word, the cut was inside the word, and now and then the sentence after it was lost.
+- **It catches up.** After each reading the engine waits for up to twice as much new speech as the reading took, so a slow device reads less often. Each one also hears what was said since the last, so without a limit they grew longer and longer. Now it waits for 10 seconds at most.
+- **Chinese and Japanese** have no spaces, so each character counts as a word. Otherwise nothing was over before the speaker was, and three minutes of speech were read again and again as a whole. The Japanese model file also does not say that a sentence ends with "。", so each one ended with "。.".
 - **How long it has been quiet** (`Session::quiet`), so that Orbit can stop by itself.
 
 ## Update TinyASR

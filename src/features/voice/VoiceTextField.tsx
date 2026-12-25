@@ -136,8 +136,8 @@ export function VoiceTextField(props: VoiceTextFieldProps) {
     window.addEventListener(
       'keydown',
       (event) => {
-        if (active.at(-1) !== voice) return;
-        const { key, target } = event;
+        const { key, target, repeat } = event;
+        if (repeat || active.at(-1) !== voice) return;
         const ends = key === 'Enter' && inside(target) && status() === 'listening';
         if (key !== 'Escape' && !ends) return;
         event.preventDefault();

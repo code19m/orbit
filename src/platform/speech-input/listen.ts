@@ -99,6 +99,8 @@ export function createListener(host: ListenerHost = browser): Listener {
       let loudest = 0;
       let tail: ReturnType<typeof setTimeout> | undefined;
       let state: 'listening' | 'finishing' | 'over' = 'listening';
+      /** The microphone stopped working by itself. */
+      let gone = false;
 
       const deafen = () => {
         clearTimeout(tail);
@@ -126,15 +128,19 @@ export function createListener(host: ListenerHost = browser): Listener {
       };
       const breaks = (cause: unknown) => fail('engine', cause);
       going.add(breaks);
+      const settle = (heard: Heard) => {
+        if (gone && heard.text === '') fail('busy');
+        else if (over()) resolve(heard);
+      };
       const finish = () => {
         if (state !== 'listening') return;
         if (!closeMicrophone) {
           // It is still opening, so nothing was said.
-          if (over()) resolve({ text: '', ear: ears[0] as Ear });
+          settle({ text: '', ear: ears[0] as Ear });
           return;
         }
         if (loudest < SILENCE) {
-          fail('silent');
+          fail(gone ? 'busy' : 'silent');
           return;
         }
         state = 'finishing';
@@ -146,7 +152,7 @@ export function createListener(host: ListenerHost = browser): Listener {
         if ('failed' in data) {
           stop(data.failed);
         } else if ('heard' in data) {
-          if (over()) resolve(data.heard);
+          settle(data.heard);
         } else if (state === 'listening') {
           quiet = data.hearing.quiet;
           onHearing(data.hearing);
@@ -160,7 +166,11 @@ export function createListener(host: ListenerHost = browser): Listener {
         onLevel(levelOf(pcm), samples / SAMPLE_RATE);
         say(pcm);
       };
-      host.openMicrophone(hear, finish).then(
+      const lose = () => {
+        gone = true;
+        finish();
+      };
+      host.openMicrophone(hear, lose).then(
         (close) => {
           if (state !== 'listening') {
             close();

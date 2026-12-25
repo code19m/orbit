@@ -25,9 +25,11 @@ export function useUp(key: string): void {
 /** For a button that does something else after each press, such as Start and then Stop. */
 export function onePress(act: () => void): (event: MouseEvent) => void {
   let last = Number.NEGATIVE_INFINITY;
-  return ({ timeStamp }) => {
+  return ({ timeStamp, detail }) => {
     const again = timeStamp - last < DOUBLE_PRESS_MS;
     last = timeStamp;
+    // A button is clicked again and again while Enter is held down on it. No mouse did this one.
+    if (detail === 0) useUp('Enter');
     if (!again) act();
   };
 }

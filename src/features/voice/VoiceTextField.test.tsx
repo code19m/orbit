@@ -166,32 +166,67 @@ describe('VoiceTextField', () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
-  it('takes a key that is held down for one press, also when the listening is over', async () => {
-    const { speaker, onSubmit, onClose } = await listen();
-    speaker().say('serendipity');
-    const user = userEvent.setup();
+  describe('a key that is held down', () => {
     /** The key goes down, or is still down and says so again. Returns whether it does anything. */
     const down = (key: string, repeat: boolean) =>
-      field().dispatchEvent(
+      (document.activeElement as Element).dispatchEvent(
         new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }),
       );
-    await user.click(field());
-    await user.keyboard('{Enter>}');
-    await speaker().end('Serendipity.');
-    expect(down('Enter', true)).toBe(false);
-    await user.keyboard('{/Enter}{Enter}');
-    expect(onSubmit).toHaveBeenCalledOnce();
 
-    await user.click(microphone());
-    speaker().start();
-    await user.keyboard('{Escape>}');
-    expect(speaker().cancel).toHaveBeenCalledOnce();
-    expect(down('Escape', true)).toBe(false);
-    expect(onClose).not.toHaveBeenCalled();
-    // Another window got the end of that press, so this is a new one. All of it counts.
-    expect(down('Escape', false)).toBe(true);
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(down('Escape', true)).toBe(true);
+    it('is one press, also when the listening is over', async () => {
+      const { speaker, onSubmit, onClose } = await listen();
+      speaker().say('serendipity');
+      const user = userEvent.setup();
+      await user.click(field());
+      await user.keyboard('{Enter>}');
+      await speaker().end('Serendipity.');
+      expect(down('Enter', true)).toBe(false);
+      // Another key has not been pressed yet.
+      expect(down('a', true)).toBe(true);
+      await user.keyboard('{/Enter}{Enter}');
+      expect(onSubmit).toHaveBeenCalledOnce();
+
+      await user.click(microphone());
+      speaker().start();
+      await user.keyboard('{Escape>}');
+      expect(speaker().cancel).toHaveBeenCalledOnce();
+      expect(down('Escape', true)).toBe(false);
+      expect(onClose).not.toHaveBeenCalled();
+      // Another window got the end of that press, so this is a new one. All of it counts.
+      expect(down('Escape', false)).toBe(true);
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(down('Escape', true)).toBe(true);
+    });
+
+    it('takes back what one field heard, not the other', async () => {
+      const { speaker, value, other, onClose } = await listen();
+      speaker().say('serendipity');
+      await userEvent.click(stop());
+      // The last words of the first field are still on their way.
+      await userEvent.click(microphones()[1] as HTMLElement);
+      speaker().start();
+      speaker().say('And then?');
+      expect(other()).toBe('And then?');
+      down('Escape', false);
+      flush();
+      expect(other()).toBe('');
+      down('Escape', true);
+      flush();
+      expect(value()).toBe('serendipity');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('starts the listening, and does not end it again', async () => {
+      const { speaker, times } = setup();
+      microphone().focus();
+      await userEvent.keyboard('{Enter>}');
+      expect(times()).toBe(1);
+      // A browser clicks the button again and again, unless this does nothing.
+      expect(down('Enter', true)).toBe(false);
+      speaker().start();
+      expect(down('Enter', true)).toBe(false);
+      expect(speaker().finish).not.toHaveBeenCalled();
+    });
   });
 
   it('leaves Enter to the other controls', async () => {

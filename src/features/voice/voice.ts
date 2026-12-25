@@ -138,7 +138,7 @@ export function createVoice(options: VoiceOptions): Voice {
     const place = {
       before: value.slice(0, start),
       after: value.slice(end),
-      selected: start < end,
+      selected: value.slice(start, end),
     };
     const writes = options.writes();
     const max = options.max();

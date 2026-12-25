@@ -155,17 +155,24 @@ const ALWAYS_CAPITAL = new Set(
 
 /** Marks at the start and at the end of what was said, which no phrase or name has there. */
 const MARKS_BEFORE = /^[\s"'“”„«»‹›‘’¿¡([{–—-]+/u;
-const MARKS_AFTER = /[\s"'“”„«»‹›‘’.,;:!?…)\]}–—。、，！？；：،؛؟।॥-]+$/u;
+const MARKS_AFTER = /[\s"'“”„«»‹›‘’.,;:!?…)\]}–—。、，！？；：،؛؟۔।॥-]+$/u;
+
+/** The spaces that do not belong in Chinese and Japanese. The model leaves some between sentences. */
+const NO_SPACES = /\s+(?=[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])|([。、，！？])\s+/gu;
 
 /** The space between two sentences. None starts with a small letter: "at 5 p.m. tomorrow". */
-const BETWEEN_SENTENCES = /([.!?…؟।])\s+(?![\s\p{Ll}])|([。！？])\s*(?=\S)/gu;
+const BETWEEN_SENTENCES = /([.!?…؟۔।])\s+(?![\s\p{Ll}])|([。！？])\s*(?=\S)/gu;
 
-/** What a full stop shortens before a name, where no sentence ends: "Mr. Smith", "J. K. Rowling". */
-const BEFORE_A_NAME = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|[A-HJ-Z])$/;
+/** What a full stop shortens where no sentence ends: "Mr. Smith", "in St. Petersburg". */
+const SHORTENED = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|vs)$|(?:^|[.!?…]\s|(?:^|\s)\p{Ll}+\s)St$/u;
+
+/** Whether a letter with a full stop begins a name: "by J. K. Rowling", but not "vitamin C. It". */
+const isInitial = (before: string, after: string) =>
+  /(?:^|[.!?…]\s)\p{Lu}$/u.test(before) || (/\s\p{Lu}$/u.test(before) && /^\p{Lu}\./u.test(after));
 
 /** One to three words that are no question: "Take into account." */
 const isPhrase = (text: string) =>
-  /^[^.!?…。！？؟।]+[.。।]?$/u.test(text) && text.split(/\s+/).length <= 3;
+  /^[^.!?…。！？؟۔।]+[.。۔।]?$/u.test(text) && text.split(/\s+/).length <= 3;
 
 /** `text` with a small first letter, unless its first word has a capital everywhere. */
 function small(text: string, ear: Ear): string {
@@ -187,9 +194,13 @@ function small(text: string, ear: Ear): string {
 export function writeDown(heard: string, ear: Ear, writes: Writing): string {
   if (writes === 'entries') {
     return heard
-      .replace(BETWEEN_SENTENCES, (space, mark = '', wide = '', at: number) =>
-        BEFORE_A_NAME.test(heard.slice(0, at)) ? space : `${mark}${wide}\n`,
-      )
+      .replace(BETWEEN_SENTENCES, (space: string, mark = '', wide = '', at: number) => {
+        const before = heard.slice(0, at);
+        const goesOn =
+          mark === '.' &&
+          (SHORTENED.test(before) || isInitial(before, heard.slice(at + space.length)));
+        return goesOn ? space : `${mark}${wide}\n`;
+      })
       .split('\n')
       .map((said) => writeDown(said, ear, 'entry'))
       .filter((entry) => entry !== '')
@@ -202,6 +213,7 @@ export function writeDown(heard: string, ear: Ear, writes: Writing): string {
       .replace(/[şŞçÇöÖğĞ]/g, (letter) => UZBEK_LETTERS[letter] as string)
       .replace(ENGLISH_APOSTROPHE, (match) => `${match.slice(0, -1)}'`);
   }
+  if (ear.model === 'zh' || ear.model === 'ja') text = text.replace(NO_SPACES, '$1');
   if (!/[\p{L}\p{N}]/u.test(text)) return '';
   text = text
     .trim()
@@ -214,6 +226,13 @@ export function writeDown(heard: string, ear: Ear, writes: Writing): string {
   return small(text.replace(MARKS_BEFORE, '').replace(MARKS_AFTER, ''), ear);
 }
 
+/** What goes between two pieces of a line: nothing in Chinese and Japanese, and a space elsewhere. */
+const space = (left: string, right: string) =>
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}。、，！？]$/u.test(left) &&
+  /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(right)
+    ? ''
+    : ' ';
+
 /** A field's text and the caret in it. */
 export interface FieldText {
   readonly value: string;
@@ -224,8 +243,8 @@ export interface FieldText {
 export interface Place {
   readonly before: string;
   readonly after: string;
-  /** Text was selected there. The words take its place. */
-  readonly selected?: boolean;
+  /** What was selected there. The words take its place, but for the line breaks at its ends. */
+  readonly selected?: string;
 }
 
 /**
@@ -239,11 +258,17 @@ export function insertHeard(
   place: Place,
   max = Number.POSITIVE_INFINITY,
 ): FieldText | null {
-  let { before, after } = place;
+  const { selected = '' } = place;
+  // A line that is selected as a whole may have taken its line break along.
+  const [first] = /^\n*/.exec(selected) as RegExpExecArray;
+  const [last] = /\n*$/.exec(selected.slice(first.length)) as RegExpExecArray;
+  let before = place.before + first;
+  let after = last + place.after;
+  const replaces = selected.length > first.length + last.length;
   const inEntry = !/(?:^|\n)$/.test(before) || !/^(?:\n|$)/.test(after);
-  if (writes === 'entries' && place.selected && inEntry) {
+  if (writes === 'entries' && replaces && inEntry) {
     // A part of an entry was selected, so what takes its place is a part of it too.
-    return insertHeard(heard, ear, 'entry', place, max);
+    return insertHeard(heard, ear, 'entry', { before, after }, max);
   }
   let text = writeDown(heard, ear, writes);
   if (text === '') return null;
@@ -261,9 +286,9 @@ export function insertHeard(
     const inLine = before !== '' && !/[\n"“„«([{]$/.test(before);
     // It goes on with a sentence, or comes before one.
     if (writes !== 'name' && inLine && !/[.!?…:]\s*$/.test(before)) text = small(text, ear);
-    if (/^[^\n]*\S/.test(after)) text = text.replace(/[.。]$/u, '');
-    if (inLine && !/\s$/.test(before)) text = ` ${text}`;
-    if (/^[\p{L}\p{N}]/u.test(after)) text += ' ';
+    if (/^[^\n]*\S/.test(after)) text = text.replace(/[.。۔।]$/u, '');
+    if (inLine && !/\s$/.test(before)) text = space(before, text) + text;
+    if (/^[\p{L}\p{N}]/u.test(after)) text += space(text, after);
   }
   text = cutText(text, Math.max(0, max - before.length - after.length));
   return { value: before + text + after, caret: (before + text).trimEnd().length };

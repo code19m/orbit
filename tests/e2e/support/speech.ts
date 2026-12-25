@@ -11,7 +11,7 @@ import {
   type VoiceFile,
 } from '~/platform/speech-input/models';
 
-/** English, Uzbek and Russian, a sentence each (speech/README.md). */
+/** English, Uzbek and Russian, a sentence each, and an "aah" (speech/README.md). */
 const SPEECH = fileURLToPath(new URL('./speech/three-languages.wav', import.meta.url));
 
 /** A browser whose microphone hears {@link SPEECH} from the start each time it opens, then silence. */

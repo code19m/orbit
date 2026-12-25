@@ -157,18 +157,29 @@ const ALWAYS_CAPITAL = new Set(
 const MARKS_BEFORE = /^[\s"'“”„«»‹›‘’¿¡([{–—-]+/u;
 const MARKS_AFTER = /[\s"'“”„«»‹›‘’.,;:!?…)\]}–—。、，！？；：،؛؟۔।॥-]+$/u;
 
-/** The spaces that do not belong in Chinese and Japanese. The model leaves some between sentences. */
-const NO_SPACES = /\s+(?=[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}])|([。、，！？])\s+/gu;
+/** A letter or a mark of Chinese or Japanese, which have no spaces. */
+const WIDE = '[\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}，！？：；（）]';
+const ENDS_WIDE = new RegExp(`${WIDE}$`, 'u');
+const BEGINS_WIDE = new RegExp(`^${WIDE}`, 'u');
+/** The engine leaves some between sentences. */
+const SPACE_BESIDE_WIDE = new RegExp(`\\s+(?=${WIDE})|(${WIDE})\\s+`, 'gu');
 
 /** The space between two sentences. None starts with a small letter: "at 5 p.m. tomorrow". */
 const BETWEEN_SENTENCES = /([.!?…؟۔।])\s+(?![\s\p{Ll}])|([。！？])\s*(?=\S)/gu;
 
-/** What a full stop shortens where no sentence ends: "Mr. Smith", "in St. Petersburg". */
-const SHORTENED = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|vs)$|(?:^|[.!?…]\s|(?:^|\s)\p{Ll}+\s)St$/u;
-
-/** Whether a letter with a full stop begins a name: "by J. K. Rowling", but not "vitamin C. It". */
-const isInitial = (before: string, after: string) =>
-  /(?:^|[.!?…]\s)\p{Lu}$/u.test(before) || (/\s\p{Lu}$/u.test(before) && /^\p{Lu}\./u.test(after));
+/** Whether a full stop here only shortens the word before it, so that the sentence goes on. */
+function shortens(before: string, after: string): boolean {
+  if (/(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|vs)$/.test(before)) return true;
+  // The first word of a sentence has a capital anyway, so it need not be a name.
+  const afterName = /[^.!?…\s]\s+\p{Lu}[\p{L}\p{M}'-]*\s\p{L}+$/u.test(before);
+  // "in St. Petersburg", but "on Main St. It"
+  if (/(?:^|\s)St$/.test(before)) return !afterName;
+  // "J. K. Rowling" and "is John F. Kennedy", but "take vitamin C. It"
+  return (
+    /(?:^|[.!?…]\s)\p{Lu}$/u.test(before) ||
+    (/\s\p{Lu}$/u.test(before) && (afterName || /^\p{Lu}\./u.test(after)))
+  );
+}
 
 /** One to three words that are no question: "Take into account." */
 const isPhrase = (text: string) =>
@@ -196,9 +207,7 @@ export function writeDown(heard: string, ear: Ear, writes: Writing): string {
     return heard
       .replace(BETWEEN_SENTENCES, (space: string, mark = '', wide = '', at: number) => {
         const before = heard.slice(0, at);
-        const goesOn =
-          mark === '.' &&
-          (SHORTENED.test(before) || isInitial(before, heard.slice(at + space.length)));
+        const goesOn = mark === '.' && shortens(before, heard.slice(at + space.length));
         return goesOn ? space : `${mark}${wide}\n`;
       })
       .split('\n')
@@ -213,7 +222,7 @@ export function writeDown(heard: string, ear: Ear, writes: Writing): string {
       .replace(/[şŞçÇöÖğĞ]/g, (letter) => UZBEK_LETTERS[letter] as string)
       .replace(ENGLISH_APOSTROPHE, (match) => `${match.slice(0, -1)}'`);
   }
-  if (ear.model === 'zh' || ear.model === 'ja') text = text.replace(NO_SPACES, '$1');
+  if (ear.model === 'zh' || ear.model === 'ja') text = text.replace(SPACE_BESIDE_WIDE, '$1');
   if (!/[\p{L}\p{N}]/u.test(text)) return '';
   text = text
     .trim()
@@ -226,12 +235,9 @@ export function writeDown(heard: string, ear: Ear, writes: Writing): string {
   return small(text.replace(MARKS_BEFORE, '').replace(MARKS_AFTER, ''), ear);
 }
 
-/** What goes between two pieces of a line: nothing in Chinese and Japanese, and a space elsewhere. */
+/** What goes between two pieces of a line. */
 const space = (left: string, right: string) =>
-  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}。、，！？]$/u.test(left) &&
-  /^[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(right)
-    ? ''
-    : ' ';
+  ENDS_WIDE.test(left) && BEGINS_WIDE.test(right) ? '' : ' ';
 
 /** A field's text and the caret in it. */
 export interface FieldText {

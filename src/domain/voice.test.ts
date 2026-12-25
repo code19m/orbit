@@ -219,6 +219,8 @@ describe('insertHeard', () => {
     expect(chinese('我不明白。', '明天开始。', '')).toBe('我不明白。明天开始。');
     expect(chinese('我', '不明白。', '这条规则')).toBe('我不明白这条规则');
     expect(chinese('heap', '堆。', '')).toBe('heap 堆。');
+    expect(chinese('コーヒー', 'を飲みます。', '')).toBe('コーヒーを飲みます。');
+    expect(chinese('「はい」', 'と言いました。', '')).toBe('「はい」と言いました。');
   });
 
   it('puts each entry of a list on a line of its own', () => {
@@ -251,11 +253,11 @@ describe('insertHeard', () => {
     ]);
     expect(
       lines(
-        'I live in St. Petersburg. St. Petersburg is cold. The bank is on Main St. It is very new.',
+        'I live in St. Petersburg. In St. Petersburg it is cold. The bank is on Main St. It is very new.',
       ),
     ).toEqual([
       'I live in St. Petersburg.',
-      'St. Petersburg is cold.',
+      'In St. Petersburg it is cold.',
       'The bank is on Main St.',
       'It is very new.',
     ]);
@@ -266,6 +268,12 @@ describe('insertHeard', () => {
     expect(lines('J. K. Rowling wrote it. It was written by J. K. Rowling. А. С. Пушкин.')).toEqual(
       ['J. K. Rowling wrote it.', 'It was written by J. K. Rowling.', 'А. С. Пушкин.'],
     );
+    expect(lines('Who is John F. Kennedy? Vitamin C. Big O. Heap.')).toEqual([
+      'Who is John F. Kennedy?',
+      'vitamin C',
+      'big O',
+      'heap',
+    ]);
     expect(lines('What is plan B? What is Big O? What is a heap?')).toEqual([
       'What is plan B?',
       'What is Big O?',

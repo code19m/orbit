@@ -189,7 +189,9 @@ export function createVoice(options: VoiceOptions): Voice {
       (error: unknown) => {
         if (going !== mine) return;
         const reason = error instanceof ListenError ? error.reason : 'failed';
+        // The words stay when the engine breaks. Otherwise there were none, or only a guess.
         if (reason === 'engine' || reason === 'failed') console.error(error);
+        else restore();
         conclude(VOICE_MESSAGES[reason]);
       },
     );

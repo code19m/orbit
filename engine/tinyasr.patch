@@ -142,7 +142,7 @@ index 1928d30..bfd867d 100644
      pub fn set_para(&mut self, para: Option<&[u8]>) -> Result<(), &'static str> {
          self.para = match para {
 diff --git a/src/model.rs b/src/model.rs
-index d9b2588..3d59071 100644
+index d9b2588..05c0db4 100644
 --- a/src/model.rs
 +++ b/src/model.rs
 @@ -18,6 +18,7 @@ use crate::compat::F32Ext;
@@ -183,7 +183,7 @@ index d9b2588..3d59071 100644
  }
  
  struct DecConv2 {
-@@ -1386,8 +1400,9 @@ pub enum Units {
+@@ -1386,8 +1400,15 @@ pub enum Units {
  
  impl LangInfo {
      pub(crate) fn new(code: &str) -> LangInfo {
@@ -192,10 +192,16 @@ index d9b2588..3d59071 100644
 +        // the Japanese model writes as the Chinese one does, but its file does not say so
 +        let (full_stop, units, ends, trim) = if code.split('-').next() == Some("ja") { ('。', Units::Char, "。", "、") } else { ('.', Units::Word, "", "") };
 +        LangInfo { code: code.into(), code0: crate::compat::cat2(code, "\0"), full_stop, quotes: None, own: String::new(), units, ends: ends.into(), trim: trim.into() }
++    }
++
++    /// Whether it has no spaces between words: Chinese and Japanese. Korean has them, though its words are cut into
++    /// syllables for the output.
++    pub fn no_spaces(&self) -> bool {
++        self.full_stop == '。'
      }
  }
  
-@@ -1426,7 +1441,7 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
+@@ -1426,7 +1447,7 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
          .map(|k| {
              let code = w.text.get(&crate::compat::cat_idx("lang.", k, "")).filter(|c| !c.is_empty()).ok_or(SETTING)?;
              let mut l = LangInfo::new(code);
@@ -204,7 +210,7 @@ index d9b2588..3d59071 100644
              l.quotes = w.text.get(&crate::compat::cat_idx("lang.", k, ".quotes")).and_then(|q| {
                  let mut c = q.chars();
                  Some((c.next()?, c.next()?))
-@@ -1443,8 +1458,8 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
+@@ -1443,8 +1464,8 @@ fn file_langs(w: &Tensors, n: usize) -> R<Vec<LangInfo>> {
                  Some(_) => return Err("model file: unknown lang.K.units"),
                  None => {}
              }
@@ -215,7 +221,7 @@ index d9b2588..3d59071 100644
              Ok(l)
          })
          .collect()
-@@ -2144,7 +2159,7 @@ impl Model {
+@@ -2144,7 +2165,7 @@ impl Model {
          hyps: &mut Vec<Hyp>,
          frame0: u32,
          beam: usize,
@@ -224,7 +230,7 @@ index d9b2588..3d59071 100644
      ) {
          for h in hyps.iter_mut() {
              self.ensure_lang(&mut h.dec, lang);
-@@ -2166,11 +2181,11 @@ impl Model {
+@@ -2166,11 +2187,11 @@ impl Model {
                  let lse = crate::kernels::log_sum_exp(logit, m);
                  for (k, &v) in logit.iter().enumerate() {
                      let mut score = hy.logp + v - lse;
@@ -240,7 +246,7 @@ index d9b2588..3d59071 100644
                      }
                      if cand.len() < beam || score.total_cmp(&cand.last().unwrap().0).is_gt() {
                          let pos = cand.iter().position(|c| score.total_cmp(&c.0).is_gt()).unwrap_or(cand.len());
-@@ -2188,8 +2203,9 @@ impl Model {
+@@ -2188,8 +2209,9 @@ impl Model {
                  let mut hy = hyps[hi].clone();
                  hy.logp = score;
                  if id != 0 {
@@ -252,7 +258,7 @@ index d9b2588..3d59071 100644
                      }
                      hy.toks.push(Token { id, frame: frame0 + i as u32, logp: lp });
                      hy.pending = true;
-@@ -2216,8 +2232,8 @@ impl Model {
+@@ -2216,8 +2238,8 @@ impl Model {
          t: usize,
          lang: usize,
          beam: usize,
@@ -263,7 +269,7 @@ index d9b2588..3d59071 100644
          let ep = self.joiner.enc.apply(enc, t);
          let mut ihc = IhCache::default();
          let (out, ids) = &self.joiner.out[lang];
-@@ -2240,7 +2256,7 @@ impl Model {
+@@ -2240,7 +2262,7 @@ impl Model {
          let mut buckets: Vec<Vec<Hyp>> = (0..t).map(|_| Vec::new()).collect();
          let mut done: Vec<Hyp> = Vec::new();
          if t == 0 {
@@ -272,7 +278,7 @@ index d9b2588..3d59071 100644
          }
          let mut lt: Vec<f32> = Vec::new();
          let mut ld: Vec<f32> = Vec::new();
-@@ -2284,11 +2300,12 @@ impl Model {
+@@ -2284,11 +2306,12 @@ impl Model {
                      let kk = beam.min(lt.len());
                      top.clear();
                      for (idx, &val) in lt.iter().enumerate() {
@@ -290,7 +296,7 @@ index d9b2588..3d59071 100644
                          };
                          if top.len() < kk || biased > top.last().unwrap().0 {
                              let pos = top.iter().position(|&(v, _)| biased > v).unwrap_or(top.len());
-@@ -2319,8 +2336,9 @@ impl Model {
+@@ -2319,8 +2342,9 @@ impl Model {
                          let mut nh = hy.clone();
                          nh.logp = score;
                          if id != 0 {
@@ -302,7 +308,7 @@ index d9b2588..3d59071 100644
                              }
                              nh.toks.push(Token { id, frame: i as u32, logp: lt[k] });
                              nh.pending = true;
-@@ -2345,20 +2363,27 @@ impl Model {
+@@ -2345,20 +2369,27 @@ impl Model {
                  if i + 1 >= t { push(&mut done, hy) } else { push(&mut buckets[i + 1], hy) }
              }
          }
@@ -335,7 +341,7 @@ index d9b2588..3d59071 100644
      }
  
      /// TDT greedy (tdt_decode.py): after a token or blank the frame pointer moves on by the predicted duration (a blank
-@@ -2406,11 +2431,11 @@ impl Model {
+@@ -2406,11 +2437,11 @@ impl Model {
      /// (RNN-T: modified_beam_search; TDT: over tokens and durations), else greedy. `serial_dec`: the search runs on
      /// this thread alone (the encoder still on all): its steps are small, and the other threads sleep through it
      /// instead of spinning between them (live re-decodes on a phone: ~10% fewer cycles, words ~7 ms later). The same
@@ -351,7 +357,7 @@ index d9b2588..3d59071 100644
          }
      }
  
-@@ -2425,23 +2450,23 @@ impl Model {
+@@ -2425,23 +2456,23 @@ impl Model {
      }
  
      /// The decoding of an encoder output (`te` frames): beam search, or greedy for `beam` 1.
@@ -382,19 +388,18 @@ index d9b2588..3d59071 100644
          if serial_dec { crate::par::serial(search) } else { search() }
      }
 diff --git a/src/session.rs b/src/session.rs
-index 21ba657..ef040b9 100644
+index 21ba657..0ca87a6 100644
 --- a/src/session.rs
 +++ b/src/session.rs
-@@ -11,13 +11,15 @@
+@@ -11,6 +11,7 @@
  use alloc::string::String;
  use alloc::vec;
  use alloc::vec::Vec;
 +use core::cell::Cell;
  
--use crate::model::Token;
-+use crate::model::{Token, Units};
+ use crate::model::Token;
  
- #[cfg(not(feature = "std"))]
+@@ -18,6 +19,7 @@ use crate::model::Token;
  use crate::compat::F64Ext;
  use crate::text::{W, balance_quotes, cap, end_mark, is_end, norm, show_quotes, spans, trim_trail, units, words};
  use crate::vad::{CHUNK, VadState};
@@ -480,7 +485,7 @@ index 21ba657..ef040b9 100644
          self.close_last();
          self.commit(true);
          self.stoks.clear();
-@@ -239,11 +267,17 @@ impl<'m> Session<'m> {
+@@ -239,11 +267,19 @@ impl<'m> Session<'m> {
          let mut ws: Vec<W> = ws.iter().zip(texts).map(|(w, text)| W { w: text, ..w.clone() }).collect();
          ws = units(ws, self.m.asr.langs[self.lang].units);
          let sp = spans(&ws, from, |f| usize::try_from(f - f0).ok().and_then(|i| self.vf.get(i).copied()));
@@ -488,10 +493,12 @@ index 21ba657..ef040b9 100644
 +        ws.into_iter().zip(sp).map(|(w, (start, end))| Word { text: show_quotes(w.w, &self.m.asr.langs[self.lang]), start, end, join: w.join, lp: w.lp }).collect()
 +    }
 +
-+    /// The words of a pass. Chinese has no spaces: there, each character is one, or all of it would be a single word that
-+    /// cannot be over before the speaker is.
++    /// The words of a pass. Without spaces each character is one, or all of it would be a single word that is not over
++    /// before the speaker is.
 +    fn words(&self, tk: &[Token]) -> Vec<W> {
-+        units(words(&self.m.asr.pieces, tk, 0.0), self.m.asr.langs[self.lang].units)
++        let lang = &self.m.asr.langs[self.lang];
++        let ws = words(&self.m.asr.pieces, tk, 0.0);
++        if lang.no_spaces() { units(ws, lang.units) } else { ws }
      }
  
      fn stream_words(&self) -> Vec<W> {
@@ -500,17 +507,17 @@ index 21ba657..ef040b9 100644
      }
  
      /// Frames [a, b) of the kept buffer, with their voiced flags. Clamped: at a sentence end the current frame's
-@@ -272,7 +306,8 @@ impl<'m> Session<'m> {
+@@ -272,7 +308,8 @@ impl<'m> Session<'m> {
          self.aud0 += k as i64 * FR;
          // stream tokens before that too, up to a word start (the words after it come out the same)
          let first = |t: &Token| t.frame as i64 * FR >= keep;
 -        let word = |t: &Token| self.m.asr.pieces.get(t.id as usize).is_some_and(|p| p.starts_with('▁'));
-+        let any = self.m.asr.langs[self.lang].units == Units::Char;
++        let any = self.m.asr.langs[self.lang].no_spaces();
 +        let word = |t: &Token| any || self.m.asr.pieces.get(t.id as usize).is_some_and(|p| p.starts_with('▁'));
          if let Some(j) = self.stoks.iter().position(first).and_then(|i| (1..=i).rev().find(|&j| word(&self.stoks[j]))) {
              self.stoks.drain(..j);
              self.ntok = self.ntok.saturating_sub(j);
-@@ -333,7 +368,7 @@ impl<'m> Session<'m> {
+@@ -333,7 +370,7 @@ impl<'m> Session<'m> {
              w.text = close(&w.text, false, lang);
          }
          let mut key = String::new();
@@ -519,7 +526,7 @@ index 21ba657..ef040b9 100644
              key.push_str(&w.text);
              key.push(' ');
          }
-@@ -363,45 +398,55 @@ impl<'m> Session<'m> {
+@@ -363,45 +400,57 @@ impl<'m> Session<'m> {
          // the search on this thread: other threads sleep through its small steps (fewer cycles, a few ms later);
          // in low_cpu mode, mid-sentence live refreshes use greedy (beam 1), while sentence-end / finish use opt.beam
          let beam = if self.opt.low_cpu && !final_pass { 1 } else { self.opt.beam };
@@ -588,7 +595,9 @@ index 21ba657..ef040b9 100644
 -        }
 +        let new: Vec<W> = all.into_iter().filter(|w| w.t >= o0).collect();
 +        let wrote = !new.is_empty();
-+        let open = kept(&prev, new, &self.sure, self.heard);
++        // a word that is corrected can begin two characters earlier than what it was before
++        let apart = if self.m.asr.langs[self.lang].no_spaces() { 0.4 } else { 0.1 };
++        let open = kept(&prev, new, &self.sure, self.heard, apart);
          if wrote {
              self.heard = self.frames(a, b).1.iter().filter(|v| **v).count();
          }
@@ -598,7 +607,7 @@ index 21ba657..ef040b9 100644
          self.prev_ends = core::mem::replace(&mut self.open_ends, ends);
          self.open = open;
          self.full_at = b * FR;
-@@ -431,9 +476,13 @@ impl<'m> Session<'m> {
+@@ -431,9 +480,13 @@ impl<'m> Session<'m> {
          self.ended = is_end(&self.open[n - 1].w, &self.m.asr.langs[self.lang]);
          let start = n.saturating_sub(3);
          self.last_frozen = self.open[start..n].iter().map(|w| (w.te, norm(&w.w))).collect();
@@ -614,7 +623,7 @@ index 21ba657..ef040b9 100644
          self.ctx_len = ctx;
          self.trim();
      }
-@@ -444,24 +493,23 @@ impl<'m> Session<'m> {
+@@ -444,24 +497,23 @@ impl<'m> Session<'m> {
              self.freeze(ws.len(), self.pos, 0);
              return;
          }
@@ -654,7 +663,7 @@ index 21ba657..ef040b9 100644
              }
          }
      }
-@@ -484,9 +532,7 @@ impl<'m> Session<'m> {
+@@ -484,9 +536,7 @@ impl<'m> Session<'m> {
          let Some(last) = self.open.last_mut() else {
              // nothing said (a noise the VAD took for speech): done with this audio, as in file mode; left in the open
              // region, it would be decoded again with the next sentence, and the model writes words on it
@@ -665,7 +674,7 @@ index 21ba657..ef040b9 100644
              return;
          };
          if !is_end(&last.w, &self.m.asr.langs[self.lang]) {
-@@ -621,9 +667,104 @@ impl<'m> Session<'m> {
+@@ -621,9 +671,104 @@ impl<'m> Session<'m> {
      }
  }
  
@@ -727,12 +736,12 @@ index 21ba657..ef040b9 100644
 +}
 +
 +/// The open words once a re-decode has written `new`; `prev` were open before it. It never takes away words that two in a row
-+/// wrote (`sure`): those before its first word stay. A word only one of them wrote goes: over the first moments of a sound
-+/// the model often guesses words nobody said, and the next re-decode, hearing more, writes others. One that writes nothing
-+/// at all says nothing about them (the model goes blank on some short sentences): they stay, if they came from enough
-+/// speech (`heard` frames).
-+fn kept(prev: &[W], new: Vec<W>, sure: &[W], heard: usize) -> Vec<W> {
-+    let t1 = new.first().map_or(f64::INFINITY, |w| w.t - 0.1);
++/// wrote (`sure`): those `apart` seconds before its first word stay. A word only one of them wrote goes: over the first
++/// moments of a sound the model often guesses words nobody said, and the next re-decode, hearing more, writes others. One
++/// that writes nothing at all says nothing about them (the model goes blank on some short sentences): they stay, if they
++/// came from enough speech (`heard` frames).
++fn kept(prev: &[W], new: Vec<W>, sure: &[W], heard: usize, apart: f64) -> Vec<W> {
++    let t1 = new.first().map_or(f64::INFINITY, |w| w.t - apart);
 +    let stays = |w: &W| w.tw < t1 && !near(w, &new) && (near(w, sure) || (new.is_empty() && heard >= HEARD));
 +    let mut open: Vec<W> = prev.iter().filter(|w| stays(w)).cloned().collect();
 +    open.extend(new);
@@ -773,7 +782,7 @@ index 21ba657..ef040b9 100644
  pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
      let n = fr.len() / FR as usize;
      let voiced = |i: usize| v.get(i).copied().unwrap_or(false);
-@@ -642,7 +783,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
+@@ -642,7 +787,7 @@ pub(crate) fn compress(fr: &[f32], v: &[bool], a: i64) -> (Vec<f32>, Vec<i64>) {
          }
          let lead = first.is_none_or(|f| i < f);
          for k in i..j {
@@ -782,7 +791,7 @@ index 21ba657..ef040b9 100644
              if ok || (j == n && k - i < 20) {
                  keep.push(k);
              }
-@@ -706,4 +847,118 @@ mod tests {
+@@ -706,4 +851,121 @@ mod tests {
              assert!(!open_end(w, &km), "{w}");
          }
      }
@@ -852,13 +861,16 @@ index 21ba657..ef040b9 100644
 +    #[test]
 +    fn words_that_stay() {
 +        let (prev, new) = (said("Решение@0.4-1.2 it@1.6-1.8"), "it@1.6-1.9 works@2.0-2.4");
-+        assert_eq!(text(&kept(&prev, said(new), &prev[..1], 0)), "Решение it works");
-+        assert_eq!(text(&kept(&prev, said(new), &[], 99)), "it works");
-+        assert_eq!(text(&kept(&prev, vec![], &[], HEARD)), "Решение it");
-+        assert_eq!(text(&kept(&prev, vec![], &[], HEARD - 1)), "");
++        assert_eq!(text(&kept(&prev, said(new), &prev[..1], 0, 0.1)), "Решение it works");
++        assert_eq!(text(&kept(&prev, said(new), &[], 99, 0.1)), "it works");
++        assert_eq!(text(&kept(&prev, vec![], &[], HEARD, 0.1)), "Решение it");
++        assert_eq!(text(&kept(&prev, vec![], &[], HEARD - 1, 0.1)), "");
 +        // what the new one wrote itself, or something else at that time, is not there twice
-+        assert_eq!(text(&kept(&prev, said("решение,@0.5-1.3 it@1.6-1.9"), &prev, 99)), "решение, it");
-+        assert_eq!(text(&kept(&prev, said("Vision@0.4-1.3 it@1.6-1.9"), &prev, 99)), "Vision it");
++        assert_eq!(text(&kept(&prev, said("решение,@0.5-1.3 it@1.6-1.9"), &prev, 99, 0.1)), "решение, it");
++        assert_eq!(text(&kept(&prev, said("Vision@0.4-1.3 it@1.6-1.9"), &prev, 99, 0.1)), "Vision it");
++        // nor is a character of the word that the new one corrects
++        let prev = said("今@1-1 日@1.2-1.2 会@1.8-1.8 議@2-2");
++        assert_eq!(text(&kept(&prev, said("海@1.96-1.96 外@2.1-2.1"), &prev, 99, 0.4)), "今 日 海 外");
 +    }
 +
 +    /// Silence is likelier than the short words that the model writes for a hum. It can be for others too: a sentence, or a
@@ -902,7 +914,7 @@ index 21ba657..ef040b9 100644
 +    }
  }
 diff --git a/src/text.rs b/src/text.rs
-index 6359e55..d515373 100644
+index 6359e55..a1d5a05 100644
 --- a/src/text.rs
 +++ b/src/text.rs
 @@ -8,8 +8,8 @@ use alloc::vec::Vec;
@@ -966,12 +978,13 @@ index 6359e55..d515373 100644
      #[test]
      fn caps() {
          assert_eq!(cap("20th"), "20th");
-@@ -342,5 +355,7 @@ mod tests {
+@@ -342,5 +355,8 @@ mod tests {
          zh.ends = "。？！".into();
          zh.trim = "，、；：".into();
          assert!(is_end("好的。", &zh) && !is_end("好的。", &ru) && trim_trail("然后，", &zh) == "然后");
 +        let ja = LangInfo::new("ja");
 +        assert!(is_end("ます。", &ja) && is_end("か?", &ja) && trim_trail("今日、", &ja) == "今日" && end_mark(&ja) == '。');
++        assert!(ja.no_spaces() && !LangInfo::new("ko").no_spaces() && !ru.no_spaces());
      }
  }
 diff --git a/src/tinypar.rs b/src/tinypar.rs

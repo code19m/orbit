@@ -321,6 +321,15 @@ describe('createVoice', () => {
     expect(voice.state()).toEqual({ status: 'failed', message: VOICE_MESSAGES.failed });
   });
 
+  it('takes back a guess when the microphone goes away and nothing was said', async () => {
+    const { speaker, text, voice } = listening({ field: 'I live here.|' });
+    speaker().say('Ha');
+    expect(text().value).toBe('I live here. Ha');
+    await speaker().fail(new ListenError('busy'));
+    expect(text().value).toBe('I live here.');
+    expect(voice.state()).toEqual({ status: 'failed', message: VOICE_MESSAGES.busy });
+  });
+
   it('ends when the learner types, or saves what it says', async () => {
     const { voice, speaker, status, text } = listening();
     speaker().say('What is that?');

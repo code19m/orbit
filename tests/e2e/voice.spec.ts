@@ -3,18 +3,23 @@ import {
   captureSheet,
   goTo,
   inboxRow,
+  libraryRows,
   quickCaptureField,
   toast,
 } from './support/app';
 import { expect, expectAccessible, test } from './support/fixtures';
 import { SPEAKING, serveSpeechModel } from './support/speech';
 
-test.use({ permissions: ['microphone'], launchOptions: SPEAKING });
+test.use({
+  permissions: ['microphone'],
+  launchOptions: SPEAKING,
+  stored: { approved: [{ text: 'serendipity' }] },
+});
 
 test('what is said comes into the field as it is spoken, each language in its own letters', async ({
   signedIn: page,
 }) => {
-  // Ten seconds of speech, twice, and a model of 36 MB.
+  // Ten seconds of speech, three times, and a model of 36 MB.
   test.slow();
   await serveSpeechModel(page);
   const field = quickCaptureField(page);
@@ -52,4 +57,23 @@ test('what is said comes into the field as it is spoken, each language in its ow
   await page.keyboard.press('Escape');
   await expect(text).toHaveValue('');
   await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // A field in English listens for that. What sounds like another language is written down too:
+  // here it is one, but a strong accent can sound like it.
+  await goTo(page, 'Library');
+  await libraryRows(page).filter({ hasText: 'serendipity' }).click();
+  await page.getByRole('button', { name: 'Edit card' }).click();
+  const meaning = page.getByRole('textbox', { name: 'Meaning in simple English' });
+  await meaning.fill('');
+  await page
+    .locator('div', { has: meaning })
+    .filter({ has: page.getByRole('button', { name: 'Speak instead of typing' }) })
+    .last()
+    .getByRole('button', { name: 'Speak instead of typing' })
+    .click();
+  await expect(page.getByText('English', { exact: true })).toBeVisible();
+  await expect(meaning).toHaveValue(/^Has never been surpassed\. Bu Martellining /, {
+    timeout: 20_000,
+  });
 });

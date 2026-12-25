@@ -13,6 +13,11 @@ import { cutText } from './text';
 export interface Ear {
   readonly model: VoiceModel;
   readonly mode: string;
+  /**
+   * The mode that hears what this one writes nothing for. A mode for English alone can take a
+   * strong accent for another language, and leave out most of a sentence.
+   */
+  readonly fallback?: string | undefined;
   /** It hears English, so it can lean on the list of English words. */
   readonly english: boolean;
 }
@@ -26,7 +31,7 @@ const EARS = [
   { model: 'en-ru-uk', mode: 'en', hears: ['en'] },
   { model: 'en-ru-uk', mode: 'ru', hears: ['ru', 'en'] },
   { model: 'en-ru-uk', mode: 'uk', hears: ['uk', 'en'] },
-  { model: 'uz', mode: 'en', hears: ['en'] },
+  { model: 'uz', mode: 'en', fallback: 'uz-Latin-Russian', hears: ['en'] },
   { model: 'uz', mode: 'uz-Latn', hears: ['uz', 'en'] },
   { model: 'uz', mode: 'uz-Cyrl', hears: ['ru'] },
   { model: 'uz', mode: 'uz-Latin-Russian', hears: ['uz', 'ru', 'en'] },
@@ -50,7 +55,10 @@ const EARS = [
   { model: 'tr-az', mode: 'tr', hears: ['tr'] },
   { model: 'tr-az', mode: 'az', hears: ['az'] },
   { model: 'zh', mode: 'zh-Hans', hears: ['zh'] },
-] as const satisfies readonly { model: string; mode: string; hears: readonly LanguageCode[] }[];
+] as const satisfies readonly (Pick<Ear, 'mode' | 'fallback'> & {
+  model: string;
+  hears: readonly LanguageCode[];
+})[];
 
 export type VoiceModel = (typeof EARS)[number]['model'];
 
@@ -100,10 +108,11 @@ export function voiceModels(languages: readonly LanguageCode[]): VoiceModel[] {
  */
 export function earsFor(languages: readonly LanguageCode[], models: readonly VoiceModel[]): Ear[] {
   const ears = EARS.filter((ear) => models.includes(ear.model));
-  return cover<(typeof EARS)[number]>(languages, ears).map(({ model, mode, hears }) => ({
-    model,
-    mode,
-    english: hears.some((code) => code === 'en'),
+  return cover<(typeof EARS)[number]>(languages, ears).map((ear) => ({
+    model: ear.model,
+    mode: ear.mode,
+    fallback: 'fallback' in ear ? ear.fallback : undefined,
+    english: ear.hears.some((code) => code === 'en'),
   }));
 }
 

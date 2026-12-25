@@ -50,6 +50,8 @@ export interface SpeechEngine {
 export interface SpeechMode {
   /** Its name in the model. */
   readonly mode: string;
+  /** The mode that hears what this one writes nothing for. Only live speech needs it. */
+  readonly fallback?: string | undefined;
   /** Lean on the English words: right for a mode that hears English. */
   readonly english: boolean;
 }
@@ -140,8 +142,9 @@ export async function startEngine(
     }
   };
 
-  const live = (model: number, words: number, mode: string): LiveSpeech => {
-    const pointer = lendText(mode, (at, bytes) => engine.live_new(model, words, at, bytes));
+  const live = (model: number, words: number, { mode, fallback }: SpeechMode): LiveSpeech => {
+    const modes = fallback === undefined ? mode : `${mode},${fallback}`;
+    const pointer = lendText(modes, (at, bytes) => engine.live_new(model, words, at, bytes));
     if (pointer === 0) throw new EngineError(text());
     return {
       push(pcm) {
@@ -171,7 +174,7 @@ export async function startEngine(
       const list = lend(englishWords, (at) => engine.words_new(model, at, englishWords.length));
       const wordsFor = ({ english }: SpeechMode) => (english ? list : 0);
       return {
-        live: (mode) => live(model, wordsFor(mode), mode.mode),
+        live: (mode) => live(model, wordsFor(mode), mode),
         clip: (mode, pcm) => {
           const confidence = lendText(mode.mode, (at, bytes) =>
             lend(pcm, (audio) => engine.clip(model, wordsFor(mode), at, bytes, audio, pcm.length)),

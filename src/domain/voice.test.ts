@@ -10,7 +10,12 @@ import {
 } from './voice';
 
 const UZBEK: Ear = { model: 'uz', mode: 'uz-Latin-Russian', english: true };
-const ENGLISH: Ear = { model: 'uz', mode: 'en', english: true };
+const ENGLISH: Ear = {
+  model: 'uz',
+  mode: 'en',
+  fallback: 'uz-Latin-Russian',
+  english: true,
+};
 const ear = (model: Ear['model'], mode: string): Ear => ({ model, mode, english: false });
 
 describe('voiceModels', () => {
@@ -41,8 +46,11 @@ describe('earsFor', () => {
     expect(earsFor(['en', 'uz', 'ru'], ['uz'])).toEqual([UZBEK]);
   });
 
-  it('listens for as little as it can', () => {
+  it('hears English alone, and what a strong accent hides from that', () => {
     expect(earsFor(['en'], ['uz'])).toEqual([ENGLISH]);
+  });
+
+  it('listens for as little as it can', () => {
     expect(modes(['uz'], ['uz'])).toEqual(['uz-Latn']);
     expect(modes(['en', 'uz'], ['uz'])).toEqual(['uz-Latn']);
     expect(modes(['ru'], ['uz'])).toEqual(['uz-Cyrl']);
@@ -219,6 +227,7 @@ describe('insertHeard', () => {
     expect(chinese('我不明白。', '明天开始。', '')).toBe('我不明白。明天开始。');
     expect(chinese('我', '不明白。', '这条规则')).toBe('我不明白这条规则');
     expect(chinese('heap', '堆。', '')).toBe('heap 堆。');
+    expect(chinese('堆', 'Heap.', '')).toBe('堆 heap.');
     expect(chinese('コーヒー', 'を飲みます。', '')).toBe('コーヒーを飲みます。');
     expect(chinese('「はい」', 'と言いました。', '')).toBe('「はい」と言いました。');
   });

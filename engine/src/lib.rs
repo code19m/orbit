@@ -145,8 +145,8 @@ impl Live {
     }
 }
 
-/// Starts to listen in one mode of the model, such as "en" or "uz-Latin-Russian". Null when the model has no such mode: the
-/// text says why.
+/// Starts to listen in one mode of the model, such as "uz-Latin-Russian". Another one may follow after a comma, for speech
+/// that the first writes nothing for: "en,uz-Latin-Russian". Null when the model has no such mode: the text says why.
 ///
 /// # Safety
 /// `m` came from `model_new`, `words` from `words_new` for that model, or it is null; both outlive the result. `mode` points
@@ -154,9 +154,15 @@ impl Live {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn live_new(m: *const Models, words: *const WordList, mode: *const u8, mode_len: usize) -> *mut Live {
     let (models, words, mode): (&'static Models, Option<&'static WordList>, _) = unsafe { (&*m, words.as_ref(), slice(mode, mode_len)) };
+    let mode = std::str::from_utf8(mode).unwrap_or("");
+    let (mode, also) = mode.split_once(',').map_or((mode, None), |(mode, also)| (mode, Some(also)));
     let clock = Box::new(|| unsafe { now() });
     let options = Options { clock: Some(clock), beam: BEAM, ..Options::default() };
-    match Session::new(models, std::str::from_utf8(mode).unwrap_or(""), options) {
+    let session = Session::new(models, mode, options).and_then(|mut session| {
+        also.map_or(Ok(()), |also| session.set_also(also))?;
+        Ok(session)
+    });
+    match session {
         Ok(mut session) => {
             if let Some(words) = words {
                 session.set_words(words);

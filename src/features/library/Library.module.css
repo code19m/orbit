@@ -11,9 +11,10 @@
 }
 
 /* The search, and in narrow windows the Filters button beside it. */
+/* At the top: the search field may have a line below it while Orbit listens. */
 .tools {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 

@@ -174,6 +174,7 @@ function CaptureForm(props: {
     <form class={styles.form} onSubmit={save} onKeyDown={onKeyDown}>
       <VoiceTextField
         label="Text"
+        writes="entry"
         multiline
         rows={2}
         value={text()}
@@ -195,6 +196,7 @@ function CaptureForm(props: {
       />
       <VoiceTextField
         label="Source"
+        writes="name"
         value={source()}
         onChange={setSource}
         maxLength={LIMITS.contextSource}

@@ -5,16 +5,10 @@ import {
   ProposalSchema,
   parseOrNull,
   SentenceCheckSchema,
-  TranscriptSchema,
 } from '~/domain/content';
 import type { ItemKind } from '~/domain/model';
 import { type AiClient, AiError, type CallOptions } from './client';
-import {
-  ANSWER_JSON_SCHEMA,
-  proposalJsonSchema,
-  SENTENCE_CHECK_JSON_SCHEMA,
-  TRANSCRIPT_JSON_SCHEMA,
-} from './json-schemas';
+import { ANSWER_JSON_SCHEMA, proposalJsonSchema, SENTENCE_CHECK_JSON_SCHEMA } from './json-schemas';
 import {
   ASK_SYSTEM,
   askPrompt,
@@ -25,17 +19,12 @@ import {
   PROMPT_VERSION,
   REFINE_SYSTEM,
   refinePrompt,
-  TRANSCRIBE_SYSTEM,
-  transcribePrompt,
 } from './prompts';
-
-/** One part of a request: text, or inline data such as an audio clip in base64. */
-export type RequestPart = { text: string } | { inlineData: { mimeType: string; data: string } };
 
 /** One structured-output call to a model. */
 export interface GenerateRequest {
   system: string;
-  parts: RequestPart[];
+  prompt: string;
   /** The JSON Schema the answer must follow. */
   schema: Record<string, unknown>;
   signal?: AbortSignal | undefined;
@@ -76,17 +65,6 @@ function toProposal(json: unknown, expected: ItemKind | null): Proposal {
   });
 }
 
-/**
- * The audio type to send. Parameters such as `;codecs=opus` are dropped. MP4 clips (Safari
- * before 18.4) are sent as `audio/m4a`, the one name for that format that both the Firebase AI
- * Logic and the Gemini API lists accept; `audio/aac` would mean a raw AAC stream.
- */
-export function audioType(mimeType: string): string {
-  const base = (mimeType.split(';')[0] ?? '').trim().toLowerCase();
-  if (base === 'audio/mp4' || base === 'audio/x-m4a' || base === 'audio/m4a') return 'audio/m4a';
-  return base || 'audio/webm';
-}
-
 /** Builds the AI client on top of one `generate` function: prompts, schemas and validation. */
 export function createAiClient(generate: Generate, model: string): AiClient {
   const call = async <T extends v.GenericSchema>(
@@ -102,7 +80,7 @@ export function createAiClient(generate: Generate, model: string): AiClient {
     async draft(request, options) {
       const text = await generate({
         system: DRAFT_SYSTEM,
-        parts: [{ text: draftPrompt(request) }],
+        prompt: draftPrompt(request),
         schema: proposalJsonSchema(request.kind, request.languages, request.topics),
         signal: options?.signal,
       });
@@ -113,7 +91,7 @@ export function createAiClient(generate: Generate, model: string): AiClient {
       const kind = request.proposal.kind;
       const text = await generate({
         system: REFINE_SYSTEM,
-        parts: [{ text: refinePrompt(request) }],
+        prompt: refinePrompt(request),
         schema: proposalJsonSchema(kind, request.languages),
         signal: options?.signal,
       });
@@ -123,7 +101,7 @@ export function createAiClient(generate: Generate, model: string): AiClient {
     async ask(request, options) {
       const result = await call(
         AnswerSchema,
-        { system: ASK_SYSTEM, parts: [{ text: askPrompt(request) }], schema: ANSWER_JSON_SCHEMA },
+        { system: ASK_SYSTEM, prompt: askPrompt(request), schema: ANSWER_JSON_SCHEMA },
         options,
       );
       return result.answer;
@@ -134,26 +112,10 @@ export function createAiClient(generate: Generate, model: string): AiClient {
         SentenceCheckSchema,
         {
           system: CHECK_SYSTEM,
-          parts: [{ text: checkPrompt(request) }],
+          prompt: checkPrompt(request),
           schema: SENTENCE_CHECK_JSON_SCHEMA,
         },
         options,
       ),
-
-    async transcribe(request, options) {
-      const result = await call(
-        TranscriptSchema,
-        {
-          system: TRANSCRIBE_SYSTEM,
-          parts: [
-            { inlineData: { mimeType: audioType(request.mimeType), data: request.audio } },
-            { text: transcribePrompt(request.languages) },
-          ],
-          schema: TRANSCRIPT_JSON_SCHEMA,
-        },
-        options,
-      );
-      return result.text;
-    },
   };
 }

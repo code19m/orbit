@@ -12,6 +12,7 @@ import { NOW } from '~/test/cards';
 import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { FakeEventSource } from '~/test/fake-events';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { ToastRegion } from '~/ui';
 import { CardView } from './CardView';
 
@@ -20,6 +21,7 @@ function render(view: () => JSX.Element, settings: Partial<Settings> = {}, voice
     now: () => NOW,
     store: {} as UserStore,
     ai: {} as AiClient,
+    voice: noVoice,
     settings: () => ({ ...DEFAULT_SETTINGS, ...settings }),
     prefs: {
       voices: () => voices ?? { us: undefined, uk: undefined },

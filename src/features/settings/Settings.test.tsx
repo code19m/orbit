@@ -19,12 +19,13 @@ import { LIMITS } from '~/domain/model';
 import { DEFAULT_SETTINGS, type Settings as SettingsValue } from '~/domain/settings';
 import { ENGLISH } from '~/domain/topics';
 import { AppContext, type AppServices, UnsavedError } from '~/features/context';
-import type { DevicePrefs, VoiceChoices } from '~/platform';
+import type { DevicePrefs, VoiceChoices, VoiceInput } from '~/platform';
 import { NOW } from '~/test/cards';
 import { noCopies } from '~/test/device';
 import { FakeEventSource } from '~/test/fake-events';
 import { blurWhenDisabled } from '~/test/focus';
 import { renderTest } from '~/test/render';
+import { createFakeVoice, noVoice } from '~/test/voice';
 import { dismissToast, ToastRegion } from '~/ui';
 import { Settings } from './Settings';
 
@@ -81,6 +82,8 @@ interface Start {
   voices?: Partial<VoiceChoices>;
   /** The topics the learner added; English is always there. */
   topics?: Topic[];
+  /** Voice input, where the browser can do it. */
+  voiceInput?: VoiceInput;
 }
 
 function setup(start: Start = {}) {
@@ -135,6 +138,7 @@ function setup(start: Start = {}) {
       online,
       prefs,
       ai: {} as AiClient,
+      voice: start.voiceInput ?? noVoice,
       settings: start.loading ? first : settings,
       showTheme,
       topics,
@@ -805,6 +809,38 @@ describe('Settings: pronunciation', () => {
   });
 });
 
+describe('Settings: voice input', () => {
+  it('names the languages it hears, and has the speech model for them', async () => {
+    const { voice, setFiles } = createFakeVoice();
+    const { setSettings } = setup({ voiceInput: voice });
+    const row = within(group('Voice input'));
+    expect(row.getByText('English, Uzbek, Russian')).toBeTruthy();
+    expect(row.getByRole('button', { name: 'Remove voice input' })).toBeTruthy();
+
+    setSettings((current) => ({ ...current, translationLanguages: ['de'] }));
+    await setFiles({ state: 'missing', size: 65_600_000 });
+    expect(row.getByText('English, German')).toBeTruthy();
+    expect(row.getByText('66 MB')).toBeTruthy();
+    await userEvent.click(row.getByRole('button', { name: 'Download voice input' }));
+    expect(voice.download).toHaveBeenCalledOnce();
+  });
+
+  it('has the licences of the engine, which the app must come with', () => {
+    setup({ voiceInput: createFakeVoice().voice });
+    const licences = within(group('Voice input')).getByRole('link', { name: 'Licences' });
+    expect(licences.getAttribute('href')).toMatch(/LICENSE.*\.txt/);
+  });
+
+  it('says so where the browser cannot do it', () => {
+    setup();
+    const row = within(group('Voice input'));
+    expect(row.getByText('Not supported by this browser')).toBeTruthy();
+    expect(row.queryByRole('button', { name: /voice input$/ })).toBeNull();
+    // The app comes with the engine all the same.
+    expect(row.getByRole('link', { name: 'Licences' })).toBeTruthy();
+  });
+});
+
 describe('Settings: topics', () => {
   const TRAVEL: Topic = { id: 'list-travel', name: 'Travel' };
   const UZBEK: Topic = { id: 'list-uz', name: 'O‘zbek' };
@@ -1268,6 +1304,13 @@ describe('Settings: your data and account', () => {
 
     expect(await screen.findByText('Could not export your data. Try again.')).toBeTruthy();
     expect(vi.mocked(URL.createObjectURL)).not.toHaveBeenCalled();
+  });
+
+  it('says what the AI is sent, which is not the voice', () => {
+    setup();
+    expect(
+      screen.getByText('What you capture, About me, your questions, practice sentences'),
+    ).toBeTruthy();
   });
 
   it('shows the account, and says when signing out fails', async () => {

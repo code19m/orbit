@@ -253,11 +253,6 @@ export const SentenceCheckSchema = v.object({
 });
 export type SentenceCheck = v.InferOutput<typeof SentenceCheckSchema>;
 
-/** A voice clip as text. It may be empty when nothing was heard. */
-export const TranscriptSchema = v.object({
-  text: v.pipe(v.string(), v.trim(), v.maxLength(LIMITS.itemText)),
-});
-
 /** A free-text answer to a question about a card. */
 export const AnswerSchema = v.object({ answer: text(4000) });
 

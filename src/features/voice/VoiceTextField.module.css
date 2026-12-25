@@ -4,22 +4,27 @@
   gap: var(--space-2);
 }
 
-.status,
-.failed {
+.status {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  align-content: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
   min-height: var(--size-chip);
+  color: var(--color-ink-2);
   font-size: var(--text-small);
 }
 
-.status {
-  color: var(--color-ink-2);
+.failed {
+  color: var(--color-danger);
 }
 
-.failed {
-  justify-content: space-between;
-  color: var(--color-danger);
+.now {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .dot {
@@ -30,13 +35,20 @@
   animation: pulse calc(var(--duration-shimmer) * 0.75) var(--ease-in-out) infinite;
 }
 
-.time {
-  font-variant-numeric: tabular-nums;
+/* The last words mostly take less than a blink: only a longer wait says what is going on. */
+.late {
+  animation: appear var(--duration-quick) var(--ease-smooth-out) var(--duration-slow) both;
 }
 
 @keyframes pulse {
   50% {
     opacity: 0.35;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 

@@ -126,6 +126,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
           <form id={FORM_ID} class={styles.form} onSubmit={save}>
             <VoiceTextField
               label="Text"
+              writes="entry"
               placeholder="Word, phrase or question"
               value={text()}
               onChange={setText}
@@ -147,6 +148,7 @@ export function CaptureSheet(props: CaptureSheetProps) {
                 />
                 <VoiceTextField
                   label="Source"
+                  writes="name"
                   placeholder="A page or a book"
                   value={source()}
                   onChange={setSource}

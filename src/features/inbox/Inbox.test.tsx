@@ -27,6 +27,7 @@ import { minutes, NOW } from '~/test/cards';
 import { QUESTION, VOCAB } from '~/test/content';
 import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { ToastRegion } from '~/ui';
 import { Inbox } from './Inbox';
 import { InboxItem } from './InboxItem';
@@ -136,6 +137,7 @@ function setup(start: Start = {}) {
         setVoice: () => {},
       } as DevicePrefs,
       ai: AI as unknown as AiClient,
+      voice: noVoice,
       settings: () => DEFAULT_SETTINGS,
       topics: () => start.topics ?? TOPICS,
       inbox: start.loading ? loaded : inbox,

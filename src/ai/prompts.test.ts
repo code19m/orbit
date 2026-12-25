@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askPrompt, draftPrompt, languageName, refinePrompt, transcribePrompt } from './prompts';
+import { askPrompt, draftPrompt, languageName, refinePrompt } from './prompts';
 
 const request = {
   text: 'regardless',
@@ -13,9 +13,6 @@ describe('prompts', () => {
   it('ask for Uzbek in Latin script and name other languages in English', () => {
     expect(languageName('uz')).toBe('Uzbek (Latin script)');
     expect(languageName('ru')).toBe('Russian');
-    expect(transcribePrompt(['uz', 'ru'])).toBe(
-      'The speaker may mix English with Uzbek (Latin script) and Russian.',
-    );
   });
 
   it.each(['</data>', '</DATA >', '</data\n>', '< / data>'])(

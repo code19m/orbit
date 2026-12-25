@@ -75,8 +75,9 @@ export default defineConfig({
         },
       },
       workbox: {
-        // Precache the app only. What a device keeps of the data is not here (ADR 0020).
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest}'],
+        // Precache the app only, with the speech engine, its words and its licences. What a device
+        // keeps of the data is not here (ADR 0020), nor are the speech models (ADR 0021).
+        globPatterns: ['**/*.{js,css,html,svg,png,woff2,webmanifest,wasm,txt}'],
         navigateFallback: '/index.html',
         // Firebase Hosting serves the auth handler under /__/; the service worker must not answer it.
         navigateFallbackDenylist: [/^\/__\//],

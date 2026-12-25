@@ -266,7 +266,7 @@ All components live in `src/ui/` and are product-agnostic. Kobalte provides beha
 
 ### Icon buttons
 
-Always have a text label (`aria-label` and tooltip title). Variants: ghost, shell, soft, danger, and recording (the microphone while it listens).
+Always have a text label (`aria-label` and tooltip title). Variants: ghost, shell, soft, danger, and listening (the microphone while it hears someone). Listening is the only place where red fills a control. A ring around it grows with the voice, by at most 4 px; with reduced motion there is none.
 
 ### Chips
 
@@ -310,7 +310,7 @@ A control takes it as an element (`hint={<Hint about="Accent" text="…" />}`), 
 - **Style:** white, 12 px corners, 48 px tall, 1 px hairline inset.
 - **Focus:** the inset grows to 2 px navy. With forced colours (Windows contrast themes), which drop shadows, a transparent outline shows in the system's colour instead.
 - **Error:** the inset turns red, the field is marked invalid, and the message replaces the hint below it. The message is announced when it shows, except for checks run as the learner types (the card editor, `announceError={false}`), which would talk over the typing: there the field has the message as its description, so a screen reader reads it with the field.
-- **Trailing slot:** for the microphone button that every text field offers.
+- **Trailing slot:** for the microphone button that text fields offer.
 
 ### List editor
 
@@ -361,7 +361,7 @@ The next actions often stand where the last ones did: Approve on the next card, 
 
 ### Shimmer and skeleton
 
-The AI-working state. **ShimmerText** sweeps a soft highlight across a status line ("Writing down what you said"). It is a polite live region, except in a list of rows that each show it: there one status for the whole list speaks for them (`live={false}` on the rows), as a region per row would talk over the others. **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
+The state of work whose end the learner waits for, mostly the AI's. **ShimmerText** sweeps a soft highlight across a status line ("Writing the card"). It is a polite live region, except in a list of rows that each show it: there one status for the whole list speaks for them (`live={false}` on the rows), as a region per row would talk over the others. **Skeleton** bars hold the shape of content that is coming. With reduced motion, both are static.
 
 ### Change highlight
 

@@ -18,6 +18,7 @@ import { SignOutSheet } from './SignOutSheet';
 import { createSaver, type Saver } from './saver';
 import { Topics } from './Topics';
 import { Translations } from './Translations';
+import { Voice } from './Voice';
 
 const EXPORT_FAILED = 'Could not export your data. Try again.';
 const SIGN_OUT_FAILED = 'Could not sign out. Try again in a moment.';
@@ -57,6 +58,7 @@ export function Settings() {
         <Practice saver={saver} />
         <MemoryTargets saver={saver} />
         <Pronunciation saver={saver} />
+        <Voice />
         <Appearance saver={saver} />
         <Topics saver={saver} />
       </Loading>
@@ -234,15 +236,15 @@ function YourData() {
 
 /**
  * What the AI is sent (ai/client.ts), and what Google's terms for its free tier say: ADR 0005,
- * ADR 0012, https://aistudio.google.com/docs/terms ("Unpaid Services"). In view, not behind a
- * hint: the learner should meet it without looking for it.
+ * https://aistudio.google.com/docs/terms ("Unpaid Services"). In view, not behind a hint: the
+ * learner should meet it without looking for it.
  */
 function AiPrivacy() {
   return (
     <dl class={styles.privacy}>
       <div class={styles.fact}>
         <dt class={styles.term}>Sent to the AI</dt>
-        <dd>What you capture, About me, your questions, practice sentences, voice clips</dd>
+        <dd>What you capture, About me, your questions, practice sentences</dd>
       </div>
       <div class={styles.fact}>
         <dt class={styles.term}>Received by</dt>

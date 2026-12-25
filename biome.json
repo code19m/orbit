@@ -63,7 +63,7 @@
   },
   "overrides": [
     {
-      "includes": ["scripts/**", "tests/**", "*.config.ts"],
+      "includes": ["scripts/**", "engine/**", "tests/**", "*.config.ts"],
       "linter": {
         "rules": {
           "suspicious": {

@@ -1,6 +1,6 @@
 # 0012. Voice input through Gemini, pronunciation through device voices
 
-- Status: Accepted
+- Status: Accepted. Amended by [0021](0021-voice-input-on-the-device.md)
 - Date: 2026-12-05
 
 ## Context

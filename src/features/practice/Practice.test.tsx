@@ -19,6 +19,7 @@ import { GRAMMAR, QUESTION, VOCAB } from '~/test/content';
 import { noCopies } from '~/test/device';
 import { item } from '~/test/items';
 import { renderTest } from '~/test/render';
+import { noVoice } from '~/test/voice';
 import { clearToasts, ToastRegion } from '~/ui';
 import { Practice } from './Practice';
 
@@ -168,6 +169,7 @@ function setup(start: Start = {}) {
       online,
       prefs: { voices: () => ({ us: undefined, uk: undefined }), setVoice: () => {} },
       ai: { checkSentence } as unknown as AiClient,
+      voice: noVoice,
       settings,
       showTheme: () => {},
       topics: () => [],

@@ -8,7 +8,7 @@ import type { Card, Item, Topic } from '~/data/schemas';
 import type { UserStore } from '~/data/store';
 import type { Schedulers } from '~/domain/scheduler';
 import type { Settings } from '~/domain/settings';
-import type { DevicePrefs } from '~/platform';
+import type { DevicePrefs, VoiceInput } from '~/platform';
 
 /**
  * What every screen of the signed-in app shares. `app/` creates it once per signed-in account
@@ -33,6 +33,8 @@ export interface AppServices {
   prefs: DevicePrefs;
   /** Gemini, or the deterministic fake in tests (`VITE_AI=fake`). */
   ai: AiClient;
+  /** Speaking instead of typing, on this device (ADR 0021). */
+  voice: VoiceInput;
   settings: Accessor<Settings>;
   /**
    * Shows a theme before the stored settings have it, such as the one Settings is still

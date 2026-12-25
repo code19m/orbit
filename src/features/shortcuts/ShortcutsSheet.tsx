@@ -1,4 +1,5 @@
 import { For, Show } from 'solid-js';
+import { useApp } from '~/features/context';
 import { commandKey } from '~/platform';
 import { Sheet } from '~/ui';
 import styles from './ShortcutsSheet.module.css';
@@ -21,8 +22,21 @@ const key = (label: string, spoken?: string): Key => (spoken ? { label, spoken }
 const withCommand = (label: string): Key =>
   commandKey() === '⌘' ? key(`⌘${label}`, `Command ${label}`) : key(`Ctrl+${label}`);
 
-/** The table in screens.md §10, by where each shortcut works. */
-const groups = (): readonly { where: string; shortcuts: readonly Shortcut[] }[] => [
+interface Group {
+  where: string;
+  shortcuts: readonly Shortcut[];
+}
+
+const VOICE: Group = {
+  where: 'Voice input',
+  shortcuts: [
+    { action: 'Stop listening', ways: [[key('Enter')]] },
+    { action: 'Take back what was said', ways: [[key('Escape')]] },
+  ],
+};
+
+/** The table in screens.md §10, by where each shortcut works. `voice`: this browser has it. */
+const groups = (voice: boolean): readonly Group[] => [
   {
     where: 'Anywhere',
     shortcuts: [
@@ -66,6 +80,7 @@ const groups = (): readonly { where: string; shortcuts: readonly Shortcut[] }[] 
       { action: 'Cancel the edit', ways: [[key('Escape')]] },
     ],
   },
+  ...(voice ? [VOICE] : []),
 ];
 
 function Keys(props: { keys: readonly Key[] }) {
@@ -94,6 +109,7 @@ function Keys(props: { keys: readonly Key[] }) {
 
 /** The list of keyboard shortcuts, opened with ? (screens.md §10). */
 export function ShortcutsSheet(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { voice } = useApp();
   return (
     <Sheet
       open={props.open}
@@ -103,7 +119,7 @@ export function ShortcutsSheet(props: { open: boolean; onOpenChange: (open: bool
       textOnly
     >
       <div class={styles.groups}>
-        <For each={groups()}>
+        <For each={groups(voice.supported)}>
           {(group) => (
             <section class={styles.group}>
               <h3 class={styles.where}>{group.where}</h3>

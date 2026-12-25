@@ -124,6 +124,38 @@ describe('createVoices', () => {
     expect(uris(voices().uk)).toEqual(['uk-dash', 'uk-variant', 'uk-three-letter']);
   });
 
+  // What Chrome lists on a Mac, shortened.
+  const mac = [
+    'Albert',
+    'Bad News',
+    'Eddy (English (US))',
+    'Fred',
+    'Grandma (English (US))',
+    'Samantha',
+    'Zoe (Enhanced)',
+    'Ava (Premium)',
+    'Zarvox',
+    'Google US English',
+  ];
+  const listedUs = (names: readonly string[]) => {
+    const synth = new FakeSynth();
+    synth.voices = names.map((name) => voice(name, 'en-US', !name.startsWith('Google')));
+    return createVoices(synth)().us.map((v) => v.name);
+  };
+
+  it('leaves out jokes and robots, and puts the most natural voices first', () => {
+    expect(listedUs(mac)).toEqual([
+      'Ava (Premium)',
+      'Zoe (Enhanced)',
+      'Samantha',
+      'Google US English',
+    ]);
+  });
+
+  it('lists them all when the device has no other voice', () => {
+    expect(listedUs(['Fred', 'Eddy (English (US))'])).toEqual(['Fred', 'Eddy (English (US))']);
+  });
+
   it('removes its listener when its owner is disposed', () => {
     const synth = new FakeSynth();
     const dispose = createRoot((dispose) => {

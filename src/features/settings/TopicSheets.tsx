@@ -121,6 +121,7 @@ export function RenameTopicSheet(props: RenameTopicSheetProps) {
       <form onSubmit={save}>
         <VoiceTextField
           label="Name"
+          writes="name"
           value={name()}
           onChange={(value) => {
             setName(value);

@@ -1,0 +1,20 @@
+[package]
+name = "orbit-engine"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "TinyASR behind the few calls that Orbit makes, for the browser."
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+# build.sh puts TinyASR there: the pinned commit with tinyasr.patch.
+[dependencies]
+tinyasr = { path = "target/tinyasr" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

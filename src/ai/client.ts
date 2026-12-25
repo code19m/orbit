@@ -42,14 +42,6 @@ export interface CheckRequest {
   sentence: string;
 }
 
-export interface TranscribeRequest {
-  /** Base64 audio, without a `data:` prefix. */
-  audio: string;
-  mimeType: string;
-  /** The languages the learner may speak besides English. */
-  languages: readonly LanguageCode[];
-}
-
 /** Options for one call. */
 export interface CallOptions {
   signal?: AbortSignal | undefined;
@@ -64,8 +56,6 @@ export interface AiClient {
   refine(request: RefineRequest, options?: CallOptions): Promise<Proposal>;
   ask(request: AskRequest, options?: CallOptions): Promise<string>;
   checkSentence(request: CheckRequest, options?: CallOptions): Promise<SentenceCheck>;
-  /** The words spoken in the clip; empty when nothing was heard. */
-  transcribe(request: TranscribeRequest, options?: CallOptions): Promise<string>;
 }
 
 /**

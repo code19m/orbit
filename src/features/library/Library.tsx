@@ -223,6 +223,7 @@ export function Library() {
           >
             <VoiceTextField
               label="Search the Library"
+              writes="phrase"
               hideLabel
               placeholder="Search"
               value={query()}

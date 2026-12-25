@@ -19,6 +19,7 @@ The documents below are the source of truth. Read the ones relevant to your task
   - `domain/` is pure TypeScript, with no DOM, Firebase or `Date.now()`; time and randomness are injected.
   - Only `data/` imports `firebase/*` (except `firebase/ai`).
   - Only `ai/` imports `firebase/ai`.
+  - Only `platform/` imports from `engine/`, the built speech engine, which is under the GPL. Read [engine/README.md](engine/README.md) before changing anything there.
   - `ui/` knows nothing about the product.
 - **Firestore:** a write that changes several documents is atomic: one batched write, or a transaction when it must read first.
 - **Styling:** no browser-default or unstyled elements. Use tokens from `src/styles/tokens.css`, never literal colours, sizes or durations. Every animation has a `prefers-reduced-motion` path.

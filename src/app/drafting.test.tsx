@@ -10,6 +10,7 @@ import { DEFAULT_SETTINGS } from '~/domain/settings';
 import type { DevicePrefs } from '~/platform';
 import { NOW } from '~/test/cards';
 import { noCopies } from '~/test/device';
+import { noVoice } from '~/test/voice';
 import { startDrafting } from './drafting';
 import type { SignedInServices } from './services';
 
@@ -53,6 +54,7 @@ function setup(sent: () => Promise<boolean>) {
     online,
     prefs: {} as DevicePrefs,
     ai: {} as AiClient,
+    voice: noVoice,
     settings: () => DEFAULT_SETTINGS,
     topics: () => [],
     inbox: () => [ITEM],

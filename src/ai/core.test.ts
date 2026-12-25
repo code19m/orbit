@@ -2,21 +2,9 @@ import * as v from 'valibot';
 import { describe, expect, it } from 'vitest';
 import { type Proposal, VocabContentSchema } from '~/domain/content';
 import { AiError } from './client';
-import { audioType, createAiClient, type Generate, type GenerateRequest } from './core';
-import {
-  ANSWER_JSON_SCHEMA,
-  proposalJsonSchema,
-  SENTENCE_CHECK_JSON_SCHEMA,
-  TRANSCRIPT_JSON_SCHEMA,
-} from './json-schemas';
-import {
-  ASK_SYSTEM,
-  CHECK_SYSTEM,
-  DRAFT_SYSTEM,
-  PROMPT_VERSION,
-  REFINE_SYSTEM,
-  TRANSCRIBE_SYSTEM,
-} from './prompts';
+import { createAiClient, type Generate, type GenerateRequest } from './core';
+import { ANSWER_JSON_SCHEMA, proposalJsonSchema, SENTENCE_CHECK_JSON_SCHEMA } from './json-schemas';
+import { ASK_SYSTEM, CHECK_SYSTEM, DRAFT_SYSTEM, PROMPT_VERSION, REFINE_SYSTEM } from './prompts';
 
 const vocab = {
   term: 'regardless',
@@ -131,7 +119,6 @@ describe('createAiClient', () => {
       client.refine({ ...draftRequest, proposal, request: 'Shorter.' }),
       client.ask({ kind: 'vocab', content: vocabContent, question: 'Why?' }),
       client.checkSentence({ term: 'regardless', definition: 'x', sentence: 'y' }),
-      client.transcribe({ audio: 'AAAA', mimeType: 'audio/webm', languages: ['uz'] }),
     ];
     await Promise.allSettled(calls);
 
@@ -140,7 +127,6 @@ describe('createAiClient', () => {
       { system: REFINE_SYSTEM, schema: proposalJsonSchema('vocab', ['uz']) },
       { system: ASK_SYSTEM, schema: ANSWER_JSON_SCHEMA },
       { system: CHECK_SYSTEM, schema: SENTENCE_CHECK_JSON_SCHEMA },
-      { system: TRANSCRIBE_SYSTEM, schema: TRANSCRIPT_JSON_SCHEMA },
     ]);
   });
 
@@ -165,7 +151,7 @@ describe('createAiClient', () => {
     ).toBe('quota');
   });
 
-  it('returns the answer, the sentence check and the transcript', async () => {
+  it('returns the answer and the sentence check', async () => {
     expect(
       await model({ answer: 'Because.' }).client.ask({
         kind: 'vocab',
@@ -184,37 +170,5 @@ describe('createAiClient', () => {
         sentence: 'We went regardless',
       }),
     ).toEqual({ verdict: 'minor', corrected: 'We went regardless.', explanation: 'An article.' });
-    expect(
-      await model({ text: '' }).client.transcribe({
-        audio: 'AAAA',
-        mimeType: 'audio/webm',
-        languages: [],
-      }),
-    ).toBe('');
-  });
-
-  it('sends a voice clip as inline audio of a type Gemini accepts', async () => {
-    const { client, requests } = model({ text: 'regardless' });
-
-    await client.transcribe({
-      audio: 'AAAA',
-      mimeType: 'audio/mp4;codecs=mp4a.40.2',
-      languages: ['uz'],
-    });
-
-    expect(requests[0]?.system).toBe(TRANSCRIBE_SYSTEM);
-    expect(requests[0]?.parts[0]).toEqual({ inlineData: { mimeType: 'audio/m4a', data: 'AAAA' } });
-  });
-});
-
-describe('audioType', () => {
-  it.each([
-    ['audio/webm;codecs=opus', 'audio/webm'],
-    ['audio/ogg; codecs=opus', 'audio/ogg'],
-    ['audio/mp4', 'audio/m4a'],
-    ['Audio/X-M4A', 'audio/m4a'],
-    ['', 'audio/webm'],
-  ])('maps %j to %j', (input, expected) => {
-    expect(audioType(input)).toBe(expected);
   });
 });

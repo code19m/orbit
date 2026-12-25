@@ -21,6 +21,7 @@ test('? lists the shortcuts', async ({ signedIn: page }) => {
     'Practice',
     'Inbox item',
     'Library',
+    'Voice input',
   ]);
   await expectAccessible(page);
   await page.keyboard.press('Escape');

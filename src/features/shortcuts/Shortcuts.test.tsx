@@ -10,10 +10,11 @@ import { createSchedulers } from '~/domain/scheduler';
 import { DEFAULT_SETTINGS } from '~/domain/settings';
 import { AppContext, type AppServices } from '~/features/context';
 import { Today } from '~/features/today';
-import type { DevicePrefs } from '~/platform';
+import type { DevicePrefs, VoiceInput } from '~/platform';
 import { card, NOW } from '~/test/cards';
 import { noCopies, noItems } from '~/test/device';
 import { renderTest } from '~/test/render';
+import { createFakeVoice, noVoice } from '~/test/voice';
 import { Shortcuts } from './Shortcuts';
 
 vi.mock('~/data/cards', () => ({ cardsAhead: vi.fn(), newCardsStream: vi.fn() }));
@@ -26,7 +27,7 @@ beforeAll(() => schedulers.ready());
  * The app with Today, which has a session to start. The shortcuts start once Today listens
  * for its own keys, so Today's listener comes first, as after moving back to Today.
  */
-async function setup() {
+async function setup({ voice = noVoice }: { voice?: VoiceInput } = {}) {
   const onCapture = vi.fn();
   const [listening, setListening] = createSignal(false);
   const history = memoryHistory('/');
@@ -51,6 +52,7 @@ async function setup() {
       online: () => true,
       prefs: {} as DevicePrefs,
       ai: {} as AiClient,
+      voice,
       settings: () => DEFAULT_SETTINGS,
       topics: () => [],
       inbox: () => [],
@@ -197,6 +199,15 @@ describe('Shortcuts', () => {
 
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('lists the keys of voice input where the browser has it', async () => {
+    await setup({ voice: createFakeVoice().voice });
+    press('?', { shiftKey: true });
+    const sheet = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(within(sheet).getByRole('heading', { name: 'Voice input' })).toBeTruthy();
+    const back = within(sheet).getByText('Take back what was said').closest('div');
+    expect(back?.querySelector('dd')?.textContent).toBe('Escape');
   });
 
   it('shows ⌘ on a Mac, and says its name to screen readers', async () => {

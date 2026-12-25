@@ -22,7 +22,7 @@ How Orbit teaches, and the research behind it: [docs/learning-model.md](docs/lea
 
 ## Stack
 
-SolidJS 2 · TypeScript · Vite · installable PWA · Firebase (Auth, Firestore, AI Logic → Gemini, Hosting) · `ts-fsrs` · Kobalte · plain CSS with design tokens.
+SolidJS 2 · TypeScript · Vite · installable PWA · Firebase (Auth, Firestore, AI Logic → Gemini, Hosting) · `ts-fsrs` · TinyASR in WebAssembly · Kobalte · plain CSS with design tokens.
 
 There is no server code. The app talks to Firebase directly. It assumes an internet connection, and goes on without one for a while. See [docs/architecture.md](docs/architecture.md).
 
@@ -39,7 +39,9 @@ There is no server code. The app talks to Firebase directly. It assumes an inter
 
 ## Privacy
 
-Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts, changes or checks a card, the item text, its context sentence, your *About me* text, your questions to the AI and your practice sentences are sent to Google's Gemini API. So are voice recordings, for transcription. On the free tier, Google uses this data to improve its products, and human reviewers may read it. Do not capture anything private.
+Orbit stores your data in the Firebase project of whoever deploys it. When the AI drafts, changes or checks a card, the item text, its context sentence, your *About me* text, your questions to the AI and your practice sentences are sent to Google's Gemini API. On the free tier, Google uses this data to improve its products, and human reviewers may read it. Do not capture anything private.
+
+Your voice stays on your device. When you speak into a text field, the device itself turns it into text. It downloads the speech model for that once, from Hugging Face or GitHub.
 
 ## Set up your own copy
 
@@ -47,4 +49,4 @@ Each copy of Orbit is a personal Firebase project on the free Spark plan, with n
 
 ## License
 
-[MIT](LICENSE) © 2026 Nuriddin Obidjonov
+[MIT](LICENSE) © 2026 Nuriddin Obidjonov, except the speech engine in [engine/](engine/): that is [TinyASR](https://github.com/dkaraush/tinyasr), under the GNU General Public License, version 3 or later. A built copy of Orbit contains it, so the copy is under that licence as a whole.

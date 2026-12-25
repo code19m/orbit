@@ -11,8 +11,6 @@ import { PROMPT_VERSION } from './prompts';
  */
 
 export const FAKE_MODEL = 'fake';
-/** What the fake hears in every voice clip. */
-export const FAKE_TRANSCRIPT = 'regardless of the weather';
 
 const FAIL_MARKER = '[fail]';
 
@@ -110,10 +108,6 @@ export function createFakeClient(options: { delayMs?: number } = {}): AiClient {
             corrected: `${request.sentence} (${request.term})`,
             explanation: `The sentence does not use "${request.term}".`,
           };
-    },
-    async transcribe() {
-      await wait();
-      return FAKE_TRANSCRIPT;
     },
   };
 }

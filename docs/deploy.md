@@ -77,7 +77,7 @@ What this means in practice:
 
 ### Your data and Google
 
-On the free tier of the Gemini Developer API, Google may use what you send to improve its products ([Gemini API pricing](https://aistudio.google.com/docs/pricing), "Used to improve our products"). Orbit sends the text you capture, its context sentence, your *About me* text and your voice clips. Do not capture anything private.
+On the free tier of the Gemini Developer API, Google may use what you send to improve its products ([Gemini API pricing](https://aistudio.google.com/docs/pricing), "Used to improve our products"). Orbit sends the text you capture, its context sentence, your *About me* text, your questions and your practice sentences. Do not capture anything private. What you say to the microphone stays on your device.
 
 ## 2. Create the Firebase project and the web app
 
@@ -418,7 +418,7 @@ The full policy is only for Orbit's own pages: every address except those under 
 2. Open `https://<site-id>.web.app/` in Chrome, open the developer tools, and keep the **Console** tab open.
 3. Use every part of Orbit once:
    - Sign out and sign in again. Then sign in once more with the browser's pop-ups blocked for your address, so sign-in uses the full-page redirect.
-   - Capture a word and a question, also with the microphone. Wait for the drafts, then refine one and ask about it in the Inbox, and approve it.
+   - Tap the microphone in a field, download the speech model, and speak. Capture a word and a question. Wait for the drafts, then refine one and ask about it in the Inbox, and approve it.
    - Practise, including a card where you write a sentence. Open the Library and an item. In Settings, change the theme and export your data.
    - Turn the connection off for a few seconds, then on again.
 4. Look for console messages that start with `[Report Only]`. Each one names what would be blocked and the rule (the **directive**, such as `connect-src`) that blocks it.
@@ -432,6 +432,15 @@ The policy allows the short script in `index.html`, which applies the saved them
 ## 11. Check once on a real device
 
 Some things only a real phone shows. Do this once after your first deploy.
+
+### Speaking
+
+1. On each phone and computer you use, open Orbit in the browser you use there, and tap the microphone in the field on **Today**.
+2. Click **Download**, wait for "Voice input is ready.", and tap the microphone again. The browser asks whether Orbit may use it: allow it.
+3. Say a sentence in each of your languages, with a pause between them. The words must come while you speak, each in its own language. Press Escape, or empty the field, and nothing is saved.
+4. Turn on airplane mode, and do step 3 again. It must work the same.
+
+So far this was tried in Chrome only. If it does not work in your browser, [open an issue](https://github.com/code19m/orbit/issues) with the name of the browser, the device and what you see.
 
 ### Sharing on Android
 
@@ -513,6 +522,8 @@ When something fails, open the browser's developer tools and read the console. O
 | "The AI has reached its limit for now. Try again in a few minutes." | The per-person limit (20 a minute), or the Gemini free tier for the day, is used up | Wait. Daily limits reset at midnight Pacific time. See [What it costs](#what-it-costs) |
 | "Could not reach the AI. Check your connection." | The request did not reach Google | Check your connection |
 | "The AI is busy. Try again later." | Google's server had a problem, or did not answer within 60 seconds | Try again later |
+| "Could not download. Check your connection and try again." under a field or in Settings | The browser reached neither `huggingface.co` nor `raw.githubusercontent.com`, where the speech models are. Some networks block them | Try again on another network. The model is needed only once |
+| "Orbit cannot use the microphone. Allow it in your browser settings." | The browser, or the computer's privacy settings, do not let Orbit use the microphone | Allow it for `https://<site-id>.web.app` in the browser's site settings, and for the browser in the system's privacy settings |
 | "No connection" | The device is offline, or the server cannot be reached. You can still capture, approve and practise the cards on this device ([ADR 0020](decisions/0020-keep-what-the-learner-waits-for.md)); the rest needs the internet | It goes away by itself when the connection returns, and Orbit then saves what waits. After 30 seconds with a network it offers **Reload** |
 | "No connection" stays, though the internet works, or "Cannot save right now" | Firestore refuses the requests: the rules were not deployed, or App Check has no valid token | As for "This account does not have access", though the access document is correct. What you did stays on the device, and Orbit saves it once Firestore accepts it |
 

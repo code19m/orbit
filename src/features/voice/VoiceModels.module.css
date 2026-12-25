@@ -1,0 +1,21 @@
+.models {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.size {
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.message {
+  flex-basis: 100%;
+  color: var(--color-ink-2);
+  font-size: var(--text-small);
+}
+
+.failed {
+  color: var(--color-danger);
+}

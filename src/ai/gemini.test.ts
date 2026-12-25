@@ -120,10 +120,9 @@ describe('createGeminiClient', () => {
         responseJsonSchema: ANSWER_JSON_SCHEMA,
       },
     });
-    expect(sdk.generateContent).toHaveBeenCalledWith(
-      { contents: [{ role: 'user', parts: [{ type: 'text', text: expect.any(String) }] }] },
-      { signal: expect.any(AbortSignal) },
-    );
+    expect(sdk.generateContent).toHaveBeenCalledWith(expect.stringContaining(askRequest.question), {
+      signal: expect.any(AbortSignal),
+    });
   });
 
   describe('a request that never answers, as when no App Check token comes', () => {
@@ -176,9 +175,9 @@ describe('createGeminiClient', () => {
     expect(sdk.getAI).toHaveBeenCalledTimes(1);
   });
 
-  const transcribe = () =>
+  const failedAsk = () =>
     createGeminiClient()
-      .transcribe({ audio: 'AAAA', mimeType: 'audio/webm', languages: [] })
+      .ask(askRequest)
       .catch((failure: unknown) => failure);
 
   it('reports a failed request as AiError', async () => {
@@ -186,7 +185,7 @@ describe('createGeminiClient', () => {
       new AIError(AIErrorCode.FETCH_ERROR, 'x', { status: 429 }),
     );
 
-    expect(reason(await transcribe())).toBe('quota');
+    expect(reason(await failedAsk())).toBe('quota');
   });
 
   it('reports a project that is not set up as AiError', async () => {
@@ -194,6 +193,6 @@ describe('createGeminiClient', () => {
       throw new AIError(AIErrorCode.NO_API_KEY, 'No API key.');
     });
 
-    expect(reason(await transcribe())).toBe('failed');
+    expect(reason(await failedAsk())).toBe('failed');
   });
 });

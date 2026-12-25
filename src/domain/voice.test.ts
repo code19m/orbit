@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Ear, earsFor, insertHeard, voiceModels, writeDown } from './voice';
+import { type Ear, earsFor, type FieldText, insertHeard, voiceModels, writeDown } from './voice';
 
 const UZBEK: Ear = { model: 'uz', mode: 'uz-Latin-Russian', english: true };
 const ENGLISH: Ear = { model: 'uz', mode: 'en', english: true };
@@ -148,6 +148,8 @@ describe('writeDown', () => {
 });
 
 describe('insertHeard', () => {
+  /** `|` is the caret. */
+  const shown = ({ value, caret }: FieldText) => `${value.slice(0, caret)}|${value.slice(caret)}`;
   const put = (
     before: string,
     heard: string,
@@ -156,9 +158,7 @@ describe('insertHeard', () => {
     max?: number,
   ) => {
     const written = insertHeard(heard, ENGLISH, writes, { before, after }, max);
-    if (!written) return null;
-    const { value, caret } = written;
-    return `${value.slice(0, caret)}|${value.slice(caret)}`;
+    return written && shown(written);
   };
 
   it('fills an empty field', () => {
@@ -203,6 +203,28 @@ describe('insertHeard', () => {
     expect(writeDown('书。水果。', ear('zh', 'zh-Hans'), 'entries')).toBe('书\n水果');
   });
 
+  it('does not take a shortened word for the end of an entry', () => {
+    const lines = (heard: string) => writeDown(heard, ENGLISH, 'entries').split('\n');
+    expect(lines('Mr. Smith is my English teacher. I met Dr. Brown yesterday.')).toEqual([
+      'Mr. Smith is my English teacher.',
+      'I met Dr. Brown yesterday.',
+    ]);
+    expect(lines('It starts at five p.m. tomorrow. She moved to the U.S.  last year.')).toEqual([
+      'It starts at five p.m. tomorrow.',
+      'She moved to the U.S.  last year.',
+    ]);
+    expect(
+      lines(
+        'J. K. Rowling wrote it. My sister is taller than I. We live in the U.S. My brother does too.',
+      ),
+    ).toEqual([
+      'J. K. Rowling wrote it.',
+      'My sister is taller than I.',
+      'We live in the U.S.',
+      'My brother does too.',
+    ]);
+  });
+
   it('never joins two entries, wherever the caret is', () => {
     expect(put('', 'Cherry.', 'banana', 'entries')).toBe('cherry|\nbanana');
     expect(put('apple\n', 'Cherry.', 'banana', 'entries')).toBe('apple\ncherry|\nbanana');
@@ -210,6 +232,19 @@ describe('insertHeard', () => {
     expect(put('apple\n', 'Cherry.', '\nbanana', 'entries')).toBe('apple\ncherry|\nbanana');
     // In the middle of one, it comes after it.
     expect(put('app', 'Cherry.', 'le\nbanana', 'entries')).toBe('apple\ncherry|\nbanana');
+  });
+
+  it('takes the place of what is selected in an entry, and stays in its line', () => {
+    const replace = (before: string, heard: string, after: string) => {
+      const written = insertHeard(heard, ENGLISH, 'entries', { before, after, selected: true });
+      return written && shown(written);
+    };
+    expect(replace('put off the ', 'Meeting.', '\nbanana')).toBe('put off the meeting|\nbanana');
+    expect(replace('', 'Delay.', ' the meeting')).toBe('delay| the meeting');
+    expect(replace('apple\n', 'Cherry. What is a heap?', '\nbanana')).toBe(
+      'apple\ncherry\nWhat is a heap?|\nbanana',
+    );
+    expect(replace('', 'Cherry.', '')).toBe('cherry|');
   });
 
   it('goes on with a name as it was heard', () => {

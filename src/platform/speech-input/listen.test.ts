@@ -117,7 +117,9 @@ describe('createListener', () => {
     hear();
     expect(asked()).toEqual([new Float32Array(160).fill(0.1)]);
     // 0.1 is -20 dB: loud, and not the loudest.
-    expect(onLevel).toHaveBeenLastCalledWith(expect.closeTo(0.89, 2));
+    expect(onLevel).toHaveBeenLastCalledWith(expect.closeTo(0.89, 2), 0.01);
+    hear();
+    expect(onLevel).toHaveBeenLastCalledWith(expect.closeTo(0.89, 2), 0.02);
     say({ hearing: heard('Salom') });
     expect(onHearing).toHaveBeenCalledExactlyOnceWith(heard('Salom'));
 

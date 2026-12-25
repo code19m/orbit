@@ -818,7 +818,7 @@ describe('Settings: voice input', () => {
     expect(row.getByRole('button', { name: 'Remove voice input' })).toBeTruthy();
 
     setSettings((current) => ({ ...current, translationLanguages: ['de'] }));
-    setFiles({ state: 'missing', size: 65_600_000 });
+    await setFiles({ state: 'missing', size: 65_600_000 });
     expect(row.getByText('English, German')).toBeTruthy();
     expect(row.getByText('66 MB')).toBeTruthy();
     await userEvent.click(row.getByRole('button', { name: 'Download voice input' }));

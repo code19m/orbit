@@ -4,7 +4,7 @@ import { earsFor, type VoiceModel, voiceModels } from '~/domain/voice';
 import licences from '../../../engine/LICENSE.txt?url';
 import { DownloadError, type DownloadFailure } from './errors';
 import type { Heard, Hearing } from './hearing';
-import { createListener, type Listener, type Listening } from './listen';
+import { createListener, type Listener, type Listening, type ListenOptions } from './listen';
 import { MODEL_FILES, VOICE_DETECTOR, type VoiceFile } from './models';
 import { isVoiceSupported } from './support';
 
@@ -20,12 +20,9 @@ export type VoiceFiles =
   | { readonly state: 'failed'; readonly size: number; readonly reason: DownloadFailure }
   | { readonly state: 'ready'; readonly size: number };
 
-export interface VoiceListenOptions {
+export interface VoiceListenOptions extends Omit<ListenOptions, 'ears'> {
   /** What may be spoken: at least one that {@link VoiceInput.hears}. */
   readonly languages: readonly LanguageCode[];
-  readonly onStart: () => void;
-  readonly onHearing: (hearing: Hearing) => void;
-  readonly onLevel: (level: number) => void;
 }
 
 /**
@@ -43,6 +40,8 @@ export interface VoiceInput {
   remove(): Promise<void>;
   /** Settles once it is known what this device has: when `files` is no longer "checking". */
   whenChecked(): Promise<void>;
+  /** Settles once this device has the models: when `files` is "ready". */
+  whenReady(): Promise<void>;
   /** Whether the models for the learner's languages hear this one. */
   hears(language: LanguageCode): boolean;
   /**
@@ -87,6 +86,14 @@ export function createVoiceInput(
   host: VoiceInputHost = browser(),
 ): VoiceInput {
   const [files, setFiles] = createSignal<VoiceFiles>({ state: 'checking' }, { ownedWrite: true });
+  // A copy for the logic: a signal read returns the old value until the next flush.
+  let ready = false;
+  const waiting: (() => void)[] = [];
+  const show = (next: VoiceFiles) => {
+    setFiles(next);
+    ready = next.state === 'ready';
+    if (ready) for (const tell of waiting.splice(0)) tell();
+  };
   let models: readonly VoiceModel[] = [];
   let wanted: readonly VoiceFile[] = [];
   let missing: readonly VoiceFile[] = [];
@@ -102,9 +109,9 @@ export function createVoiceInput(
     if (files !== wanted || downloading) return;
     missing = found;
     if (missing.length > 0) {
-      setFiles({ state: 'missing', size: sizeOf(missing) });
+      show({ state: 'missing', size: sizeOf(missing) });
     } else {
-      setFiles({ state: 'ready', size: sizeOf(files) });
+      show({ state: 'ready', size: sizeOf(files) });
       // What another choice of languages left behind.
       await host.keepOnly(files).catch(() => {});
     }
@@ -123,7 +130,7 @@ export function createVoiceInput(
         wanted = [VOICE_DETECTOR, ...models.map((model) => MODEL_FILES[model])];
         downloading?.abort();
         downloading = undefined;
-        setFiles({ state: 'checking' });
+        show({ state: 'checking' });
         void check();
       },
     );
@@ -143,18 +150,18 @@ export function createVoiceInput(
       downloading = controller;
       const size = sizeOf(missing);
       let shown = 0;
-      const show = (received: number) => {
+      const step = (received: number) => {
         shown = received;
-        setFiles({ state: 'downloading', size, received });
+        show({ state: 'downloading', size, received });
       };
-      show(0);
+      step(0);
       try {
         for (const file of missing) {
           const before = size - sizeOf(missing);
           const onProgress = (bytes: number) => {
             // The size differs a little between the sources. A hundred steps show that it moves.
             const received = Math.min(before + bytes, size);
-            if (!signal.aborted && Math.abs(received - shown) >= size / 100) show(received);
+            if (!signal.aborted && Math.abs(received - shown) >= size / 100) step(received);
           };
           await host.fetchFile(file, { signal, onProgress });
           signal.throwIfAborted();
@@ -168,7 +175,7 @@ export function createVoiceInput(
         if (signal.aborted) return false;
         downloading = undefined;
         const reason = error instanceof DownloadError ? error.reason : 'connection';
-        setFiles({ state: 'failed', size: sizeOf(missing), reason });
+        show({ state: 'failed', size: sizeOf(missing), reason });
         return false;
       }
     },
@@ -183,6 +190,11 @@ export function createVoiceInput(
       await check();
     },
     whenChecked: () => checked,
+    whenReady: () =>
+      new Promise((resolve) => {
+        if (ready) resolve();
+        else waiting.push(resolve);
+      }),
     hears: (language) => earsFor([language], voiceModels(languages())).length > 0,
     listen({ languages: spoken, ...on }) {
       last?.finish();

@@ -14,7 +14,7 @@ export interface Hearing {
   readonly ear: Ear;
   /** Seconds since the last speech; null while nobody has spoken yet. */
   readonly quiet: number | null;
-  /** Seconds of sound so far. */
+  /** Seconds of sound that this is about. A slow device can be behind the microphone. */
   readonly seconds: number;
 }
 

@@ -1,4 +1,5 @@
 import type { Ear } from '~/domain/voice';
+import { SAMPLE_RATE } from './engine';
 import { ListenError, type ListenFailure, MicrophoneError } from './errors';
 import type { FromHearer, Heard, Hearing, ToHearer } from './hearing';
 
@@ -9,8 +10,8 @@ export interface ListenOptions {
   readonly onStart: () => void;
   /** What was said so far, about 25 times a second. */
   readonly onHearing: (hearing: Hearing) => void;
-  /** How loud it is, from 0 to 1. */
-  readonly onLevel: (level: number) => void;
+  /** How loud it is, from 0 to 1, and for how many seconds the microphone has been on. */
+  readonly onLevel: (level: number, seconds: number) => void;
 }
 
 export interface Listening {
@@ -94,6 +95,7 @@ export function createListener(host: ListenerHost = browser): Listener {
         port.postMessage(said, typeof said === 'string' ? [] : [said.buffer]);
       let closeMicrophone: (() => void) | undefined;
       let quiet: number | null = null;
+      let samples = 0;
       let loudest = 0;
       let tail: ReturnType<typeof setTimeout> | undefined;
       let state: 'listening' | 'finishing' | 'over' = 'listening';
@@ -153,8 +155,9 @@ export function createListener(host: ListenerHost = browser): Listener {
       // The models load while the learner allows the microphone, or already speaks.
       employ().postMessage(ears, [port2]);
       const hear = (pcm: Float32Array<ArrayBuffer>) => {
+        samples += pcm.length;
         loudest = pcm.reduce((most, sample) => Math.max(most, Math.abs(sample)), loudest);
-        onLevel(levelOf(pcm));
+        onLevel(levelOf(pcm), samples / SAMPLE_RATE);
         say(pcm);
       };
       host.openMicrophone(hear, finish).then(

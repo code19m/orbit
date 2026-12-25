@@ -157,8 +157,11 @@ const ALWAYS_CAPITAL = new Set(
 const MARKS_BEFORE = /^[\s"'“”„«»‹›‘’¿¡([{–—-]+/u;
 const MARKS_AFTER = /[\s"'“”„«»‹›‘’.,;:!?…)\]}–—。、，！？；：،؛؟।॥-]+$/u;
 
-/** The space between two sentences. */
-const BETWEEN_SENTENCES = /([.!?…؟।])\s+|([。！？])\s*(?=\S)/gu;
+/** The space between two sentences. None starts with a small letter: "at 5 p.m. tomorrow". */
+const BETWEEN_SENTENCES = /([.!?…؟।])\s+(?![\s\p{Ll}])|([。！？])\s*(?=\S)/gu;
+
+/** What a full stop shortens before a name, where no sentence ends: "Mr. Smith", "J. K. Rowling". */
+const BEFORE_A_NAME = /(?:^|\s)(?:Mr|Mrs|Ms|Dr|Prof|St|[A-HJ-Z])$/;
 
 /** One to three words that are no question: "Take into account." */
 const isPhrase = (text: string) =>
@@ -184,7 +187,9 @@ function small(text: string, ear: Ear): string {
 export function writeDown(heard: string, ear: Ear, writes: Writing): string {
   if (writes === 'entries') {
     return heard
-      .replace(BETWEEN_SENTENCES, '$1$2\n')
+      .replace(BETWEEN_SENTENCES, (space, mark = '', wide = '', at: number) =>
+        BEFORE_A_NAME.test(heard.slice(0, at)) ? space : `${mark}${wide}\n`,
+      )
       .split('\n')
       .map((said) => writeDown(said, ear, 'entry'))
       .filter((entry) => entry !== '')
@@ -215,19 +220,31 @@ export interface FieldText {
   readonly caret: number;
 }
 
+/** Where words go in a field: between the text before and after the caret. */
+export interface Place {
+  readonly before: string;
+  readonly after: string;
+  /** Text was selected there. The words take its place. */
+  readonly selected?: boolean;
+}
+
 /**
- * Puts what was heard into a field, between the text before and after the caret, with the spaces
- * and the capital that belong there. `max` is the most characters the field takes. Null when no
- * words were heard.
+ * Puts what was heard into a field, with the spaces and the capital that belong there. `max` is
+ * the most characters the field takes. Null when no words were heard.
  */
 export function insertHeard(
   heard: string,
   ear: Ear,
   writes: Writing,
-  around: { readonly before: string; readonly after: string },
+  place: Place,
   max = Number.POSITIVE_INFINITY,
 ): FieldText | null {
-  let { before, after } = around;
+  let { before, after } = place;
+  const inEntry = !/(?:^|\n)$/.test(before) || !/^(?:\n|$)/.test(after);
+  if (writes === 'entries' && place.selected && inEntry) {
+    // A part of an entry was selected, so what takes its place is a part of it too.
+    return insertHeard(heard, ear, 'entry', place, max);
+  }
   let text = writeDown(heard, ear, writes);
   if (text === '') return null;
   if (writes === 'entries') {

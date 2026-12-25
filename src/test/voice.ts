@@ -12,6 +12,7 @@ export const noVoice: VoiceInput = {
   cancelDownload: () => {},
   remove: async () => {},
   whenChecked: async () => {},
+  whenReady: async () => {},
   hears: () => false,
   listen: () => {
     throw new Error('Voice input is not supported');
@@ -30,6 +31,8 @@ export interface Speaker {
   start(): void;
   /** What was said so far; null when only the end tells. */
   say(text: string | null, more?: { quiet?: number | null; seconds?: number; ear?: Ear }): void;
+  /** The microphone has been on this long. */
+  wait(seconds: number): void;
   /** All that was said. */
   end(text: string, ear?: Ear): Promise<void>;
   fail(error: Error): Promise<void>;
@@ -39,7 +42,9 @@ export interface Speaker {
 export function createFakeVoice() {
   const [files, setFiles] = createSignal<VoiceFiles>({ state: 'ready', size: 36_100_000 });
   const speakers: Speaker[] = [];
-  let known = () => {};
+  /** Who waits for a look at what this device has, and who for the models themselves. */
+  const known: (() => void)[] = [];
+  const arrived: (() => void)[] = [];
   const settled = async () => {
     await Promise.resolve();
     await Promise.resolve();
@@ -51,10 +56,8 @@ export function createFakeVoice() {
     download: vi.fn(async () => true),
     cancelDownload: vi.fn(),
     remove: vi.fn(async () => {}),
-    whenChecked: () =>
-      new Promise<void>((resolve) => {
-        known = resolve;
-      }),
+    whenChecked: () => new Promise<void>((resolve) => known.push(resolve)),
+    whenReady: () => new Promise<void>((resolve) => arrived.push(resolve)),
     hears: vi.fn((_language: LanguageCode) => true),
     listen(options: VoiceListenOptions) {
       const finish = vi.fn();
@@ -77,6 +80,10 @@ export function createFakeVoice() {
           options.onHearing({ text, quiet, seconds, ear });
           flush();
         },
+        wait(seconds) {
+          options.onLevel(0.5, seconds);
+          flush();
+        },
         async end(text, ear = EAR) {
           resolve({ text, ear });
           await settled();
@@ -91,10 +98,12 @@ export function createFakeVoice() {
   } satisfies VoiceInput;
   return {
     voice,
-    setFiles(next: VoiceFiles) {
+    async setFiles(next: VoiceFiles) {
       setFiles(next);
       flush();
-      if (next.state !== 'checking') known();
+      if (next.state !== 'checking') for (const tell of known.splice(0)) tell();
+      if (next.state === 'ready') for (const tell of arrived.splice(0)) tell();
+      await settled();
     },
     /** Who speaks now, or spoke last. */
     speaker(): Speaker {

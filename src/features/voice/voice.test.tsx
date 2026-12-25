@@ -110,6 +110,10 @@ describe('createVoice', () => {
     // What was heard was a mistake: the selected word is back.
     selected.speaker().say('');
     expect(selected.text()).toEqual({ value: 'I live here.', caret: 6 });
+
+    const listed = listening({ field: 'put off the |meeting|\nbanana', writes: 'entries' });
+    listed.speaker().say('Deadline.');
+    expect(listed.text().value).toBe('put off the deadline\nbanana');
   });
 
   it('writes as the field needs it, and no more than it takes', () => {
@@ -124,7 +128,7 @@ describe('createVoice', () => {
 
   it('shows how loud it is, and nothing once it stops', () => {
     const { voice, speaker } = listening();
-    speaker().options.onLevel(0.4);
+    speaker().options.onLevel(0.4, 1);
     flush();
     expect(voice.level()).toBe(0.4);
     voice.finish();
@@ -212,16 +216,19 @@ describe('createVoice', () => {
     expect(nobody.status()).toBe('finishing');
 
     const long = listening();
-    long.speaker().say('And then', { seconds: 300 });
+    long.speaker().wait(300);
+    // On a slow device, the words come later than they are said.
+    long.speaker().say('And then', { seconds: 200 });
     expect(long.status()).toBe('listening');
-    long.speaker().say('And then', { seconds: 300.1 });
+    long.speaker().wait(300.1);
     expect(long.status()).toBe('finishing');
 
     // All of it is heard again at the end.
     const unseen = listening();
-    unseen.speaker().say(null, { seconds: 60 });
+    unseen.speaker().say(null);
+    unseen.speaker().wait(60);
     expect(unseen.status()).toBe('listening');
-    unseen.speaker().say(null, { seconds: 60.1 });
+    unseen.speaker().wait(60.1);
     expect(unseen.status()).toBe('finishing');
   });
 
@@ -263,6 +270,18 @@ describe('createVoice', () => {
     voice.changed('I live here now.');
     flush();
     expect(voice.state()).toEqual({ status: 'idle' });
+  });
+
+  it('says nothing about a listening that ended elsewhere, as with another microphone', async () => {
+    const { speaker, voice, status, onEnd } = listening();
+    await speaker().end('');
+    expect(status()).toBe('idle');
+    expect(onEnd).toHaveBeenCalledOnce();
+
+    // The same before the microphone was on.
+    voice.toggle();
+    await speaker().end('');
+    expect(status()).toBe('idle');
   });
 
   it('has heard something when it was what is there already', async () => {
@@ -338,12 +357,13 @@ describe('createVoice', () => {
     const { voice, setFiles, status, times } = setup();
     /** Presses the microphone too early, does `meanwhile`, and then the device knows. */
     const press = async (files: VoiceFiles, meanwhile = () => {}) => {
-      setFiles({ state: 'checking' });
+      await setFiles({ state: 'checking' });
       voice.toggle();
+      // The field tells again what it holds.
+      voice.changed('');
       expect(status()).toBe('starting');
       meanwhile();
-      setFiles(files);
-      await Promise.resolve();
+      await setFiles(files);
     };
     await press({ state: 'missing', size: 36_100_000 });
     expect(times()).toBe(0);
@@ -360,20 +380,31 @@ describe('createVoice', () => {
     expect(status()).toBe('idle');
     await press({ state: 'ready', size: 36_100_000 }, voice.undo);
     expect(status()).toBe('idle');
+    // They type instead.
+    await press({ state: 'ready', size: 36_100_000 }, () => voice.changed('a'));
+    expect(status()).toBe('idle');
     expect(times()).toBe(1);
   });
 
-  it('offers the speech models where they are missing, and does not listen', () => {
+  it('offers the speech models where they are missing, and does not listen', async () => {
     const { voice, setFiles, status, times } = setup();
-    setFiles({ state: 'missing', size: 36_100_000 });
+    await setFiles({ state: 'missing', size: 36_100_000 });
     voice.toggle();
     expect(status()).toBe('offered');
     voice.toggle();
     expect(status()).toBe('idle');
 
     voice.toggle();
-    setFiles({ state: 'ready', size: 36_100_000 });
+    voice.changed('Typing goes on.');
+    expect(status()).toBe('offered');
+    await setFiles({ state: 'ready', size: 36_100_000 });
+    expect(status()).toBe('idle');
     expect(times()).toBe(0);
+    // Removed again in Settings: nobody asked for them here.
+    await setFiles({ state: 'missing', size: 36_100_000 });
+    expect(status()).toBe('idle');
+
+    await setFiles({ state: 'ready', size: 36_100_000 });
     voice.toggle();
     expect(status()).toBe('starting');
   });

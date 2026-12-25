@@ -5,7 +5,7 @@ import { languageName } from '~/features/common';
 import { useApp } from '~/features/context';
 import { deviceKind } from '~/platform';
 import { IconButton, ShimmerText, TextField, type TextFieldProps } from '~/ui';
-import { onePress } from './press';
+import { onePress, useUp } from './press';
 import { VoiceModels, VoiceModelsMessage } from './VoiceModels';
 import styles from './VoiceTextField.module.css';
 import { createVoice } from './voice';
@@ -32,6 +32,10 @@ export function VoiceTextField(props: VoiceTextFieldProps) {
   let root: HTMLDivElement | undefined;
   let element: HTMLInputElement | HTMLTextAreaElement | undefined;
   let button: HTMLButtonElement | undefined;
+  /** The line that offers the speech models. */
+  let offer: HTMLDivElement | undefined;
+  /** The focus is in that line, which takes it along when it goes. */
+  let choosing = false;
   /** The learner has been in the field, so its caret is where they left it. */
   let touched = false;
   /** They were typing when they pressed the microphone. */
@@ -105,10 +109,19 @@ export function VoiceTextField(props: VoiceTextFieldProps) {
     () => props.value,
     (value) => voice.changed(value),
   );
-  // The button that offered the download had the focus, and is gone.
-  createEffect(offering, (now, before) => {
-    if (now || !before || document.activeElement !== document.body) return;
-    button?.focus({ preventScroll: true });
+  createEffect(offering, (now) => {
+    if (!now) {
+      if (choosing && document.activeElement === document.body) {
+        button?.focus({ preventScroll: true });
+      }
+      choosing = false;
+      return;
+    }
+    const follow = ({ target }: FocusEvent) => {
+      choosing = target instanceof Node && offer?.contains(target) === true;
+    };
+    window.addEventListener('focusin', follow);
+    return () => window.removeEventListener('focusin', follow);
   });
   // Until it is over, Escape belongs to the voice: it must not close the sheet around the field.
   // So does Enter while Orbit listens: it must not save half a sentence. After that it saves what
@@ -124,11 +137,12 @@ export function VoiceTextField(props: VoiceTextFieldProps) {
       'keydown',
       (event) => {
         if (active.at(-1) !== voice) return;
-        const { key, target, repeat } = event;
-        const ends = key === 'Enter' && inside(target) && (status() === 'listening' || repeat);
+        const { key, target } = event;
+        const ends = key === 'Enter' && inside(target) && status() === 'listening';
         if (key !== 'Escape' && !ends) return;
         event.preventDefault();
         event.stopImmediatePropagation();
+        useUp(key);
         if (key === 'Escape') voice.undo();
         else voice.finish();
       },
@@ -194,7 +208,12 @@ export function VoiceTextField(props: VoiceTextFieldProps) {
       />
       <Switch>
         <Match when={offering()}>
-          <div class={styles.status}>
+          <div
+            class={styles.status}
+            ref={(node) => {
+              offer = node;
+            }}
+          >
             <span role="status">Voice input</span>
             <VoiceModels />
             <VoiceModelsMessage />

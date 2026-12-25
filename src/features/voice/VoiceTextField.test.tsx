@@ -166,6 +166,34 @@ describe('VoiceTextField', () => {
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
+  it('takes a key that is held down for one press, also when the listening is over', async () => {
+    const { speaker, onSubmit, onClose } = await listen();
+    speaker().say('serendipity');
+    const user = userEvent.setup();
+    /** The key goes down, or is still down and says so again. Returns whether it does anything. */
+    const down = (key: string, repeat: boolean) =>
+      field().dispatchEvent(
+        new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true }),
+      );
+    await user.click(field());
+    await user.keyboard('{Enter>}');
+    await speaker().end('Serendipity.');
+    expect(down('Enter', true)).toBe(false);
+    await user.keyboard('{/Enter}{Enter}');
+    expect(onSubmit).toHaveBeenCalledOnce();
+
+    await user.click(microphone());
+    speaker().start();
+    await user.keyboard('{Escape>}');
+    expect(speaker().cancel).toHaveBeenCalledOnce();
+    expect(down('Escape', true)).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+    // Another window got the end of that press, so this is a new one. All of it counts.
+    expect(down('Escape', false)).toBe(true);
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(down('Escape', true)).toBe(true);
+  });
+
   it('leaves Enter to the other controls', async () => {
     const { speaker, onSubmit } = await listen();
     speaker().say('serendipity');
@@ -284,6 +312,7 @@ describe('VoiceTextField', () => {
 
   it('says why it cannot listen', async () => {
     const { speaker } = await listen();
+    await userEvent.click(stop());
     await speaker().end('');
     expect(screen.getByRole('alert').textContent).toBe(
       'Nothing was heard. Try again a little closer to the microphone.',
@@ -311,7 +340,7 @@ describe('VoiceTextField', () => {
 
   it('offers the speech model first, and shows how the download goes', async () => {
     const { voice, setFiles, times } = setup();
-    setFiles({ state: 'missing', size: MODELS });
+    await setFiles({ state: 'missing', size: MODELS });
     await userEvent.click(microphone());
     const [offer] = screen.getAllByRole('button', { name: 'Download voice input' });
     expect(screen.getByRole('status').textContent).toBe('Voice input');
@@ -320,7 +349,7 @@ describe('VoiceTextField', () => {
     await userEvent.click(offer as HTMLElement);
     expect(voice.download).toHaveBeenCalledOnce();
     expect(times()).toBe(0);
-    setFiles({ state: 'ready', size: MODELS });
+    await setFiles({ state: 'ready', size: MODELS });
     expect(offer?.isConnected).toBe(false);
     expect(await screen.findByText('Voice input is ready.')).toBeTruthy();
     // The button that had the focus is gone.
@@ -329,18 +358,29 @@ describe('VoiceTextField', () => {
 
   it('leaves the focus where the learner went on while the speech model came', async () => {
     const { setFiles } = setup();
-    setFiles({ state: 'missing', size: MODELS });
+    await setFiles({ state: 'missing', size: MODELS });
     await userEvent.click(microphone());
     save().focus();
-    setFiles({ state: 'ready', size: MODELS });
+    await setFiles({ state: 'ready', size: MODELS });
     expect(document.activeElement).toBe(save());
+  });
+
+  it('gives the focus back to the field whose offer was taken', async () => {
+    const { setFiles } = setup();
+    await setFiles({ state: 'missing', size: MODELS });
+    await userEvent.click(microphones()[0] as HTMLElement);
+    await userEvent.click(microphones()[1] as HTMLElement);
+    const offers = screen.getAllByRole('button', { name: 'Download voice input' });
+    await userEvent.click(offers[1] as HTMLElement);
+    await setFiles({ state: 'ready', size: MODELS });
+    expect(document.activeElement).toBe(microphones()[1]);
   });
 });
 
 describe('VoiceModels', () => {
   it('shows how much has come, and can stop', async () => {
     const { voice, setFiles } = setup();
-    setFiles({ state: 'downloading', size: MODELS, received: 12_300_000 });
+    await setFiles({ state: 'downloading', size: MODELS, received: 12_300_000 });
     const progress = screen.getByRole('progressbar', { name: 'Voice input download' });
     expect(progress.textContent).toBe('34%');
     expect(progress.getAttribute('aria-valuenow')).toBe('34');
@@ -353,7 +393,7 @@ describe('VoiceModels', () => {
     ['space', 'There is no room on this device. Free some space and try again.'],
   ] as const)('explains a download that failed: %s', async (reason, message) => {
     const { voice, setFiles } = setup();
-    setFiles({ state: 'failed', size: MODELS, reason });
+    await setFiles({ state: 'failed', size: MODELS, reason });
     expect(screen.getByText(message)).toBeTruthy();
     await userEvent.click(
       screen.getByRole('button', { name: 'Try again to download voice input' }),
@@ -361,9 +401,9 @@ describe('VoiceModels', () => {
     expect(voice.download).toHaveBeenCalledOnce();
   });
 
-  it('waits for a connection', () => {
+  it('waits for a connection', async () => {
     const { setFiles, setOnline } = setup();
-    setFiles({ state: 'missing', size: MODELS });
+    await setFiles({ state: 'missing', size: MODELS });
     setOnline(false);
     const download = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Download voice input',
@@ -379,9 +419,9 @@ describe('VoiceModels', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Remove voice input' }));
     expect(voice.remove).toHaveBeenCalledOnce();
 
-    setFiles({ state: 'missing', size: MODELS });
+    await setFiles({ state: 'missing', size: MODELS });
     await userEvent.click(screen.getByRole('button', { name: 'Download voice input' }));
-    setFiles({ state: 'ready', size: MODELS });
+    await setFiles({ state: 'ready', size: MODELS });
     expect(screen.getByRole('button', { name: 'Remove voice input' })).toBeTruthy();
     expect(screen.queryByText('Voice input is ready.')).toBeNull();
   });
@@ -390,10 +430,10 @@ describe('VoiceModels', () => {
     between = 0;
     const { voice, setFiles } = setup();
     voice.download.mockImplementation(async () => {
-      setFiles({ state: 'downloading', size: MODELS, received: 0 });
+      void setFiles({ state: 'downloading', size: MODELS, received: 0 });
       return false;
     });
-    setFiles({ state: 'missing', size: MODELS });
+    await setFiles({ state: 'missing', size: MODELS });
     await userEvent.dblClick(screen.getByRole('button', { name: 'Download voice input' }));
     expect(voice.download).toHaveBeenCalledOnce();
     expect(voice.cancelDownload).not.toHaveBeenCalled();

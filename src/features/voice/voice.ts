@@ -52,7 +52,7 @@ const QUIET_S: Readonly<Record<Writing, number>> = {
 };
 /** Seconds of quiet to wait for the first word. */
 const NOBODY_S = 8;
-/** The longest that a microphone stays on, in seconds. */
+/** The longest that the microphone stays on, in seconds. */
 const LONGEST_S = 5 * 60;
 /** The same where the words come at the end: all of it is heard then, once in each language. */
 const LONGEST_UNSEEN_S = 60;
@@ -86,7 +86,7 @@ export interface Voice {
   finish(): void;
   /** Stops listening, and takes back what was said. */
   undo(): void;
-  /** Tells what the field holds now: a change that is not from here ends the listening. */
+  /** Tells what the field holds now. A change that is not from here ends the listening. */
   changed(value: string): void;
 }
 
@@ -100,17 +100,12 @@ export function createVoice(options: VoiceOptions): Voice {
     current = next;
     setStage(next);
   };
-  const state = createMemo((): VoiceState => {
-    if (options.disabled()) return IDLE;
-    const now = stage();
-    // The models have come, so there is nothing to offer.
-    return now.status === 'offered' && options.voice.files().state === 'ready' ? IDLE : now;
-  });
+  const state = createMemo((): VoiceState => (options.disabled() ? IDLE : stage()));
 
   let going: { readonly listening: Listening; readonly restore: () => void } | undefined;
   /** What the field holds, as far as this knows: what it had at the start, or got from here. */
   let held: string | undefined;
-  /** Set while the learner waits for this device to know whether it has the models. */
+  /** Set while this waits for the models: to know whether they are here, or to have them. */
   let waiting: object | undefined;
 
   const cancel = () => {
@@ -140,7 +135,11 @@ export function createVoice(options: VoiceOptions): Voice {
     // Orbit's own voice would be heard too.
     stopSpeaking();
     const { value, start, end } = options.field();
-    const around = { before: value.slice(0, start), after: value.slice(end) };
+    const place = {
+      before: value.slice(0, start),
+      after: value.slice(end),
+      selected: start < end,
+    };
     const writes = options.writes();
     const max = options.max();
     held = value;
@@ -152,12 +151,13 @@ export function createVoice(options: VoiceOptions): Voice {
     const restore = () => write({ value, caret: end });
     /** Returns whether there were words in it. */
     const put = ({ text, ear }: Heard): boolean => {
-      const next = insertHeard(text, ear, writes, around, max);
+      const next = insertHeard(text, ear, writes, place, max);
       if (next) write(next);
       else restore();
       return next !== null;
     };
 
+    let longest = LONGEST_S;
     setState({ status: 'starting' });
     const listening = options.voice.listen({
       languages: options.languages(),
@@ -169,19 +169,21 @@ export function createVoice(options: VoiceOptions): Voice {
       onHearing({ text, ear, quiet, seconds }) {
         // After a cough the learner has yet to begin. Without a text so far, any sound may be words.
         const begun = text === null ? quiet !== null : put({ text, ear });
-        const enough = begun ? QUIET_S[writes] : NOBODY_S;
-        const longest = text === null ? LONGEST_UNSEEN_S : LONGEST_S;
-        if ((quiet ?? seconds) > enough || seconds > longest) finish();
+        if ((quiet ?? seconds) > (begun ? QUIET_S[writes] : NOBODY_S)) finish();
+        if (text === null) longest = LONGEST_UNSEEN_S;
       },
-      onLevel: setLevel,
+      onLevel(loud, seconds) {
+        setLevel(loud);
+        if (seconds > longest) finish();
+      },
     });
     const mine = { listening, restore };
     going = mine;
     listening.done.then(
       (heard) => {
         if (going !== mine) return;
-        // Another field's microphone was pressed before this one was on: nothing went wrong.
-        const fine = put(heard) || current.status === 'starting';
+        // When it was not ended here, nothing went wrong: another field's microphone was pressed.
+        const fine = put(heard) || current.status !== 'finishing';
         conclude(fine ? undefined : VOICE_MESSAGES.nothing);
       },
       (error: unknown) => {
@@ -193,21 +195,28 @@ export function createVoice(options: VoiceOptions): Voice {
     );
   }
 
-  const models = () => untrack(options.voice.files).state;
+  /** Goes on with `next` after this, unless something else happens here first. */
+  const after = (settled: Promise<void>, next: () => void) => {
+    const mine = {};
+    waiting = mine;
+    void settled.then(() => {
+      if (waiting !== mine) return;
+      waiting = undefined;
+      next();
+    });
+  };
   /** Listens, or offers the models that this device does not have. */
   const begin = () => {
-    waiting = undefined;
-    if (models() === 'ready') {
+    const { state: models } = untrack(options.voice.files);
+    if (models === 'ready') {
       start();
-    } else if (models() === 'checking') {
+    } else if (models === 'checking') {
+      held = options.field().value;
       setState({ status: 'starting' });
-      const mine = {};
-      waiting = mine;
-      void options.voice.whenChecked().then(() => {
-        if (waiting === mine) begin();
-      });
+      after(options.voice.whenChecked(), begin);
     } else {
       setState({ status: 'offered' });
+      after(options.voice.whenReady(), rest);
     }
   };
 
@@ -231,7 +240,7 @@ export function createVoice(options: VoiceOptions): Voice {
     toggle() {
       const { status } = current;
       if (status === 'listening') finish();
-      else if (status === 'starting' || (status === 'offered' && models() !== 'ready')) rest();
+      else if (status === 'starting' || status === 'offered') rest();
       else if (status !== 'finishing') begin();
     },
     undo() {
@@ -240,9 +249,8 @@ export function createVoice(options: VoiceOptions): Voice {
       conclude();
     },
     changed(value) {
-      // What is from here, and what says why it went wrong, stays.
-      if (value === held || (!going && current.status !== 'failed')) return;
-      rest();
+      const { status } = current;
+      if (value !== held && status !== 'idle' && status !== 'offered') rest();
     },
   };
 }

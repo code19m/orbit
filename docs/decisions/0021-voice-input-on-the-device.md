@@ -45,6 +45,7 @@ With the engine that Orbit ships, spoken live. The words alone and most sentence
 | English, 320 single words | 200 right |
 | English in an Uzbek voice, 30 sentences | 28% of the words wrong |
 | English in an Uzbek voice, 30 single words | 14 right |
+| A long "uhh" or "hmm" before, in or after a sentence, 104 recordings | 15% of the words wrong. 28 got a word or two that nobody said, such as "oh" |
 | 80 noises, such as a cough, a laugh or a door | No words |
 
 ## Alternatives considered
@@ -58,8 +59,9 @@ With the engine that Orbit ships, spoken live. The words alone and most sentence
 
 ## Consequences
 
-- The first words show about half a second after the learner starts. Voice input works without a connection, and has no limit.
-- It is not perfect, and the learner checks before anything is saved. What goes wrong most: a single English word, above all with a strong accent, and words that sound the same ("write" and "right"). A learner who says only "musiqa" (music) finds nothing written, because the model writes that word for a cough too.
+- The first words show about half a second after the learner starts. Voice input works without a connection, and uses no AI requests.
+- A slow device shows the words later. This was played with 77 seconds of speech without a pause: where the engine reads ten times as fast as people speak, the last words came 1.4 seconds after the end. At three times it was 9 seconds, and at twice about 20. A single sentence waits for its own length at most.
+- It is not perfect, and the learner checks before anything is saved. What goes wrong most: a single English word, above all with a strong accent, and words that sound the same ("write" and "right"). A long "uhh" can come out as "Oh". A learner who says only "musiqa" (music) finds nothing written, because the model writes that word for a cough too.
 - With some choices of languages the words come only at the end (Decision, no step guesses). The microphone then stays on for one minute at most, as each model has all of it to hear again.
 - One model takes 100 to 150 MB of memory while the learner speaks, and for three minutes after. Three took 193 MB.
 - It needs Chrome 116, Firefox 124 or Safari 17.4 (2024) or later. Other browsers show no microphone. It was tried in Chrome and Chromium so far; deploy.md says how to try it on other devices.

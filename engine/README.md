@@ -38,10 +38,10 @@ What it writes:
 
 While someone speaks, the engine reads the last seconds again and again, as later words tell more about the ones before (`src/session.rs`):
 
-- **A second look.** When the model reads two sentences in different languages at once, it can leave one of them out. Speech of 0.8 seconds or more that no word was written for is read once more, alone.
+- **A second look.** When the model reads two sentences in different languages at once, it can leave one of them out. Speech of 0.8 seconds or more that no word was written for is read once more, alone. A long "uhh" looks the same, and the model guesses words for it. So here words count only when they are likelier than silence, or when the quick first text, which comes while the sound does, had a word there too. The second looks after one reading hear at most twice what it heard.
 - **Words stay.** Two readings in a row that wrote the same word are enough to keep it when the next one leaves out the start.
-- **It lets go at the end of a sentence**, not in the middle of one: 1.5 seconds after it, when two readings agree on it. After 20 seconds any end of a sentence will do, or else the longest pause.
-- **It keeps up.** On a slow device the engine reads less often, but at least once in 10 seconds of speech. Without this limit each reading grew longer than the last.
+- **It lets go at the end of a sentence**, not in the middle of one: 1.5 seconds after it, when two readings agree on it. After 20 seconds any end of a sentence will do, or else the longest pause. When nothing was written for the last 8 seconds, all but the last 4 are over.
+- **It catches up.** After each reading the engine waits for twice as much new speech as the reading took, so a slow device reads less often. Each one also hears what was said since the last, so without a limit they grew longer and longer. Now it waits for 10 seconds at most, or, when the reading itself took longer than that, for a little more than it took.
 - **How long it has been quiet** (`Session::quiet`), so that Orbit can stop by itself.
 
 ## Update TinyASR

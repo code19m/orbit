@@ -252,6 +252,27 @@ describe('createVoiceInput', () => {
     expect(files()).toMatchObject({ state: 'missing' });
   });
 
+  it('tells when this device has the models', async () => {
+    const { voice, last } = setup();
+    const ready = vi.fn();
+    void voice.whenReady().then(ready);
+    await settle();
+    void voice.download();
+    last().land();
+    await settle();
+    expect(ready).not.toHaveBeenCalled();
+    last().land();
+    await settle();
+    expect(ready).toHaveBeenCalledOnce();
+
+    // Whoever asks now need not wait, until they are removed.
+    await voice.whenReady();
+    await voice.remove();
+    void voice.whenReady().then(ready);
+    await settle();
+    expect(ready).toHaveBeenCalledOnce();
+  });
+
   it('looks again at what is there when listening fails', async () => {
     const { voice, files, listenings, device } = setup({ kept: all });
     await settle();

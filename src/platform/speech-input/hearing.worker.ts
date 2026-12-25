@@ -38,6 +38,8 @@ function load(name: VoiceModel): Promise<SpeechModel> {
   return model;
 }
 
-self.addEventListener('message', ({ data, ports }: MessageEvent<readonly Ear[]>) => {
-  void serve(ports[0] as MessagePort, data, load);
+self.addEventListener('message', (event: MessageEvent<readonly Ear[]>) => {
+  // Only the page that started this worker can reach it: browsers name no origin then.
+  if (event.origin !== '' && event.origin !== self.location.origin) return;
+  void serve(event.ports[0] as MessagePort, event.data, load);
 });

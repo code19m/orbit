@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/dom';
 import userEvent from '@testing-library/user-event';
 import { createSignal, flush } from 'solid-js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { type Action, type ActionOf, sendAction } from '~/data/actions';
 import type { Seen } from '~/data/copies';
 import { RefusedError } from '~/data/errors';
@@ -373,6 +373,20 @@ describe('a change the server refuses', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Open Inbox' }));
     expect(saves.openInbox).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByText(/“/)).toBeNull();
+  });
+
+  it('keeps the news for a learner who left the page just after it came', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const saves = setup();
+    vi.mocked(sendAction).mockRejectedValueOnce(refusal());
+    await saves.save(capture('new'));
+    await vi.advanceTimersByTimeAsync(500);
+    expect(screen.queryByText('Could not save “new”.')).toBeTruthy();
+
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(screen.queryByText('Could not save “new”.')).toBeTruthy();
   });
 
   it('offers to send several again together', async () => {

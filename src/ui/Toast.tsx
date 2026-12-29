@@ -11,10 +11,17 @@ export interface ToastOptions {
   action?: { label: string; onAction: () => void } | undefined;
   /** Milliseconds before it hides; longer when there is an action to reach. */
   duration?: number | undefined;
+  /**
+   * For news from the background that only the toast tells, such as a save that failed later. It
+   * waits while the page is hidden, and each return to the page gives it its whole time.
+   */
+  untilSeen?: boolean | undefined;
 }
 
 const DEFAULT_DURATION = 4000;
 const ACTION_DURATION = 6000;
+/** How much longer a toast stays, at least, for the pointer or the keyboard's focus on it. */
+const HOLD_DURATION = 2000;
 /** The most toasts on screen. A new one takes the place of the oldest, so toasts never queue. */
 const LIMIT = 2;
 
@@ -40,12 +47,20 @@ export function showToast(options: ToastOptions): number {
           priority="low"
           // Kobalte's timer is off: ToastTime closes the toast.
           persistent
+          // Kobalte's toast can have the focus, but a click or a tap must not give it: the next
+          // key, even Shift, would make it the keyboard's focus, which keeps a toast (ToastTime).
+          onMouseDown={(event: MouseEvent) => event.preventDefault()}
         >
           <Toast.Title class={styles.message}>{options.message}</Toast.Title>
           <Show when={options.action}>
             {(action) => <ToastAction label={action().label} onAction={action().onAction} />}
           </Show>
-          <ToastTime toastId={props.toastId} toast={() => toast} duration={duration} />
+          <ToastTime
+            toastId={props.toastId}
+            toast={() => toast}
+            duration={duration}
+            untilSeen={options.untilSeen ?? false}
+          />
         </Toast>
       );
     },
@@ -56,51 +71,69 @@ export function showToast(options: ToastOptions): number {
   return id;
 }
 
-/** Focus that came from the keyboard. A tap or a click focuses a toast too, but does not match. */
+/** Focus that came from the keyboard. */
 const KEYBOARD_FOCUS = ':focus-visible';
 
-/** For each toast on screen, what starts its time again. */
-const restarts = new Set<() => void>();
-const restartAll = () => {
-  for (const restart of restarts) restart();
+/** For each toast on screen, what gives it at least `HOLD_DURATION` from now. */
+const holds = new Set<() => void>();
+const holdAll = () => {
+  for (const hold of holds) hold();
 };
 
 /**
  * Closes its toast when the time is up.
  *
  * Kobalte's own timer stops for every toast while one has focus or the pointer, or while another
- * window is in front. A toast that was only tapped kept the focus, and stayed for good. Here no
- * timer ever stops, so nothing can leave one stopped. A pointer that moves over a toast or
- * presses it, and a return to the page, start the time of all toasts again; together, so that
- * none moves away from under the pointer. When the time is up, the page itself is asked: with
- * the keyboard's focus on the toast, or while the page is hidden, the toast gets its time again.
+ * window is in front, and a toast that was tapped stayed for good. Here no timer ever stops, and
+ * a return to the page starts none again, or a learner who saves words while reading in another
+ * window would find the same toasts each time. Only a toast that must be seen (`untilSeen`), or
+ * that came while the page was hidden, waits for the learner and gets its time on each return.
+ *
+ * When the time is up, the page itself is asked, and a toast with the keyboard's focus stays. A
+ * pointer that moves over a toast, or presses it, may be on the way to the button, so a toast
+ * whose time is almost up gets a moment more. All of them do, so that none drops away from under
+ * a moving pointer.
  */
-function ToastTime(props: { toastId: number; toast: () => HTMLElement; duration: number }) {
+function ToastTime(props: {
+  toastId: number;
+  toast: () => HTMLElement;
+  duration: number;
+  untilSeen: boolean;
+}) {
   const { close } = useToastContext();
   onSettled(() =>
     untrack(() => {
       const { toastId, duration } = props;
       const toast = props.toast();
+      const untilSeen = props.untilSeen || document.hidden;
       let timer: number | undefined;
-      const restart = () => {
+      let endsAt = 0;
+      const wait = (ms: number) => {
         window.clearTimeout(timer);
-        timer = window.setTimeout(end, duration);
+        timer = window.setTimeout(end, ms);
+        endsAt = performance.now() + ms;
       };
       const end = () => {
         const reached = toast.matches(KEYBOARD_FOCUS) || toast.querySelector(KEYBOARD_FOCUS);
-        if (reached || document.hidden) restart();
+        if (reached || (untilSeen && document.hidden)) wait(HOLD_DURATION);
         else close();
       };
+      const hold = () => {
+        if (endsAt - performance.now() < HOLD_DURATION) wait(HOLD_DURATION);
+      };
+      const onVisibilityChange = () => {
+        if (untilSeen && !document.hidden) wait(duration);
+      };
       open.set(toastId, close);
-      restarts.add(restart);
-      restart();
-      toast.addEventListener('pointermove', restartAll);
-      toast.addEventListener('pointerdown', restartAll);
-      document.addEventListener('visibilitychange', restart);
+      holds.add(hold);
+      wait(duration);
+      toast.addEventListener('pointermove', holdAll);
+      toast.addEventListener('pointerdown', holdAll);
+      document.addEventListener('visibilitychange', onVisibilityChange);
       return () => {
         window.clearTimeout(timer);
-        document.removeEventListener('visibilitychange', restart);
-        restarts.delete(restart);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        holds.delete(hold);
         open.delete(toastId);
       };
     }),

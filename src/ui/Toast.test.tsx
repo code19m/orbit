@@ -65,6 +65,23 @@ describe('Toast', () => {
     expect(document.activeElement).toBe(field);
   });
 
+  it('leaves the focus where it was when it is clicked', async () => {
+    const onAction = vi.fn();
+    renderTest(() => <ToastRegion />);
+    const field = document.createElement('input');
+    document.body.append(field);
+    onTestFinished(() => field.remove());
+
+    showToast({ message: 'Saved.', action: { label: 'Undo', onAction } });
+    const message = await screen.findByText('Saved.');
+    field.focus();
+    await userEvent.click(message);
+    expect(document.activeElement).toBe(field);
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(onAction).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(field);
+  });
+
   it('makes each toast a status of its own, outside any list', async () => {
     renderTest(() => <ToastRegion />);
 
@@ -106,7 +123,7 @@ describe('Toast', () => {
       flush();
     };
     const start = () => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
       onTestFinished(() => void vi.useRealTimers());
       renderTest(() => <ToastRegion />);
     };
@@ -117,6 +134,12 @@ describe('Toast', () => {
     };
     const shown = () =>
       screen.queryAllByRole('status').map((toast) => toast.firstElementChild?.textContent);
+    /** The learner goes to another tab or window, or comes back. */
+    const setHidden = (hidden: boolean) => {
+      const spy = vi.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+      onTestFinished(() => spy.mockRestore());
+      fireEvent(document, new Event('visibilitychange'));
+    };
 
     it('is 4 seconds, or 6 with an action to reach', () => {
       start();
@@ -133,12 +156,11 @@ describe('Toast', () => {
       expect(shown()).toEqual([]);
     });
 
-    it('ends for a toast that was tapped, which gave it the focus', () => {
+    it('ends for a toast that has the focus, but not from the keyboard', () => {
       start();
       const toast = show({ message: 'Saved.' });
-      // Focus from a tap, as a browser reports it; jsdom does not tell it from the keyboard's.
-      vi.spyOn(toast, 'matches').mockReturnValue(false);
-      fireEvent.pointerDown(toast);
+      // As a browser reports it after a tap; jsdom does not tell it from the keyboard's.
+      vi.spyOn(toast, 'matches').mockImplementation((selector) => selector === ':focus');
       toast.focus();
       pass(0);
       expect(document.activeElement).toBe(toast);
@@ -157,45 +179,86 @@ describe('Toast', () => {
       expect(shown()).toEqual([]);
     });
 
-    it('starts again for every toast when the pointer moves over one, but not while it rests', () => {
+    it.each([
+      ['moved over', fireEvent.pointerMove],
+      ['pressed', fireEvent.pointerDown],
+    ])('is at least 2 seconds more, for every toast, once the pointer %s one', (_, touch) => {
       start();
       const older = show({ message: 'Item discarded.', action: undo });
       show({ message: 'Saved.' });
 
       pass(3900);
-      fireEvent.pointerMove(older);
-      pass(3900);
+      touch(older);
+      pass(1900);
       expect(shown()).toEqual(['Item discarded.', 'Saved.']);
-      pass(2200);
+      pass(300);
       expect(shown()).toEqual([]);
     });
 
-    it('goes on while the keyboard is on the toast, and ends after it left', () => {
+    it('does not start again for a pointer that passes over it', () => {
+      start();
+      const toast = show({ message: 'Item discarded.', action: undo });
+
+      pass(3900);
+      fireEvent.pointerMove(toast);
+      pass(2000);
+      expect(shown()).toEqual(['Item discarded.']);
+      pass(200);
+      expect(shown()).toEqual([]);
+    });
+
+    it('goes on while the keyboard is on the toast, and ends soon after it left', () => {
       start();
       show({ message: 'Item discarded.', action: undo });
       const button = screen.getByRole('button', { name: 'Undo' });
       button.focus();
       expect(button.matches(':focus-visible')).toBe(true);
 
-      pass(60_000);
+      pass(61_000);
       expect(shown()).toEqual(['Item discarded.']);
       button.blur();
-      pass(6100);
+      pass(2100);
       expect(shown()).toEqual([]);
     });
 
-    it('goes on while the page is hidden, and starts again when the learner is back', () => {
+    it('runs out while the learner is away, and does not start again when they are back', () => {
       start();
-      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-      onTestFinished(() => hidden.mockRestore());
-      show({ message: 'Saved.' });
+      show({ message: 'Item discarded.', action: undo });
+      pass(2000);
+      show({ message: 'Item archived.', action: undo });
 
-      pass(11_000);
-      expect(shown()).toEqual(['Saved.']);
-      hidden.mockReturnValue(false);
-      fireEvent(document, new Event('visibilitychange'));
+      pass(1000);
+      setHidden(true);
+      pass(3100);
+      expect(shown()).toEqual(['Item archived.']);
+      setHidden(false);
+      pass(1700);
+      expect(shown()).toEqual(['Item archived.']);
+      pass(300);
+      expect(shown()).toEqual([]);
+    });
+
+    it.each([
+      ['came while they were away', true, { message: 'Voice input is ready.' }],
+      ['must be seen', false, { message: 'Could not save.', untilSeen: true }],
+    ])('waits for the learner, for a toast that %s', (_, hidden, options) => {
+      start();
+      setHidden(hidden);
+      show(options);
+      const { message } = options;
+
+      setHidden(true);
+      pass(61_000);
+      expect(shown()).toEqual([message]);
+      // A look at the page on the way to another tab is not enough.
+      setHidden(false);
+      pass(200);
+      setHidden(true);
+      pass(61_000);
+      expect(shown()).toEqual([message]);
+      setHidden(false);
       pass(3900);
-      expect(shown()).toEqual(['Saved.']);
+      expect(shown()).toEqual([message]);
       pass(200);
       expect(shown()).toEqual([]);
     });

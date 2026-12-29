@@ -83,15 +83,22 @@ test('a toast stays above a bottom bar and clear of its buttons, also while the 
   expect(frames).toEqual(Array(30).fill(CLEAR));
 });
 
-// Kobalte's own timer stopped for good once a toast had the focus that a tap gives it.
-test('a tapped toast leaves when its time is up, and quick ones do not queue', async ({ page }) => {
+// Kobalte's toast takes the focus from a tap. The next key would make it the keyboard's focus,
+// which keeps a toast on screen.
+test('a tapped toast leaves when its time is up, and quick ones do not queue', async ({
+  page,
+  isMobile,
+}) => {
   await page.clock.install();
   await page.goto('/?gallery');
   const show = page.getByRole('button', { name: 'Show toast' }).first();
 
   await show.click();
-  await toast(page, MESSAGE).click({ position: { x: 24, y: 24 } });
-  await expect(toast(page, MESSAGE)).toBeFocused();
+  const beside = { position: { x: 24, y: 24 } };
+  if (isMobile) await toast(page, MESSAGE).tap(beside);
+  else await toast(page, MESSAGE).click(beside);
+  await expect(show).toBeFocused();
+  await page.keyboard.press('Shift');
   await page.clock.runFor(6500);
   await expect(toast(page, MESSAGE)).toHaveCount(0);
 

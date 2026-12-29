@@ -49,7 +49,8 @@ export function createRefusals(input: RefusalsInput): Refusals {
     for (const reason of REASONS) {
       const entries = all.flatMap((each) => (each.reason === reason ? each.entry : []));
       const [first] = entries;
-      if (first !== undefined) showToast(toastFor(reason, first, entries));
+      // Nothing else tells the learner, who may have gone to another window since.
+      if (first !== undefined) showToast({ ...toastFor(reason, first, entries), untilSeen: true });
     }
   };
 
